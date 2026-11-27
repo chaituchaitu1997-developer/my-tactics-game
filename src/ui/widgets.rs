@@ -78,8 +78,20 @@ impl Input {
                     out.tap = Some(ptr.start);
                 }
                 ptr.down = false;
+            } else if released && !pressed {
+                // A very quick tap can start and end within one frame, so only the
+                // release is reported. Treat it as a tap where it ended.
+                out.tap = Some(pos);
             }
             out
+        })
+    }
+
+    /// True while a finger/mouse is held down inside `r` (for pressed-button feedback).
+    pub fn pressing_in(&self, r: Rect) -> bool {
+        POINTER.with(|p| {
+            let p = p.borrow();
+            p.down && !p.dragging && r.contains(p.last)
         })
     }
 
@@ -129,24 +141,25 @@ impl Layout {
         let m = (u * 0.3).floor();
         let landscape = w >= h * 1.05;
         let area = if landscape {
-            let panel_min = (w * 0.26).max(u * 11.0).min(w * 0.45);
-            Rect::new(m, m, w - panel_min - m * 3.0, h - m * 2.0)
+            // The map fills the screen; menus float over it (see BattleScreen::float_rect).
+            Rect::new(0.0, 0.0, w, h)
         } else {
             Rect::new(m, m, w - m * 2.0, h * 0.62)
         };
         let fit = (area.w / mw).min(area.h / mh).floor().max(6.0);
-        let vis_rows = [mh, 12.0, 8.0][zoom.min(ZOOM_LEVELS - 1)];
-        let tile = if zoom == 0 { fit } else { (area.h / vis_rows).max(fit).floor() };
+        let vis_rows = [mh, 11.0, 8.0][zoom.min(ZOOM_LEVELS - 1)];
+        // Zoomed in, small maps fill the width too (no empty side bars on wide phones).
+        let tile = if zoom == 0 { fit } else { (area.h / vis_rows).max((area.w / mw).min(area.h / 7.0)).max(fit).floor() };
         let map_w = (mw * tile).min(area.w);
         let map_h = (mh * tile).min(area.h);
-        let ox = if landscape { area.x } else { area.x + (area.w - map_w) / 2.0 };
+        let ox = area.x + (area.w - map_w) / 2.0;
         let oy = if landscape { area.y + (area.h - map_h) / 2.0 } else { area.y };
         let max_cam = vec2((mw - map_w / tile).max(0.0), (mh - map_h / tile).max(0.0));
         // Snap to whole pixels so tile edges land exactly.
         let cam = (cam.clamp(Vec2::ZERO, max_cam) * tile).round() / tile;
         let panel = if landscape {
-            let px = ox + map_w + m;
-            Rect::new(px, m, w - px - m, h - m * 2.0)
+            let pw = (w * 0.3).clamp(u * 13.0, u * 17.0);
+            Rect::new(w - pw - m * 2.0, m * 2.0, pw, h - m * 4.0)
         } else {
             let py = oy + map_h + m;
             Rect::new(m, py, w - m * 2.0, h - py - m)
@@ -214,16 +227,42 @@ pub const ACCENT: Color = Color::new(0.93, 0.76, 0.3, 1.0);
 pub const GOOD: Color = Color::new(0.45, 0.85, 0.45, 1.0);
 pub const BAD: Color = Color::new(0.95, 0.4, 0.35, 1.0);
 pub const ALLY: Color = Color::new(0.45, 0.65, 1.0, 1.0);
+/// Ink for green allied (computer-controlled) units.
+pub const ALLY_GREEN: Color = Color::new(0.45, 0.9, 0.5, 1.0);
 
-pub fn panel_bg() -> Color {
-    rgb(28, 30, 52)
+/// Vertical gradient fill.
+pub fn gradient(r: Rect, top: Color, bottom: Color) {
+    let bands = ((r.h / 3.0) as i32).clamp(1, 48);
+    let bh = r.h / bands as f32;
+    for i in 0..bands {
+        let t = i as f32 / (bands - 1).max(1) as f32;
+        let c = Color::new(top.r + (bottom.r - top.r) * t, top.g + (bottom.g - top.g) * t, top.b + (bottom.b - top.b) * t, top.a + (bottom.a - top.a) * t);
+        draw_rectangle(r.x, (r.y + i as f32 * bh).floor(), r.w, bh.ceil() + 1.0, c);
+    }
 }
 
-/// Window box with a retro double border.
+/// Classic tactics-RPG window: royal-blue gradient, dark outline, pale bevelled border
+/// and a thin gold inner line with corner studs.
+pub fn window(r: Rect, alpha: f32) {
+    let a = alpha;
+    let t = (r.w.min(r.h) / 60.0).clamp(2.0, 4.0).round();
+    draw_rectangle(r.x - t, r.y - t, r.w + t * 2.0, r.h + t * 2.0, Color::new(0.04, 0.04, 0.1, 0.85 * a));
+    gradient(r, Color::new(0.24, 0.33, 0.72, a), Color::new(0.10, 0.14, 0.42, a));
+    // Light bevel
+    draw_rectangle_lines(r.x, r.y, r.w, r.h, t, Color::new(0.78, 0.84, 0.98, a));
+    draw_line(r.x + t, r.y + r.h - t * 1.5, r.x + r.w - t, r.y + r.h - t * 1.5, t * 0.7, Color::new(0.2, 0.25, 0.55, a));
+    // Gold inner line
+    let g = Color::new(0.86, 0.72, 0.36, 0.9 * a);
+    let i = t * 2.2;
+    draw_rectangle_lines(r.x + i, r.y + i, r.w - i * 2.0, r.h - i * 2.0, (t * 0.5).max(1.0), g);
+    for (cx, cy) in [(r.x + i, r.y + i), (r.x + r.w - i, r.y + i), (r.x + i, r.y + r.h - i), (r.x + r.w - i, r.y + r.h - i)] {
+        draw_rectangle(cx - t, cy - t, t * 2.0, t * 2.0, g);
+    }
+}
+
+/// Window box (opaque).
 pub fn frame(r: Rect) {
-    draw_rectangle(r.x, r.y, r.w, r.h, panel_bg());
-    draw_rectangle_lines(r.x, r.y, r.w, r.h, 4.0, rgb(200, 180, 120));
-    draw_rectangle_lines(r.x + 4.0, r.y + 4.0, r.w - 8.0, r.h - 8.0, 2.0, rgb(80, 70, 110));
+    window(r, 1.0);
 }
 
 pub fn text(s: &str, x: f32, y: f32, size: f32, c: Color) {
@@ -264,19 +303,56 @@ pub enum ButtonStyle {
 }
 
 pub fn button(input: &mut Input, r: Rect, label: &str, style: ButtonStyle, u: f32) -> bool {
-    let (bg, border) = match style {
-        ButtonStyle::Normal => (rgb(52, 60, 110), rgb(150, 160, 220)),
-        ButtonStyle::Primary => (rgb(40, 110, 70), rgb(140, 230, 160)),
-        ButtonStyle::Danger => (rgb(130, 44, 44), rgb(240, 150, 140)),
-        ButtonStyle::Disabled => (rgb(50, 50, 60), rgb(90, 90, 100)),
+    let (top, bottom, border) = match style {
+        ButtonStyle::Normal => (rgb(78, 104, 196), rgb(40, 56, 132), rgb(190, 204, 244)),
+        ButtonStyle::Primary => (rgb(206, 72, 62), rgb(130, 30, 34), rgb(240, 204, 112)),
+        ButtonStyle::Danger => (rgb(150, 50, 70), rgb(84, 22, 40), rgb(236, 150, 150)),
+        ButtonStyle::Disabled => (rgb(70, 72, 92), rgb(46, 48, 64), rgb(104, 106, 124)),
     };
-    draw_rectangle(r.x, r.y, r.w, r.h, bg);
-    draw_rectangle(r.x, r.y + r.h - 4.0, r.w, 4.0, Color::new(0.0, 0.0, 0.0, 0.35));
+    let held = style != ButtonStyle::Disabled && input.pressing_in(r);
+    let (top, bottom) = if held { (bottom, top) } else { (top, bottom) };
+    draw_rectangle(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0, Color::new(0.03, 0.03, 0.08, 0.9));
+    gradient(r, top, bottom);
+    draw_rectangle(r.x + 3.0, r.y + 3.0, r.w - 6.0, (r.h * 0.12).max(2.0), Color::new(1.0, 1.0, 1.0, 0.16));
     draw_rectangle_lines(r.x, r.y, r.w, r.h, 3.0, border);
-    let size = u * 1.0;
+    // Shrink long labels to fit the button (narrow phone screens, long item names).
+    let room = (r.w - u * 0.8).max(u);
+    let size = (u * room / text_w(label, u).max(1.0)).min(u);
     let c = if style == ButtonStyle::Disabled { DIM } else { INK };
     text_centered(label, r.x + r.w / 2.0, r.y + r.h / 2.0 + size * 0.33, size, c);
     let pressed = style != ButtonStyle::Disabled && input.tapped_in(r);
+    if pressed {
+        super::audio::sfx(super::audio::Sfx::Select);
+    }
+    pressed
+}
+
+/// Height of one row in a command list (see `menu_row`).
+pub fn row_h(u: f32) -> f32 {
+    (u * 1.85).floor()
+}
+
+/// One command in a list-style menu: plain text on the window, a bright bar and a
+/// pointer while pressed (or when `pointer` marks it as the suggested command).
+pub fn menu_row(input: &mut Input, r: Rect, label: &str, pointer: bool, enabled: bool, u: f32) -> bool {
+    let held = enabled && input.pressing_in(r);
+    if held {
+        gradient(Rect::new(r.x, r.y + 2.0, r.w, r.h - 4.0), Color::new(0.5, 0.66, 1.0, 0.75), Color::new(0.28, 0.42, 0.9, 0.75));
+    }
+    let size = (u * 1.0).min(u * (r.w - u * 2.6) / text_w(label, u).max(1.0));
+    let c = if !enabled { DIM } else if held { Color::new(1.0, 1.0, 1.0, 1.0) } else { INK };
+    text(label, r.x + u * 1.9, r.y + r.h / 2.0 + size * 0.34, size, c);
+    if pointer || held {
+        // pointing hand: gold glove shape
+        let (px, py) = (r.x + u * 0.35, r.y + r.h / 2.0);
+        let g = Color::new(0.98, 0.86, 0.5, 1.0);
+        let o = Color::new(0.25, 0.16, 0.08, 1.0);
+        draw_rectangle(px - 1.0, py - u * 0.28 - 1.0, u * 0.9 + 2.0, u * 0.56 + 2.0, o);
+        draw_rectangle(px, py - u * 0.28, u * 0.9, u * 0.56, g);
+        draw_triangle(vec2(px + u * 0.85, py - u * 0.36), vec2(px + u * 0.85, py + u * 0.36), vec2(px + u * 1.35, py), o);
+        draw_triangle(vec2(px + u * 0.88, py - u * 0.24), vec2(px + u * 0.88, py + u * 0.24), vec2(px + u * 1.22, py), g);
+    }
+    let pressed = enabled && input.tapped_in(r);
     if pressed {
         super::audio::sfx(super::audio::Sfx::Select);
     }

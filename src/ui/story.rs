@@ -19,6 +19,7 @@ pub struct StoryScreen {
     time: f32,
     heading: Option<String>,
     map: Map,
+    biome: crate::logic::terrain::Biome,
     looks: HashMap<String, UnitLook>,
 }
 
@@ -30,7 +31,7 @@ impl StoryScreen {
         for u in st.enemies.iter().chain(def.joins.iter()).chain(army.iter()) {
             looks.insert(u.name.clone(), UnitLook::of(u));
         }
-        StoryScreen { lines, idx: 0, t: 0.0, time: 0.0, heading, map: st.map, looks }
+        StoryScreen { lines, idx: 0, t: 0.0, time: 0.0, heading, map: st.map, biome: crate::logic::campaign::biome(chapter_index), looks }
     }
 
     /// Returns true when the scene is over.
@@ -44,11 +45,17 @@ impl StoryScreen {
 
         // Backdrop: the chapter's map, darkened.
         let tile = (w / self.map.width as f32).max(h / self.map.height as f32).ceil();
-        for y in 0..self.map.height {
-            for x in 0..self.map.width {
-                gfx::draw_terrain(self.map.at(Pos::new(x, y)), x as f32 * tile, y as f32 * tile, tile, x, y, self.time, false);
-            }
-        }
+        let map = &self.map;
+        gfx::set_biome(self.biome);
+        gfx::draw_terrain_map(
+            map.width,
+            map.height,
+            (0, 0, map.width - 1, map.height - 1),
+            |x, y| map.at(Pos::new(x, y)),
+            |x, y| Rect::new(x as f32 * tile, y as f32 * tile, tile, tile),
+            |_, _| false,
+            self.time,
+        );
         draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.02, 0.08, 0.6));
 
         if let Some(hd) = &self.heading {

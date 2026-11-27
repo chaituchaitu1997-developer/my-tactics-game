@@ -3,3 +3,4 @@
 *.apk
 .DS_Store
 /web/emberfall.wasm
+/src/__cargo_apk_main.tmp

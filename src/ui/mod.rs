@@ -1,6 +1,8 @@
 pub mod audio;
 pub mod battle_screen;
 pub mod gfx;
+pub mod portraits;
+pub mod profile;
 pub mod prep;
 pub mod storage;
 pub mod story;
@@ -29,7 +31,7 @@ enum AfterStory {
 enum Screen {
     Title,
     Story(Box<StoryScreen>, AfterStory),
-    Prep(PrepScreen),
+    Prep(Box<PrepScreen>),
     Battle(Box<BattleScreen>),
     Ending,
 }
@@ -134,7 +136,7 @@ impl App {
                     let c = self.campaign.as_ref().unwrap();
                     Some(match after {
                         AfterStory::Intro => Self::intro_story(c),
-                        AfterStory::Prep => Screen::Prep(PrepScreen::new()),
+                        AfterStory::Prep => Screen::Prep(Box::new(PrepScreen::new())),
                         AfterStory::Ending => Screen::Ending,
                     })
                 } else {
@@ -150,10 +152,13 @@ impl App {
                         storage::save(c);
                         Some(Self::start_battle(c))
                     }
-                    PrepExit::Skirmish => {
-                        storage::save(c);
-                        Some(Screen::Battle(Box::new(BattleScreen::new(c.skirmish(seed()), None, c.battle_scenes))))
-                    }
+                    PrepExit::Skirmish => match c.start_skirmish(seed()) {
+                        Some(b) => {
+                            storage::save(c);
+                            Some(Screen::Battle(Box::new(BattleScreen::new(b, None, c.battle_scenes))))
+                        }
+                        None => None,
+                    },
                     PrepExit::Title => {
                         storage::save(c);
                         self.saved = Some(c.clone());
@@ -168,7 +173,7 @@ impl App {
                     self.saved = storage::load();
                     Some(Screen::Title)
                 }
-                BattleExit::Camp => Some(Screen::Prep(PrepScreen::new())),
+                BattleExit::Camp => Some(Screen::Prep(Box::new(PrepScreen::new()))),
                 BattleExit::Retry => Some(Self::start_battle(self.campaign.as_ref().unwrap())),
                 BattleExit::Victory => {
                     let c = self.campaign.as_mut().unwrap();
@@ -182,7 +187,7 @@ impl App {
                         storage::save(c);
                         self.saved = Some(c.clone());
                         storage::save_profile(&self.profile);
-                        Some(Screen::Prep(PrepScreen::new()))
+                        Some(Screen::Prep(Box::new(PrepScreen::new())))
                     } else {
                         let finished_ch = b.chapter();
                         c.finish_chapter(b.battle());
@@ -280,6 +285,7 @@ impl App {
         let tile = (u * 2.6).floor();
         let gy = h - tile;
         let cols = (w / tile).ceil() as i32 + 1;
+        gfx::set_biome(crate::logic::terrain::Biome::Meadow);
         for x in 0..cols {
             let t = match x % 7 {
                 2 => Terrain::Forest,
@@ -409,7 +415,7 @@ impl App {
                 let mut c = saved.clone();
                 c.begin_chapter();
                 self.campaign = Some(c);
-                next = Some(Screen::Prep(PrepScreen::new()));
+                next = Some(Screen::Prep(Box::new(PrepScreen::new())));
             }
             y += bh + gap;
         }

@@ -131,12 +131,16 @@ pub struct Battle {
     pub villages: Vec<Village>,
     /// Gold picked up during this battle.
     pub gold: i32,
+    /// Item rewards that didn't fit in a full bag; they go to the convoy after battle.
+    pub overflow: Vec<super::items::Item>,
     pub seized: bool,
     /// Support bonds between the deployed allies (points grow during battle).
     pub supports: Vec<SupportState>,
     pub chests: Vec<Chest>,
     /// Fog of war: the player only sees what their units can see.
     pub fog: bool,
+    /// Region look for drawing.
+    pub biome: super::terrain::Biome,
     pub stats: BattleStats,
 }
 
@@ -154,10 +158,12 @@ impl Battle {
             reinforcements: Vec::new(),
             villages: Vec::new(),
             gold: 0,
+            overflow: Vec::new(),
             seized: false,
             supports: Vec::new(),
             chests: Vec::new(),
             fog: false,
+            biome: super::terrain::Biome::Meadow,
             stats: BattleStats::default(),
         }
     }
@@ -178,7 +184,7 @@ impl Battle {
         match self.unit_at(p) {
             None => Occupant::Empty,
             Some(o) if o == id => Occupant::Empty,
-            Some(o) if self.units[o].team == self.units[id].team => Occupant::Ally,
+            Some(o) if !self.units[o].team.is_foe(self.units[id].team) => Occupant::Ally,
             Some(_) => Occupant::Foe,
         }
     }
@@ -220,7 +226,7 @@ impl Battle {
         self.units
             .iter()
             .enumerate()
-            .filter(|(i, t)| *i != id && t.alive && t.team == u.team && t.hp < t.stats.hp && staff.in_range(from.manhattan(t.pos)))
+            .filter(|(i, t)| *i != id && t.alive && !t.team.is_foe(u.team) && t.hp < t.stats.hp && staff.in_range(from.manhattan(t.pos)))
             .map(|(i, _)| i)
             .collect()
     }
@@ -256,6 +262,20 @@ impl Battle {
     }
 
     /// Bonus `id` gets from support partners near `at`.
+    /// Skill bonuses for `u` (unit `id`) fighting at `at`: its own skill plus nearby Charisma.
+    pub fn skill_bonus(&self, id: usize, u: &Unit, at: Pos) -> Bonus {
+        use super::skills::{Skill, AURA_RANGE};
+        let mut b = u.skill.map(|s| s.bonus(u.hp, u.stats.hp)).unwrap_or_default();
+        let inspired = self.units.iter().enumerate().any(|(i, o)| {
+            i != id && o.alive && o.skill == Some(Skill::Charisma) && !o.team.is_foe(u.team) && o.pos.manhattan(at) <= AURA_RANGE
+        });
+        if inspired {
+            b.hit += 10;
+            b.avoid += 5;
+        }
+        b
+    }
+
     pub fn support_bonus(&self, id: usize, at: Pos) -> Bonus {
         let u = &self.units[id];
         let mut total = Bonus::default();
@@ -288,8 +308,8 @@ impl Battle {
 
     fn combatants(&self, a: &Unit, from: Pos, att: usize, def: usize) -> Forecast {
         let d = &self.units[def];
-        let ca = Combatant::new(a, self.map.at(from)).with_bonus(self.support_bonus(att, from));
-        let cd = Combatant::new(d, self.map.at(d.pos)).with_bonus(self.support_bonus(def, d.pos));
+        let ca = Combatant::new(a, self.map.at(from)).with_bonus(self.support_bonus(att, from).plus(self.skill_bonus(att, a, from)));
+        let cd = Combatant::new(d, self.map.at(d.pos)).with_bonus(self.support_bonus(def, d.pos).plus(self.skill_bonus(def, d, d.pos)));
         combat::forecast(&ca, &cd, from.manhattan(d.pos))
     }
 
@@ -444,7 +464,7 @@ impl Battle {
         }
     }
 
-    /// Visits the village under the unit. Items go to the unit (or are sold if its bag is full).
+    /// Visits the village under the unit. Items go to the unit (or the convoy if its bag is full).
     pub fn visit(&mut self, id: usize) -> Option<Reward> {
         let pos = self.units[id].pos;
         let v = self.villages.iter_mut().find(|v| v.pos == pos && !v.visited)?;
@@ -454,7 +474,7 @@ impl Battle {
             Reward::Gold(g) => self.gold += g,
             Reward::Item(item) => {
                 if !self.units[id].give(item) {
-                    self.gold += item.info().price / 2;
+                    self.overflow.push(super::items::Item::new(item));
                 }
             }
         }
@@ -497,7 +517,7 @@ impl Battle {
             Reward::Gold(g) => self.gold += g,
             Reward::Item(item) => {
                 if !self.units[id].give(item) {
-                    self.gold += item.info().price / 2;
+                    self.overflow.push(super::items::Item::new(item));
                 }
             }
         }
@@ -536,6 +556,33 @@ impl Battle {
         (0..t.items.len()).find(|i| Some(*i) != eq)
     }
 
+    /// Adjacent allies that `id` can trade items with (either side has something to pass).
+    pub fn trade_targets_from(&self, id: usize, from: Pos) -> Vec<usize> {
+        let u = &self.units[id];
+        self.units
+            .iter()
+            .enumerate()
+            .filter(|(i, t)| {
+                *i != id && t.alive && t.team == u.team && from.manhattan(t.pos) == 1 && !(u.items.is_empty() && t.items.is_empty())
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// Hands item `idx` from unit `from` to adjacent ally `to`. Trading never ends a turn.
+    pub fn trade_item(&mut self, from: usize, idx: usize, to: usize) -> bool {
+        let ok = from != to
+            && idx < self.units[from].items.len()
+            && self.units[to].items.len() < MAX_ITEMS
+            && self.units[from].team == self.units[to].team
+            && self.units[from].pos.manhattan(self.units[to].pos) == 1;
+        if ok {
+            let it = self.units[from].items.remove(idx);
+            self.units[to].items.push(it);
+        }
+        ok
+    }
+
     pub fn steal_targets_from(&self, id: usize, from: Pos) -> Vec<usize> {
         let u = &self.units[id];
         if !u.class.is_thief() {
@@ -563,7 +610,7 @@ impl Battle {
             return None;
         }
         let mut seen = HashSet::new();
-        for u in self.units.iter().filter(|u| u.alive && u.team == Team::Player) {
+        for u in self.units.iter().filter(|u| u.alive && u.team != Team::Enemy) {
             let r = 3 + if u.class.is_thief() || u.class.is_flying() { 2 } else { 0 };
             seen.extend(tiles_in_range(&self.map, u.pos, 0, r));
         }
@@ -573,7 +620,7 @@ impl Battle {
     /// Whether the player can currently see the unit.
     pub fn unit_visible(&self, id: usize) -> bool {
         let u = &self.units[id];
-        u.team == Team::Player || self.visible().is_none_or(|v| v.contains(&u.pos))
+        u.team != Team::Enemy || self.visible().is_none_or(|v| v.contains(&u.pos))
     }
 
     /// The lord persuades an enemy to join.
@@ -623,13 +670,14 @@ impl Battle {
                 start.spawned.push(self.units.len() - 1);
             }
         }
-        let team = match phase {
-            Phase::Player => Team::Player,
-            Phase::Enemy => Team::Enemy,
-        };
         for (i, u) in self.units.iter_mut().enumerate() {
             u.done = false;
-            if !u.alive || u.team != team {
+            // Allies act (and heal) in the enemy phase, before the enemy.
+            let acts = match phase {
+                Phase::Player => u.team == Team::Player,
+                Phase::Enemy => u.team != Team::Player,
+            };
+            if !u.alive || !acts {
                 continue;
             }
             let pct = self.map.at(u.pos).heal_percent();
@@ -857,6 +905,53 @@ mod tests {
         assert_eq!(b.units[0].items.len(), 3, "seal consumed");
         assert_eq!(b.use_item(0, 2), ItemUse::Equipped);
         assert_eq!(b.units[0].weapon().unwrap().name, "Steel Sword");
+    }
+
+    #[test]
+    fn trading_between_adjacent_allies() {
+        let a = Unit::generic("A", Class::Lord, Team::Player, 1, &[ItemId::IronSword, ItemId::Vulnerary], Pos::new(1, 1));
+        let full = [ItemId::IronLance; MAX_ITEMS];
+        let c = Unit::generic("C", Class::Lancer, Team::Player, 1, &full, Pos::new(1, 2));
+        let far = Unit::generic("F", Class::Archer, Team::Player, 1, &[], Pos::new(3, 3));
+        let foe = Unit::generic("E", Class::Fighter, Team::Enemy, 1, &[ItemId::IronAxe], Pos::new(2, 1));
+        let mut b = Battle::new(plains(5, 5), vec![a, c, far, foe], 1, true);
+        assert_eq!(b.trade_targets_from(0, Pos::new(1, 1)), vec![1], "only adjacent allies");
+        assert!(!b.trade_item(0, 1, 1), "receiver is full");
+        assert!(b.trade_item(1, 0, 0));
+        assert_eq!(b.units[0].items.len(), 3);
+        assert!(b.trade_item(0, 1, 1), "room again after giving");
+        assert_eq!(b.units[1].items.last().unwrap().id, ItemId::Vulnerary);
+        assert!(!b.trade_item(0, 0, 2), "not adjacent");
+        assert!(!b.trade_item(0, 0, 3), "not an ally");
+    }
+
+    #[test]
+    fn skills_change_the_forecast() {
+        use crate::logic::skills::Skill;
+        let mk = |name: &str, team, x| Unit::generic(name, Class::Mercenary, team, 5, &[ItemId::IronSword], Pos::new(x, 0));
+        let base = Battle::new(plains(8, 3), vec![mk("A", Team::Player, 0), mk("E", Team::Enemy, 1)], 1, true);
+        let f0 = base.forecast(0, 1);
+        // Own skill
+        let mut b = base.clone();
+        b.units[0].skill = Some(Skill::SteadyAim);
+        assert_eq!(b.forecast(0, 1).attacker.hit, (f0.attacker.hit + 15).min(100));
+        b.units[1].skill = Some(Skill::Bulwark);
+        assert_eq!(b.forecast(0, 1).attacker.damage, (f0.attacker.damage - 3).max(0));
+        // Charisma aura from a nearby ally, but not from far away or from the enemy side
+        let mut c = base.clone();
+        let mut lord = mk("Kael", Team::Player, 2);
+        lord.pos = Pos::new(0, 2);
+        c.units.push(lord);
+        assert_eq!(c.units[2].skill, Some(Skill::Charisma), "Kael's skill comes from his name");
+        assert_eq!(c.forecast(0, 1).attacker.hit, (f0.attacker.hit + 10).min(100));
+        c.units[2].pos = Pos::new(7, 2);
+        assert_eq!(c.forecast(0, 1).attacker.hit, f0.attacker.hit, "out of range");
+        // Mercy heals more
+        let mut h = Unit::generic("H", Class::Cleric, Team::Player, 5, &[ItemId::Mend], Pos::new(0, 0));
+        let staff = ItemId::Mend.weapon().unwrap();
+        let plain = combat::heal_amount(&h, &staff);
+        h.skill = Some(Skill::Mercy);
+        assert_eq!(combat::heal_amount(&h, &staff), plain + 5);
     }
 
     #[test]

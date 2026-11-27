@@ -67,11 +67,11 @@ pub fn level_name(level: u8) -> &'static str {
 /// Bonus one partner of `level` grants.
 pub fn bonus_for(level: u8) -> Bonus {
     let l = level as i32;
-    Bonus { hit: 5 * l, avoid: 5 * l, crit: 2 * l, dodge: 2 * l }
+    Bonus { hit: 5 * l, avoid: 5 * l, crit: 2 * l, dodge: 2 * l, ..Bonus::default() }
 }
 
 pub fn add(a: Bonus, b: Bonus) -> Bonus {
-    Bonus { hit: (a.hit + b.hit).min(30), avoid: (a.avoid + b.avoid).min(30), crit: (a.crit + b.crit).min(15), dodge: (a.dodge + b.dodge).min(15) }
+    Bonus { hit: (a.hit + b.hit).min(30), avoid: (a.avoid + b.avoid).min(30), crit: (a.crit + b.crit).min(15), dodge: (a.dodge + b.dodge).min(15), might: a.might + b.might, guard: a.guard + b.guard }
 }
 
 pub struct PairDef {

@@ -3,26 +3,43 @@
 An original retro tactical RPG for Android (and desktop), written in Rust with [macroquad](https://macroquad.rs).
 All art is pixel art drawn in code; no external assets.
 
-A complete 16-chapter campaign in two acts. Map size follows the story, from cramped passes to a whole capital city:
+A complete 24-chapter campaign in four acts, across six regions (meadow, marsh, snow, autumn, ash, desert).
+Map size follows the story. **Green** units are computer-controlled allies who fight beside you.
 
-| # | Chapter | Map | Objective | Notes |
+| # | Chapter | Map | Goal | Notes |
 |---|---|---|---|---|
+| | **Act I: The Burning March** | | | |
 | 1 | The Ashford Crossing | Small | Defeat Varga | Hand-made map |
 | 2 | Ember Woods | Small | Rout | Holt joins; talk to **Dain** |
-| 3 | Hollowmere Must Stand | Small | Survive 6 turns | Sera joins |
-| 4 | Saltmarsh Keep | Small | Seize | Talk to **Ilse** |
-| 5 | The Drowned Road | Medium | Defeat Oskar | Marshland; Wren joins |
-| 6 | Ironpeak Pass | Small | Defeat Thorne | Narrow mountain pass; Maeve joins |
-| 7 | The Frozen Vigil | Medium | Seize | Monastery ruins; Aldous joins |
-| 8 | The Ashen Wall | Large | Rout | Bram joins |
-| 9 | The Burning Bridge | Large | Survive 7 turns | Talk to **Corvin** |
-| 10 | Siege of Dawnhold | Extra Large | Defeat Kreth | The capital; talk to **Rhea** |
-| 11 | Throne of Ash | Medium | Defeat Morvaine | End of Act I |
-| 12 | The Frostmarch | Large | Survive 8 turns | Act II; Toma joins; enemies from all sides |
-| 13 | Vault of Embers | Medium | Seize | Talk to **Seren** |
-| 14 | The Shattered Coast | Extra Large | Rout | The Pale Fleet |
-| 15 | The Hollow Bastion | Large | Defeat Ysolde | |
-| 16 | Heart of Winter | Extra Large | Defeat Vaelith | Final battle |
+| 3 | Hollowmere Must Stand | Small | Survive 6 turns | Sera, Garrett join; green militia |
+| 4 | Saltmarsh Keep | Small | Seize | Pip joins; talk to **Ilse** |
+| 5 | The Drowned Road | Medium | Defeat Oskar | Fog; Wren joins |
+| 6 | Ashford Burns | Medium | Survive 6 turns | Kael's home falls; green Ashford Guard |
+| | **Act II: The Frost Border** | | | |
+| 7 | Ironpeak Pass | Small | Defeat Thorne | Maeve, Skye join |
+| 8 | The Frozen Vigil | Medium | Seize | Aldous joins |
+| 9 | Dawnhold's Banner | Medium | Defeat Draven | Green Dawnhold militia |
+| 10 | The Ashen Wall | Large | Rout | Bram joins |
+| 11 | Harvest of Crows | Medium | Rout | Autumn orchards |
+| 12 | The Burning Bridge | Large | Survive 7 turns | Talk to **Corvin**; green militia |
+| | **Act III: The Ashen Throne** | | | |
+| 13 | Siege of Dawnhold | Extra Large | Defeat Kreth | Talk to **Rhea** |
+| 14 | The Glass Sea | Large | Defeat Sandmaw | Desert; green Sand Riders |
+| 15 | Oasis of Knives | Medium | Seize | Green Sand Riders |
+| 16 | The Ashen Gate | Large | Defeat Malek | |
+| 17 | Throne of Ash | Medium | Defeat Morvaine | The twist |
+| 18 | Cinder Exodus | Large | Survive 7 turns | Morvaine's knights join as green allies |
+| | **Act IV: The Pale Sovereign** | | | |
+| 19 | The Frostmarch | Large | Survive 8 turns | Fog; Toma joins |
+| 20 | Vault of Embers | Medium | Seize | Talk to **Seren** |
+| 21 | The Shattered Coast | Extra Large | Rout | Fog; the Pale Fleet |
+| 22 | The Last Lighthouse | Medium | Defeat Sken | Green Ashen Knights |
+| 23 | The Hollow Bastion | Large | Defeat Ysolde | |
+| 24 | Heart of Winter | Extra Large | Defeat Vaelith | Final battle |
+
+**Personal skills:** Kael (Charisma), Tamsin (Steady Aim), Liese (Mercy), Sera (Bulwark), Pip (Lucky),
+Skye (Swift), Corvin (Deadeye), Rhea (Duelist) and Toma (Berserk). Other heroes have none. About a third of
+hired mercenaries come with a skill and cost more.
 
 Map sizes: Small 16×12, Medium 22×15, Large 28×18, Extra Large 34×22. Enemy numbers scale with the map, from about 8 to about 30. Chapters 5–16 use a deterministic map generator (`logic/mapgen.rs`). Each chapter describes a theme and its features (river and bridges, castle with gates/rooms/throne, forests, mountains, marsh, ruins, villages, forts) and always produces the same map. Tests check that every map can be played through.
 
@@ -44,15 +61,27 @@ Map sizes: Small 16×12, Medium 22×15, Large 28×18, Extra Large 34×22. Enemy 
   - Pip the Thief joins in chapter 4. Thieves can **Steal** an unequipped item from a slower enemy.
   - Castles have locked **doors** and treasure **chests**. Thieves open both for free; anyone else needs a Door Key or Chest Key (sold in the shop).
 - **Fog of war:** in chapters 5, 12 and 14 you only see near your units. Thieves and fliers see farther.
-- **Skirmish:** optional generated battles from camp for experience and gold. Losing one costs nothing.
-- **Arena:** bet gold on a one-on-one duel. A win doubles the bet and gives EXP; a loss costs only the bet.
-- **Forge:** pay gold to raise a weapon up to +5. Each level adds +1 Mt, +5 Hit and +3 Crit.
+- **Camp facilities open as the story goes on** (all open in New Game+):
+
+  | Facility | Opens at | What it does |
+  |---|---|---|
+  | Skirmish | Chapter 3 | One optional generated battle per camp, for EXP and gold. Losing costs nothing. |
+  | Arena | Chapter 5 | Bet gold on a one-on-one duel. A win doubles the bet and gives EXP. |
+  | Forge | Chapter 7 | Pay gold to raise a weapon up to +5 (+1 Mt, +5 Hit, +3 Crit per level). |
+  | Hire | Chapter 8 | Three mercenaries per camp, scaled to the army's level. The army holds up to 20. |
+
+- **Armory tiers:** iron weapons and Vulneraries at first, then steel, Elixirs and keys from chapter 3,
+  silver from chapter 6, Keen Sword and Inferno from chapter 10. Master Seals are never sold.
+- **Items:** each unit carries 5. **Trade** with an adjacent ally in battle (it doesn't end the turn) or
+  between any two units at camp. The **Convoy** stores up to 60 more; shop purchases and battle rewards
+  go there when a bag is full.
+- **Gold** comes from clearing chapters, villages, chests, skirmishes and the arena.
 - **Achievements:** 16 to earn (viewable from the title screen), with pop-ups when unlocked.
 - **New Game+:** after the ending, start again with your levelled army, gold and bonds against tougher enemies.
 
 **Art:** every sprite, portrait and tile is pixel art drawn in code: 32×32 units with outlines and 3-tone shading, varied hair and skin per character, 48×48 face portraits, and detailed terrain. Sprites are cached as textures.
 
-Between chapters you get a **story scene** and a **preparations screen**: army and inventories (equip, discard, give items, use Master Seals, reorder who deploys) and an **armory** that sells weapons, staves and consumables. Progress **auto-saves** before each battle. Choose **Continue** on the title screen to resume.
+Between chapters you get a **story scene** and a **preparations screen**: army and inventories (equip, discard, trade, store in the convoy, use Master Seals, reorder who deploys) and an **armory** that sells weapons, staves and consumables. Progress **auto-saves** before each battle. Choose **Continue** on the title screen to resume.
 
 ## Rules at a glance
 
@@ -85,7 +114,7 @@ src/logic/        pure game rules, no rendering (unit-tested)
   items.rs        weapon/item catalogue and shop list
   ai.rs           enemy decision making
   battle.rs       battle state: phases, objectives, reinforcements, villages, talk, items
-  campaign.rs     the 16 chapters (story, rosters, map recipes) and the saved campaign state
+  campaign.rs     the 24 chapters (story, rosters, map recipes) and the saved campaign state
   mapgen.rs       deterministic map generator
 src/ui/           macroquad rendering and input
   gfx.rs          code-drawn pixel art (terrain, units, portraits), cached as textures
@@ -101,8 +130,8 @@ src/ui/           macroquad rendering and input
 
 ```sh
 cargo run --release   # play
-cargo test            # 98 tests: combat, pathfinding, AI, items, maps, supports, campaign, profile, audio
-cargo test --release -- --ignored --nocapture   # auto-battle all 16 chapters
+cargo test            # 113 tests: combat, pathfinding, AI, items, maps, supports, campaign, camp, profile, audio
+cargo test --release -- --ignored --nocapture   # auto-battle all 24 chapters
 ```
 
 ## Playing in a browser
@@ -141,7 +170,10 @@ The first build downloads the image (~2–3 GB). On Apple Silicon it runs emulat
 
 ## Installing on your phone
 
-The APK is signed with a debug key, so you install it by sideloading rather than through the Play Store.
+The APK supports Android 5.0 (API 21) and newer, targets Android 16 (API 36) so Play Protect accepts it,
+ships native code for arm64, armv7, x86 and x86_64, and is signed with APK Signature Scheme v1+v2+v3.
+It is signed with a debug key, so you install it by sideloading rather than through the Play Store.
+Package name: `com.tactics.emberfall`.
 
 **Without a cable**
 
@@ -158,3 +190,12 @@ The APK is signed with a debug key, so you install it by sideloading rather than
 4. Run `~/Library/Android/sdk/platform-tools/adb install -r dist/emberfall.apk`.
 
 The game runs fullscreen in landscape.
+
+**Character portraits:** `assets/portraits/<name>.png` (e.g. `kael.png`), bundled into the app. The
+originals are AI-made "pixel art"; `python3 scripts/clean-portraits.py <folder>` rebuilds them as true
+96×96 pixel art (hard edges, halo removed, outlined). `<name>_alt.png` files are the alternate versions.
+To use one, swap it with `<name>.png`. Characters without a file (currently the villains) use the
+portrait drawn in code. To add one, put the PNG in the folder and add the name to `src/ui/portraits.rs`.
+
+**App icon:** `res/mipmap-*/ic_launcher.png`. Replace those PNGs with your own art (keep the names), or
+regenerate the placeholder with `python3 scripts/make-icon.py`.

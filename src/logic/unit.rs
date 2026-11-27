@@ -9,11 +9,14 @@ use super::Pos;
 pub enum Team {
     Player,
     Enemy,
+    /// Computer-controlled friends (green). They fight the enemy alongside the player.
+    Ally,
 }
 
 impl Team {
+    /// Player and Ally are on the same side; Enemy is against both.
     pub fn is_foe(self, other: Team) -> bool {
-        self != other
+        (self == Team::Enemy) != (other == Team::Enemy)
     }
 }
 
@@ -130,6 +133,15 @@ pub struct ClassInfo {
 }
 
 impl Class {
+    /// Every class, in declaration order.
+    pub fn all() -> [Class; 26] {
+        use Class::*;
+        [
+            Lord, Mercenary, Lancer, Soldier, Fighter, Brigand, Knight, Archer, Mage, Cleric, Cavalier, PegasusKnight, Thief, Highlord, Hero, Halberdier,
+            Warrior, General, Sniper, Sage, Bishop, Paladin, FalconKnight, Rogue, Warlord, Sorcerer,
+        ]
+    }
+
     pub fn info(self) -> ClassInfo {
         use Class::*;
         use MoveType::*;
@@ -287,6 +299,9 @@ pub struct Unit {
     pub is_boss: bool,
     pub ai: AiMode,
     /// Can be recruited by the lord with Talk.
+    /// Personal skill, if any.
+    #[serde(default)]
+    pub skill: Option<super::skills::Skill>,
     pub talk: bool,
     /// Has acted this phase.
     pub done: bool,
@@ -320,6 +335,7 @@ impl Unit {
             talk: false,
             done: false,
             alive: true,
+            skill: super::skills::hero_skill(name),
         }
     }
 

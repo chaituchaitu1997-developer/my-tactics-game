@@ -133,36 +133,19 @@ impl ItemId {
     }
 }
 
-/// Things the armory sells between chapters.
-pub const SHOP: &[ItemId] = &[
-    ItemId::Vulnerary,
-    ItemId::Elixir,
-    ItemId::IronSword,
-    ItemId::SteelSword,
-    ItemId::IronLance,
-    ItemId::SteelLance,
-    ItemId::Javelin,
-    ItemId::IronAxe,
-    ItemId::SteelAxe,
-    ItemId::HandAxe,
-    ItemId::ShortBow,
-    ItemId::SteelBow,
-    ItemId::Ember,
-    ItemId::Blaze,
-    ItemId::Mend,
-    ItemId::DoorKey,
-    ItemId::ChestKey,
-    ItemId::MasterSeal,
-];
-
-/// Extra stock unlocked as the campaign goes on.
+/// Armory stock, unlocked in tiers as the story goes on (`chapter` is 0-based:
+/// the camp before chapter `chapter + 1`). Master Seals are never sold.
 pub fn shop_for(chapter: usize) -> Vec<ItemId> {
-    let mut v = SHOP.to_vec();
-    if chapter >= 6 {
-        v.extend([ItemId::SilverSword, ItemId::SilverLance, ItemId::SilverAxe, ItemId::Longbow, ItemId::Renew]);
+    use ItemId::*;
+    let mut v = vec![Vulnerary, IronSword, IronLance, Javelin, IronAxe, HandAxe, ShortBow, Ember, Mend];
+    if chapter >= 2 {
+        v.extend([Elixir, SteelSword, SteelLance, SteelAxe, SteelBow, Blaze, DoorKey, ChestKey]);
     }
-    if chapter >= 10 {
-        v.extend([ItemId::KeenSword, ItemId::Inferno]);
+    if chapter >= 7 {
+        v.extend([SilverSword, SilverLance, SilverAxe, Longbow, Renew]);
+    }
+    if chapter >= 13 {
+        v.extend([KeenSword, Inferno]);
     }
     v
 }

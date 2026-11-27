@@ -16,7 +16,7 @@ use crate::logic::ai::{self, AiAction};
 use crate::logic::battle::{Battle, CombatReport, ItemUse, Objective, Outcome, Phase, PhaseStart, Reward, XpEvent};
 use crate::logic::campaign::{chapter, Line};
 use crate::logic::combat::{self, Forecast, Side, SideForecast};
-use crate::logic::items::ItemKind;
+use crate::logic::items::{ItemKind, MAX_ITEMS};
 use crate::logic::pathfinding::Reach;
 use crate::logic::terrain::{MoveType, Terrain};
 use crate::logic::unit::WeaponKind;
@@ -81,12 +81,51 @@ struct Float {
     color: Color,
 }
 
+/// Commands of the unit action menu, in display order.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Act {
+    Attack,
+    Heal,
+    Talk,
+    Steal,
+    Seize,
+    Unlock,
+    Open,
+    Visit,
+    Items,
+    Trade,
+    Status,
+    Wait,
+    Cancel,
+}
+
+impl Act {
+    fn label(self) -> &'static str {
+        match self {
+            Act::Attack => "Attack",
+            Act::Heal => "Heal",
+            Act::Talk => "Talk",
+            Act::Steal => "Steal",
+            Act::Seize => "Seize",
+            Act::Unlock => "Unlock",
+            Act::Open => "Open",
+            Act::Visit => "Visit",
+            Act::Items => "Items",
+            Act::Trade => "Trade",
+            Act::Status => "Status",
+            Act::Wait => "Wait",
+            Act::Cancel => "Cancel",
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TargetKind {
     Attack,
     Heal,
     Talk,
     Steal,
+    Trade,
 }
 
 enum Mode {
@@ -94,9 +133,13 @@ enum Mode {
     Selected { unit: usize, reach: Reach, dests: HashSet<Pos>, threat: HashSet<Pos> },
     Menu { unit: usize, from: Pos },
     Items { unit: usize, from: Pos },
+    /// Passing items to an adjacent ally; does not end the turn.
+    Trade { unit: usize, from: Pos, partner: usize },
     Target { unit: usize, from: Pos, targets: Vec<usize>, kind: TargetKind, chosen: Option<usize> },
     EnemyPhase { queue: VecDeque<usize> },
     Over { victory: bool },
+    /// Character profile; `back` returns to that unit's action menu.
+    Status { unit: usize, back: Option<(usize, Pos)> },
 }
 
 pub struct BattleScreen {
@@ -120,6 +163,8 @@ pub struct BattleScreen {
     /// Movement and threat area of an inspected enemy.
     inspect_range: Option<(HashSet<Pos>, HashSet<Pos>)>,
     show_danger: bool,
+    /// Where the trading unit started its move (Cancel returns there).
+    trade_origin: Option<Pos>,
     danger: Option<HashSet<Pos>>,
     time: f32,
     cam: Vec2,
@@ -155,6 +200,7 @@ fn team_ink(team: Team) -> Color {
     match team {
         Team::Player => ALLY,
         Team::Enemy => BAD,
+        Team::Ally => ALLY_GREEN,
     }
 }
 
@@ -169,7 +215,7 @@ impl BattleScreen {
             }
             None => ("Skirmish".to_string(), Vec::new()),
         };
-        let boss_music = matches!(chapter_index, Some(10) | Some(15));
+        let boss_music = matches!(chapter_index, Some(16) | Some(23));
         let mut s = BattleScreen {
             b,
             chapter: chapter_index.unwrap_or(0),
@@ -190,6 +236,7 @@ impl BattleScreen {
             inspect: None,
             inspect_range: None,
             show_danger: false,
+            trade_origin: None,
             danger: None,
             time: 0.0,
             cam: Vec2::ZERO,
@@ -291,11 +338,28 @@ impl BattleScreen {
         }
 
         self.draw_map(&lay);
-        let mut exit = self.panel(&lay, &mut input);
-        if self.b.phase == Phase::Enemy && input.take().is_some() {
+        let mut exit = BattleExit::Stay;
+        if let Mode::Status { unit, back } = self.mode {
+            self.status_screen(unit, back, &mut input);
+            return exit;
+        }
+        if matches!(self.mode, Mode::Idle | Mode::EnemyPhase { .. } | Mode::Over { .. } | Mode::Selected { .. }) {
+            self.hud(&lay, &mut input);
+        } else {
+            if let Mode::Menu { unit, .. } = self.mode {
+                let p = self.b.units[unit].pos;
+                let _ = self.hud_bottom(&lay, p);
+            }
+            let mut pl = lay;
+            pl.panel = self.float_rect(&lay);
+            exit = self.panel(&pl, &mut input);
+        }
+        if self.b.phase == Phase::Enemy && !matches!(self.mode, Mode::Over { .. }) && input.take().is_some() {
             self.fast = true;
         }
-        if self.fx.is_empty() {
+        // Once the battle is over the result panel owns all taps; letting the map
+        // consume them made "Continue" unresponsive wherever it overlapped the map.
+        if self.fx.is_empty() && !matches!(self.mode, Mode::Over { .. }) {
             self.handle_map_tap(&lay, &mut input);
         }
         self.draw_overlays(&lay);
@@ -339,14 +403,13 @@ impl BattleScreen {
         }
     }
 
-    /// Zoom controls in the side panel, right-aligned at (`right`, `y`).
-    fn zoom_buttons(&mut self, lay: &Layout, input: &mut Input, right: f32, y: f32) {
+    /// Zoom - / + buttons spanning `width`, right-aligned at (`right`, `y`).
+    fn zoom_buttons(&mut self, lay: &Layout, input: &mut Input, right: f32, y: f32, width: f32) {
         let u = lay.u;
-        let s = (u * 1.6).floor();
-        let plus = Rect::new(right - s, y, s * 1.0, s);
-        let minus = Rect::new(right - s * 2.0 - u * 0.3, y, s, s);
-        let names = ["Whole map", "Normal", "Close"];
-        text_right(names[self.zoom.min(2)], minus.x - u * 0.4, y + s * 0.68, u * 0.7, DIM);
+        let s = (u * 1.9).floor();
+        let half = ((width - u * 0.35) / 2.0).floor();
+        let plus = Rect::new(right - half, y, half, s);
+        let minus = Rect::new(right - width, y, half, s);
         let zs = if self.zoom > 0 { ButtonStyle::Normal } else { ButtonStyle::Disabled };
         let zp = if self.zoom + 1 < ZOOM_LEVELS { ButtonStyle::Normal } else { ButtonStyle::Disabled };
         let centre = self.cam + lay.view_tiles() / 2.0;
@@ -479,6 +542,13 @@ impl BattleScreen {
     }
 
     fn advance_flow(&mut self) {
+        #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+        if crate::debug_script::WIN.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            for u in self.b.units.iter_mut().filter(|u| u.team == Team::Enemy) {
+                u.hp = 0;
+                u.alive = false;
+            }
+        }
         let mode = std::mem::replace(&mut self.mode, Mode::Idle);
         if let Mode::Over { .. } = mode {
             self.mode = mode;
@@ -518,15 +588,25 @@ impl BattleScreen {
         let start = self.b.begin_phase(Phase::Enemy);
         self.inspect = None;
         self.inspect_range = None;
-        self.fx.push_back(Fx::Banner { text: "Enemy Phase".into(), color: BAD });
+        let allies: VecDeque<usize> = self.b.living(Team::Ally).collect();
+        if !allies.is_empty() {
+            self.fx.push_back(Fx::Banner { text: "Ally Phase".into(), color: ALLY_GREEN });
+        }
         self.push_phase_start(start);
         self.danger = None;
-        Mode::EnemyPhase { queue: self.b.living(Team::Enemy).collect() }
+        let mut queue = allies;
+        queue.push_back(usize::MAX); // marker: the enemy's turn starts here
+        queue.extend(self.b.living(Team::Enemy));
+        Mode::EnemyPhase { queue }
     }
 
     fn enemy_step(&mut self, mut queue: VecDeque<usize>) -> Mode {
         while let Some(id) = queue.pop_front() {
-            if !self.b.units[id].alive || self.b.units[id].team != Team::Enemy {
+            if id == usize::MAX {
+                self.fx.push_back(Fx::Banner { text: "Enemy Phase".into(), color: BAD });
+                return Mode::EnemyPhase { queue };
+            }
+            if !self.b.units[id].alive || self.b.units[id].team == Team::Player {
                 continue;
             }
             match ai::decide(&self.b, id) {
@@ -590,6 +670,10 @@ impl BattleScreen {
         }
         self.fx.push_back(Fx::CombatEnd);
         for &d in &r.deaths {
+            let un = &self.b.units[d];
+            if let Some(line) = crate::logic::campaign::last_words(&un.name, un.team, un.is_boss, self.b.permadeath) {
+                self.fx.push_back(Fx::Say { speaker: un.name.clone(), text: line.to_string() });
+            }
             self.fx.push_back(Fx::Die { unit: d });
         }
         for (u, item) in r.broken.clone() {
@@ -684,6 +768,10 @@ impl BattleScreen {
     }
 
     fn execute(&mut self, unit: usize, target: usize, kind: TargetKind) -> Mode {
+        if kind == TargetKind::Trade {
+            let from = self.trade_origin.take().unwrap_or(self.b.units[unit].pos);
+            return Mode::Trade { unit, from, partner: target };
+        }
         match kind {
             TargetKind::Heal => {
                 let r = self.b.heal(unit, target);
@@ -715,6 +803,7 @@ impl BattleScreen {
                 self.fx.push_back(Fx::Recruit { unit: target });
                 self.fx.push_back(Fx::Notice { text: format!("{} joined the army!", name), color: GOOD });
             }
+            TargetKind::Trade => unreachable!(),
         }
         self.b.finish_action(unit);
         self.inspect = None;
@@ -731,41 +820,314 @@ impl BattleScreen {
 
     // ----------------------------------------------------------------- panel
 
-    fn panel(&mut self, lay: &Layout, input: &mut Input) -> BattleExit {
-        let r = lay.panel;
-        let u = lay.u;
-        frame(r);
-        let pad = (u * 0.7).floor();
-        let inner = Rect::new(r.x + pad, r.y + pad, r.w - pad * 2.0, r.h - pad * 2.0);
-        let mut y = inner.y + u;
+    /// The action menu for `unit`, in display order (top to bottom).
+    fn menu_acts(&self, unit: usize) -> Vec<Act> {
+        let pos = self.b.units[unit].pos;
+        let b = &self.b;
+        let mut v = Vec::new();
+        let mut add = |c: bool, a: Act| {
+            if c {
+                v.push(a);
+            }
+        };
+        add(!b.targets_from(unit, pos).is_empty(), Act::Attack);
+        add(!b.heal_targets_from(unit, pos).is_empty(), Act::Heal);
+        add(!b.talk_targets_from(unit, pos).is_empty(), Act::Talk);
+        add(!b.steal_targets_from(unit, pos).is_empty(), Act::Steal);
+        add(b.can_seize(unit), Act::Seize);
+        add(!b.door_targets_from(unit, pos).is_empty(), Act::Unlock);
+        add(b.can_open_chest(unit), Act::Open);
+        add(b.can_visit(unit), Act::Visit);
+        add(!b.units[unit].items.is_empty(), Act::Items);
+        add(!b.trade_targets_from(unit, pos).is_empty(), Act::Trade);
+        v.extend([Act::Status, Act::Wait, Act::Cancel]);
+        v
+    }
 
+    /// Runs the chosen action-menu command.
+    fn do_act(&mut self, act: Act, unit: usize, from: Pos) -> Mode {
+        let pos = self.b.units[unit].pos;
+        match act {
+            Act::Cancel => {
+                self.b.move_unit(unit, from);
+                self.vis_pos[unit] = pv(from);
+                self.select(unit)
+            }
+            Act::Wait => {
+                self.b.finish_action(unit);
+                self.inspect = None;
+                self.danger = None;
+                Mode::Idle
+            }
+            Act::Status => Mode::Status { unit, back: Some((unit, from)) },
+            Act::Attack => {
+                let targets = self.b.targets_from(unit, pos);
+                let first = targets[0];
+                self.choose_target(unit, first, TargetKind::Attack);
+                Mode::Target { unit, from, chosen: Some(first), targets, kind: TargetKind::Attack }
+            }
+            Act::Heal => {
+                let t = self.b.heal_targets_from(unit, pos);
+                Mode::Target { unit, from, chosen: t.first().copied(), targets: t, kind: TargetKind::Heal }
+            }
+            Act::Talk => {
+                let t = self.b.talk_targets_from(unit, pos);
+                Mode::Target { unit, from, chosen: t.first().copied(), targets: t, kind: TargetKind::Talk }
+            }
+            Act::Steal => {
+                let t = self.b.steal_targets_from(unit, pos);
+                Mode::Target { unit, from, chosen: t.first().copied(), targets: t, kind: TargetKind::Steal }
+            }
+            Act::Trade => {
+                self.trade_origin = Some(from);
+                let t = self.b.trade_targets_from(unit, pos);
+                Mode::Target { unit, from, chosen: t.first().copied(), targets: t, kind: TargetKind::Trade }
+            }
+            Act::Items => Mode::Items { unit, from },
+            Act::Seize => {
+                self.b.seize(unit);
+                self.b.finish_action(unit);
+                Mode::Idle
+            }
+            Act::Unlock => {
+                for d in self.b.door_targets_from(unit, pos) {
+                    self.b.unlock(unit, d);
+                }
+                audio::sfx(audio::Sfx::Door);
+                self.fx.push_back(Fx::Notice { text: "The door swings open.".into(), color: INK });
+                self.b.finish_action(unit);
+                self.danger = None;
+                Mode::Idle
+            }
+            Act::Open => {
+                if let Some(rw) = self.b.open_chest(unit) {
+                    audio::sfx(audio::Sfx::Chest);
+                    let t = match rw {
+                        Reward::Gold(g) => format!("The chest holds {} gold.", g),
+                        Reward::Item(i) => format!("The chest holds a {}.", i.name()),
+                    };
+                    self.fx.push_back(Fx::Say { speaker: String::new(), text: t });
+                }
+                self.b.finish_action(unit);
+                Mode::Idle
+            }
+            Act::Visit => {
+                if let Some(r) = self.b.visit(unit) {
+                    let t = self.reward_text(r);
+                    self.fx.push_back(Fx::Say { speaker: String::new(), text: t });
+                }
+                self.b.finish_action(unit);
+                Mode::Idle
+            }
+        }
+    }
+
+    /// Where the floating menu goes: the side of the screen away from the acting unit.
+    fn float_rect(&self, lay: &Layout) -> Rect {
+        let focus = match &self.mode {
+            Mode::Selected { unit, .. } | Mode::Menu { unit, .. } | Mode::Items { unit, .. } | Mode::Trade { unit, .. } => Some(*unit),
+            Mode::Target { unit, .. } => Some(*unit),
+            _ => None,
+        };
+        let u = lay.u;
+        let m = u * 0.6;
+        let (sw, sh) = (screen_width(), screen_height());
+        if let Mode::Menu { unit, .. } = &self.mode {
+            // Command list right beside the unit.
+            let n = self.menu_acts(*unit).len() as f32;
+            let w = (u * 9.5).floor();
+            let h = row_h(u) * n + u * 1.6;
+            let t = lay.tile_rect(self.vis_pos[*unit].x, self.vis_pos[*unit].y);
+            let x = if t.x + t.w + u * 0.4 + w < sw - m { t.x + t.w + u * 0.4 } else { t.x - u * 0.4 - w };
+            let y = (t.center().y - h / 2.0).clamp(m, sh - h - m);
+            return Rect::new(x.clamp(m, sw - w - m), y, w, h);
+        }
+        let r = lay.panel;
+        let h = match &self.mode {
+            Mode::Target { .. } => (u * 21.5).min(r.h),
+            _ => (u * 26.0).min(r.h),
+        };
+        let fx = focus.map(|i| lay.tile_rect(self.vis_pos[i].x, self.vis_pos[i].y).center().x).unwrap_or(0.0);
+        let x = if fx > sw * 0.5 { m } else { r.x };
+        Rect::new(x, ((sh - h) / 2.0).floor(), r.w, h)
+    }
+
+    /// Map HUD for idle/enemy phases: turn and objective, the inspected unit and tile,
+    /// and End Turn / Range / Zoom buttons.
+    fn hud(&mut self, lay: &Layout, input: &mut Input) {
+        let u = lay.u;
+        let w = screen_width();
+        let m = u * 0.6;
+        if matches!(self.mode, Mode::Over { .. }) {
+            return;
+        }
+        // Turn / objective chip (top-left).
         let (phase_text, phase_color) = match self.b.phase {
             Phase::Player => ("Player Phase", ALLY),
             Phase::Enemy => ("Enemy Phase", BAD),
         };
-        text(&format!("Ch.{}  Turn {}", self.chapter + 1, self.b.turn), inner.x, y, u, INK);
-        text_right(phase_text, inner.x + inner.w, y, u * 0.9, phase_color);
-        y += u * 1.1;
-        text(&self.b.objective_text(), inner.x, y, u * 0.8, ACCENT);
-        y += u * 0.9;
-        let lord = self.b.units.iter().find(|u| u.is_lord).map(|u| u.name.clone()).unwrap_or_default();
-        let gold = if self.b.gold > 0 { format!("   +{}G", self.b.gold) } else { String::new() };
-        text(&format!("{} must survive{}", lord, gold), inner.x, y, u * 0.75, DIM);
-        y += u * 0.6;
-        draw_line(inner.x, y, inner.x + inner.w, y, 2.0, rgb(80, 70, 110));
-        y += u * 0.4;
-        text("Zoom", inner.x, y + u * 1.1, u * 0.75, DIM);
-        self.zoom_buttons(lay, input, inner.x + inner.w, y);
-        y += u * 2.0;
-        draw_line(inner.x, y, inner.x + inner.w, y, 2.0, rgb(80, 70, 110));
-        y += u * 1.2;
+        let line2 = if self.b.phase == Phase::Enemy {
+            if self.fast { "Fast-forward on".to_string() } else { "Tap to fast-forward".to_string() }
+        } else {
+            self.b.objective_text()
+        };
+        let cw = (text_w(&line2, u * 0.75).max(text_w("Turn 00  Player Phase", u * 0.85)) + u * 2.6).min(w * 0.5);
+        let chip = Rect::new(m, m, cw, u * 3.1);
+        window(chip, 0.92);
+        text(&format!("Turn {}", self.b.turn), chip.x + u * 1.1, chip.y + u * 1.45, u * 0.85, INK);
+        text_right(phase_text, chip.x + chip.w - u * 1.1, chip.y + u * 1.45, u * 0.85, phase_color);
+        text(&line2, chip.x + u * 1.1, chip.y + u * 2.45, u * 0.72, ACCENT);
+
+        // Buttons (top-right), player phase only.
+        if self.b.phase == Phase::Player && self.fx.is_empty() && matches!(self.mode, Mode::Idle) {
+            let bw = (u * 7.6).floor();
+            let bh = (u * 1.9).floor();
+            let x = w - bw - m;
+            let mut y = m;
+            if button(input, Rect::new(x, y, bw, bh), "End Turn", ButtonStyle::Primary, u * 0.9) {
+                for i in self.b.living(Team::Player).collect::<Vec<_>>() {
+                    self.b.finish_action(i);
+                }
+                self.inspect = None;
+            }
+            y += bh + u * 0.35;
+            let label = if self.show_danger { "Range: On" } else { "Range: Off" };
+            if button(input, Rect::new(x, y, bw, bh), label, ButtonStyle::Normal, u * 0.9) {
+                self.show_danger = !self.show_danger;
+                self.danger = None;
+            }
+            y += bh + u * 0.35;
+            self.zoom_buttons(lay, input, x + bw, y, bw);
+        }
+
+        // Selecting a unit: its windows and a Cancel button.
+        if let Mode::Selected { unit, .. } = self.mode {
+            let p = self.b.units[unit].pos;
+            let _ = self.hud_bottom(lay, p);
+            let bw = (u * 7.6).floor();
+            if self.fx.is_empty() && button(input, Rect::new(w - bw - m, m, bw, (u * 1.9).floor()), "Cancel", ButtonStyle::Normal, u * 0.9) {
+                self.inspect = None;
+                self.mode = Mode::Idle;
+            }
+            return;
+        }
+        if let Some(p) = self.inspect {
+            if let Some((r, id)) = self.hud_bottom(lay, p) {
+                if self.fx.is_empty() && matches!(self.mode, Mode::Idle) && input.tapped_in(r) {
+                    self.mode = Mode::Status { unit: id, back: None };
+                }
+            }
+        }
+    }
+
+    /// Full-screen profile of `unit`; arrows page through that unit's side.
+    fn status_screen(&mut self, unit: usize, back: Option<(usize, Pos)>, input: &mut Input) {
+        let un = &self.b.units[unit];
+        let bonds: Vec<String> = self
+            .b
+            .supports
+            .iter()
+            .filter(|st| st.level > 0 && st.involves(&un.name))
+            .map(|st| format!("{}  {}", st.partner(&un.name).unwrap_or(""), crate::logic::supports::level_name(st.level)))
+            .collect();
+        let team = un.team;
+        let paging = back.is_none();
+        match super::profile::draw(un, &bonds, input, self.time, paging) {
+            super::profile::ProfileExit::Stay => {}
+            super::profile::ProfileExit::Close => {
+                self.mode = match back {
+                    Some((u, from)) => Mode::Menu { unit: u, from },
+                    None => Mode::Idle,
+                };
+            }
+            dir => {
+                let list: Vec<usize> = (0..self.b.units.len()).filter(|&i| self.b.units[i].alive && self.b.units[i].team == team && self.b.unit_visible(i)).collect();
+                if let Some(k) = list.iter().position(|&i| i == unit) {
+                    let n = list.len();
+                    let next = match dir {
+                        super::profile::ProfileExit::Prev => list[(k + n - 1) % n],
+                        _ => list[(k + 1) % n],
+                    };
+                    self.mode = Mode::Status { unit: next, back: None };
+                    self.inspect = Some(self.b.units[next].pos);
+                }
+            }
+        }
+    }
+
+    /// Unit window + terrain window along the bottom, on the side away from tile `p`.
+    fn hud_bottom(&self, lay: &Layout, p: Pos) -> Option<(Rect, usize)> {
+        let u = lay.u;
+        let (w, h) = (screen_width(), screen_height());
+        let m = u * 0.6;
+        let tr = lay.tile_rect(p.x as f32, p.y as f32);
+        let left = tr.center().x > w * 0.5;
+        let th = (u * 4.6).floor();
+        let tw = (u * 8.6).floor();
+        let y = h - th - m;
+        let unit = self.b.unit_at(p).filter(|&i| self.b.unit_visible(i));
+        let uw = (u * 13.0).floor();
+        let (tx, ux) = if left { (m, m + tw + u * 0.4) } else { (w - tw - m, w - tw - m - u * 0.4 - uw) };
+        // Terrain
+        let t = self.b.map.at(p);
+        let r = Rect::new(tx, y, tw, th);
+        window(r, 0.94);
+        let icon = (u * 2.2).floor();
+        draw_rectangle(r.x + u * 0.9 - 2.0, r.y + u * 0.9 - 2.0, icon + 4.0, icon + 4.0, rgb(14, 16, 34));
+        let opened = self.b.chest_at(p).is_some_and(|c| c.opened) || self.b.village_at(p).is_some_and(|v| v.visited);
+        gfx::draw_terrain(t, r.x + u * 0.9, r.y + u * 0.9, icon, p.x, p.y, self.time, opened);
+        text(t.name(), r.x + icon + u * 1.4, r.y + u * 1.8, u * 0.85, INK);
+        if t.move_cost(MoveType::Infantry).is_none() {
+            text("Impassable", r.x + u * 0.9, r.y + th - u * 0.9, u * 0.7, DIM);
+        } else {
+            text(&format!("Def+{}  Avo+{}", t.defense(), t.avoid()), r.x + u * 0.9, r.y + th - u * 0.9, u * 0.7, rgb(190, 220, 255));
+        }
+        // Unit
+        if let Some(id) = unit {
+            let un = &self.b.units[id];
+            let r = Rect::new(ux, y, uw, th);
+            window(r, 0.94);
+            let ps = th - u * 1.6;
+            gfx::draw_portrait_of(&un.name, Some(UnitLook::of(un)), r.x + u * 0.8, r.y + u * 0.8, ps);
+            let x = r.x + ps + u * 1.3;
+            let iw = r.x + r.w - u * 0.9 - x;
+            text(&un.name, x, r.y + u * 1.6, u * 0.9, team_ink(self.vis_team[id]));
+            text(&format!("Lv{} {}", un.level, un.class.name()), x, r.y + u * 2.55, u * 0.65, DIM);
+            hp_bar(x, r.y + u * 3.0, iw, u * 0.45, self.vis_hp[id], un.stats.hp);
+            text_right(&format!("HP {}/{}", self.vis_hp[id], un.stats.hp), x + iw, r.y + th - u * 0.55, u * 0.65, INK);
+            return Some((r, id));
+        }
+        None
+    }
+
+    fn panel(&mut self, lay: &Layout, input: &mut Input) -> BattleExit {
+        let r = lay.panel;
+        let u = lay.u;
+        window(r, 0.95);
+        let pad = (u * 0.9).floor();
+        let inner = Rect::new(r.x + pad, r.y + pad, r.w - pad * 2.0, r.h - pad * 2.0);
+        let mut y = inner.y + u * 1.2;
 
         let idle_fx = self.fx.is_empty();
-        let mut col = ButtonColumn::grid(inner, u, if matches!(self.mode, Mode::Menu { .. }) { 2 } else { 1 });
+        let mut col = ButtonColumn::grid(inner, u, if matches!(self.mode, Mode::Trade { .. }) { 2 } else { 1 });
 
         let mode = std::mem::replace(&mut self.mode, Mode::Idle);
         self.mode = if !idle_fx || self.b.phase != Phase::Player {
             mode
+        } else if let Mode::Menu { unit, from } = mode {
+            let acts = self.menu_acts(unit);
+            let rh = row_h(u);
+            let mut chosen = None;
+            for (k, act) in acts.iter().enumerate() {
+                let rr = Rect::new(r.x + u * 0.5, r.y + u * 0.8 + k as f32 * rh, r.w - u * 1.0, rh);
+                if menu_row(input, rr, act.label(), k == 0, true, u) {
+                    chosen = Some(*act);
+                }
+            }
+            match chosen {
+                Some(a) => self.do_act(a, unit, from),
+                None => Mode::Menu { unit, from },
+            }
         } else {
             self.panel_buttons(mode, &mut col, input, u)
         };
@@ -786,6 +1148,11 @@ impl BattleScreen {
                         text_centered(&item, inner.x + inner.w / 2.0, y + u * 1.5, u * 1.1, GOOD);
                         text_centered(&format!("from {}", self.b.units[*t].name), inner.x + inner.w / 2.0, y + u * 2.8, u * 0.75, DIM);
                     }
+                    TargetKind::Trade => {
+                        text_centered("Trade", inner.x + inner.w / 2.0, y, u * 0.9, ACCENT);
+                        text_centered(&self.b.units[*t].name, inner.x + inner.w / 2.0, y + u * 1.5, u * 1.1, ALLY);
+                        text_centered("Swap items - doesn't end the turn.", inner.x + inner.w / 2.0, y + u * 2.8, u * 0.7, DIM);
+                    }
                     TargetKind::Talk => {
                         text_centered("Talk", inner.x + inner.w / 2.0, y, u * 0.9, ACCENT);
                         text_centered(&self.b.units[*t].name, inner.x + inner.w / 2.0, y + u * 1.5, u * 1.1, BAD);
@@ -800,6 +1167,13 @@ impl BattleScreen {
                 let hint = if self.fast { "Fast-forward on" } else { "Tap to fast-forward" };
                 text(hint, inner.x, y + u * 1.2, u * 0.75, if self.fast { ACCENT } else { DIM });
             }
+            Mode::Trade { unit, partner, .. } => {
+                let (a, b) = (&self.b.units[*unit], &self.b.units[*partner]);
+                text(&format!("{} {}/{}", a.name, a.items.len(), MAX_ITEMS), inner.x, y, u * 0.9, ALLY);
+                text_right(&format!("{} {}/{}", b.name, b.items.len(), MAX_ITEMS), inner.x + inner.w, y, u * 0.9, ALLY);
+                y += u * 1.0;
+                text("Tap an item to hand it over.", inner.x, y, u * 0.7, DIM);
+            }
             Mode::Items { unit, .. } => {
                 let un = &self.b.units[*unit];
                 text(&format!("{}'s items", un.name), inner.x, y, u, ALLY);
@@ -808,9 +1182,10 @@ impl BattleScreen {
                 y += u * 0.9;
                 text("other items are used (ends turn).", inner.x, y, u * 0.7, DIM);
             }
+            Mode::Menu { .. } => {}
             _ => {
                 let unit = match &self.mode {
-                    Mode::Selected { unit, .. } | Mode::Menu { unit, .. } => Some(*unit),
+                    Mode::Selected { unit, .. } => Some(*unit),
                     _ => self.inspect.and_then(|p| self.b.unit_at(p)),
                 };
                 let tile = match unit {
@@ -860,79 +1235,29 @@ impl BattleScreen {
                     Mode::Selected { unit, reach, dests, threat }
                 }
             }
-            Mode::Menu { unit, from } => {
-                let pos = self.b.units[unit].pos;
-                let targets = self.b.targets_from(unit, pos);
-                let heals = self.b.heal_targets_from(unit, pos);
-                let talks = self.b.talk_targets_from(unit, pos);
-                let mut next = None;
-                // Bottom-up, two per row.
-                if button(input, col.next(), "Cancel", ButtonStyle::Normal, u) {
-                    self.b.move_unit(unit, from);
-                    self.vis_pos[unit] = pv(from);
-                    next = Some(self.select(unit));
+            Mode::Trade { unit, from, partner } => {
+                let mut next = Mode::Trade { unit, from, partner };
+                if button(input, col.next(), "Done", ButtonStyle::Primary, u) {
+                    next = Mode::Menu { unit, from };
                 }
-                if button(input, col.next(), "Wait", ButtonStyle::Normal, u) {
-                    self.b.finish_action(unit);
-                    self.inspect = None;
-                    self.danger = None;
-                    next = Some(Mode::Idle);
-                }
-                if !self.b.units[unit].items.is_empty() && button(input, col.next(), "Items", ButtonStyle::Normal, u) {
-                    next = Some(Mode::Items { unit, from });
-                }
-                if self.b.can_visit(unit) && button(input, col.next(), "Visit", ButtonStyle::Primary, u) {
-                    if let Some(r) = self.b.visit(unit) {
-                        let t = self.reward_text(r);
-                        self.fx.push_back(Fx::Say { speaker: String::new(), text: t });
-                    }
-                    self.b.finish_action(unit);
-                    next = Some(Mode::Idle);
-                }
-                if self.b.can_open_chest(unit) && button(input, col.next(), "Open", ButtonStyle::Primary, u) {
-                    if let Some(rw) = self.b.open_chest(unit) {
-                        audio::sfx(audio::Sfx::Chest);
-                        let t = match rw {
-                            Reward::Gold(g) => format!("The chest holds {} gold.", g),
-                            Reward::Item(i) => format!("The chest holds a {}.", i.name()),
+                let _ = col.next(); // keep "Done" alone on its row
+                let rows = (self.b.units[unit].items.len().max(self.b.units[partner].items.len()) + 1).min(MAX_ITEMS);
+                for slot in (0..rows).rev() {
+                    for (who, other) in [(unit, partner), (partner, unit)] {
+                        let r = col.next();
+                        let Some(it) = self.b.units[who].items.get(slot).copied() else {
+                            button(input, r, "-", ButtonStyle::Disabled, u);
+                            continue;
                         };
-                        self.fx.push_back(Fx::Say { speaker: String::new(), text: t });
+                        let room = self.b.units[other].items.len() < MAX_ITEMS;
+                        let style = if room { ButtonStyle::Normal } else { ButtonStyle::Disabled };
+                        let label = if who == unit { format!("{} {} >", it.name(), it.uses) } else { format!("< {} {}", it.name(), it.uses) };
+                        if button(input, r, &label, style, u) && self.b.trade_item(who, slot, other) {
+                            self.fx.push_back(Fx::Notice { text: format!("{} -> {}", it.id.name(), self.b.units[other].name), color: INK });
+                        }
                     }
-                    self.b.finish_action(unit);
-                    next = Some(Mode::Idle);
                 }
-                let doors = self.b.door_targets_from(unit, pos);
-                if !doors.is_empty() && button(input, col.next(), "Unlock", ButtonStyle::Primary, u) {
-                    for d in doors {
-                        self.b.unlock(unit, d);
-                    }
-                    audio::sfx(audio::Sfx::Door);
-                    self.fx.push_back(Fx::Notice { text: "The door swings open.".into(), color: INK });
-                    self.b.finish_action(unit);
-                    self.danger = None;
-                    next = Some(Mode::Idle);
-                }
-                let steals = self.b.steal_targets_from(unit, pos);
-                if !steals.is_empty() && button(input, col.next(), "Steal", ButtonStyle::Primary, u) {
-                    next = Some(Mode::Target { unit, from, chosen: steals.first().copied(), targets: steals, kind: TargetKind::Steal });
-                }
-                if self.b.can_seize(unit) && button(input, col.next(), "Seize", ButtonStyle::Primary, u) {
-                    self.b.seize(unit);
-                    self.b.finish_action(unit);
-                    next = Some(Mode::Idle);
-                }
-                if !talks.is_empty() && button(input, col.next(), "Talk", ButtonStyle::Primary, u) {
-                    next = Some(Mode::Target { unit, from, chosen: talks.first().copied(), targets: talks, kind: TargetKind::Talk });
-                }
-                if !heals.is_empty() && button(input, col.next(), "Heal", ButtonStyle::Primary, u) {
-                    next = Some(Mode::Target { unit, from, chosen: heals.first().copied(), targets: heals, kind: TargetKind::Heal });
-                }
-                if !targets.is_empty() && button(input, col.next(), "Attack", ButtonStyle::Primary, u) {
-                    let first = targets[0];
-                    self.choose_target(unit, first, TargetKind::Attack);
-                    next = Some(Mode::Target { unit, from, chosen: Some(first), targets, kind: TargetKind::Attack });
-                }
-                next.unwrap_or(Mode::Menu { unit, from })
+                next
             }
             Mode::Items { unit, from } => {
                 if button(input, col.next(), "Back", ButtonStyle::Normal, u) {
@@ -986,6 +1311,7 @@ impl BattleScreen {
                     TargetKind::Heal => "Heal!",
                     TargetKind::Talk => "Talk!",
                     TargetKind::Steal => "Steal!",
+                    TargetKind::Trade => "Trade!",
                 };
                 if button(input, col.next(), label, ButtonStyle::Primary, u) {
                     return self.execute(unit, t, kind);
@@ -1185,9 +1511,13 @@ impl BattleScreen {
         self.vis_alpha[i]
     }
 
+    /// Range overlay: a translucent fill with a bright edge so every tile reads as a square.
     fn shade(&self, lay: &Layout, p: Pos, c: Color) {
         let r = lay.tile_rect(p.x as f32, p.y as f32);
         draw_rectangle(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0, c);
+        let e = Color::new((c.r * 0.5 + 0.5).min(1.0), (c.g * 0.5 + 0.5).min(1.0), (c.b * 0.5 + 0.5).min(1.0), (c.a + 0.35).min(0.85));
+        let t = (lay.tile * 0.035).max(1.5);
+        draw_rectangle_lines(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0, t, e);
     }
 
     fn cursor(&self, lay: &Layout, p: Pos, c: Color) {
@@ -1203,29 +1533,21 @@ impl BattleScreen {
     }
 
     fn draw_map(&self, lay: &Layout) {
+        gfx::set_biome(self.b.biome);
         let m = &self.b.map;
         let (vx0, vy0, vx1, vy1) = lay.visible();
-        for y in vy0..=vy1 {
-            for x in vx0..=vx1 {
+        gfx::draw_terrain_map(
+            m.width,
+            m.height,
+            (vx0, vy0, vx1, vy1),
+            |x, y| m.at(Pos::new(x, y)),
+            |x, y| lay.tile_rect(x as f32, y as f32),
+            |x, y| {
                 let p = Pos::new(x, y);
-                let r = lay.tile_rect(x as f32, y as f32);
-                let visited = self.b.village_at(p).is_some_and(|v| v.visited) || self.b.chest_at(p).is_some_and(|c| c.opened);
-                gfx::draw_terrain(m.at(p), r.x, r.y, r.w, x, y, self.time, visited);
-            }
-        }
-        let gc = Color::new(0.0, 0.0, 0.0, 0.12);
-        for x in vx0..=vx1 + 1 {
-            let px = lay.tile_rect(x as f32, 0.0).x;
-            if px >= lay.ox && px <= lay.ox + lay.map_w {
-                draw_line(px, lay.oy, px, lay.oy + lay.map_h, 1.0, gc);
-            }
-        }
-        for y in vy0..=vy1 + 1 {
-            let py = lay.tile_rect(0.0, y as f32).y;
-            if py >= lay.oy && py <= lay.oy + lay.map_h {
-                draw_line(lay.ox, py, lay.ox + lay.map_w, py, 1.0, gc);
-            }
-        }
+                self.b.village_at(p).is_some_and(|v| v.visited) || self.b.chest_at(p).is_some_and(|c| c.opened)
+            },
+            self.time,
+        );
         if let Objective::Seize(p) = self.b.objective {
             let a = 0.5 + 0.5 * (self.time * 3.0).sin();
             let r = lay.tile_rect(p.x as f32, p.y as f32);
@@ -1255,19 +1577,19 @@ impl BattleScreen {
                 self.shade(lay, *p, Color::new(1.0, 0.55, 0.1, 0.32));
             }
             for p in moves {
-                self.shade(lay, *p, Color::new(0.95, 0.25, 0.25, 0.38));
+                self.shade(lay, *p, Color::new(1.0, 0.0, 0.05, 0.5));
             }
         }
         let pulse = (self.time * 4.0).sin() * 0.08;
         match &self.mode {
             Mode::Selected { unit, dests, threat, .. } => {
                 let heal = self.b.units[*unit].attack_range().is_none();
-                let edge = if heal { Color::new(0.2, 0.9, 0.4, 0.35) } else { Color::new(1.0, 0.2, 0.2, 0.38) };
+                let edge = if heal { Color::new(0.1, 0.9, 0.35, 0.45) } else { Color::new(1.0, 0.0, 0.05, 0.55) };
                 for p in threat.difference(dests) {
                     self.shade(lay, *p, edge);
                 }
                 for p in dests {
-                    self.shade(lay, *p, Color::new(0.25, 0.5, 1.0, 0.45 + pulse));
+                    self.shade(lay, *p, Color::new(0.15, 0.4, 1.0, 0.5 + pulse));
                 }
             }
             Mode::Target { targets, chosen, kind, .. } => {
@@ -1276,6 +1598,7 @@ impl BattleScreen {
                     TargetKind::Heal => Color::new(0.2, 0.95, 0.4, 0.4 + pulse),
                     TargetKind::Talk => Color::new(0.3, 0.7, 1.0, 0.42 + pulse),
                     TargetKind::Steal => Color::new(1.0, 0.85, 0.2, 0.42 + pulse),
+                    TargetKind::Trade => Color::new(0.4, 0.8, 1.0, 0.36 + pulse),
                 };
                 for t in targets {
                     self.shade(lay, self.b.units[*t].pos, c);
@@ -1459,7 +1782,15 @@ impl BattleScreen {
         let k = (self.fx_t / dur).clamp(0.0, 1.0);
         let impact = SCENE_IMPACT / SCENE_STRIKE;
         let crit_flash = matches!(strike, Some((.., true, _, _))) && strike.is_some_and(|s| s.2) && k > impact && k < impact + 0.18;
-        let shake = if crit_flash { ((t * 70.0).sin() * u * 0.4, (t * 53.0).cos() * u * 0.3) } else { (0.0, 0.0) };
+        let hit_now = strike.is_some_and(|s| s.2) && k > impact && k < impact + 0.15;
+        let shake = if crit_flash {
+            ((t * 70.0).sin() * u * 0.5, (t * 53.0).cos() * u * 0.4)
+        } else if hit_now {
+            ((t * 80.0).sin() * u * 0.15, (t * 61.0).cos() * u * 0.1)
+        } else {
+            (0.0, 0.0)
+        };
+        let biome = self.b.biome;
 
         // Backdrop
         if indoor {
@@ -1473,17 +1804,33 @@ impl BattleScreen {
                 draw_rectangle(px - u * 0.8, h * 0.05, u * 0.4, h * 0.57, rgb(96, 96, 112));
             }
         } else {
-            for i in 0..12 {
-                let f = i as f32 / 12.0;
-                draw_rectangle(0.0, h * f * 0.62, w, h * 0.62 / 12.0 + 1.0, Color::new(0.38 + f * 0.25, 0.58 + f * 0.2, 0.92, 1.0));
+            use crate::logic::terrain::Biome;
+            let (sky_t, sky_b, cloud, hill_far, hill_near) = match biome {
+                Biome::Meadow => (rgb(92, 150, 236), rgb(186, 220, 250), Color::new(1.0, 1.0, 1.0, 0.85), rgb(110, 160, 120), rgb(84, 140, 90)),
+                Biome::Autumn => (rgb(120, 140, 210), rgb(250, 200, 150), Color::new(1.0, 0.95, 0.9, 0.8), rgb(170, 120, 70), rgb(176, 96, 48)),
+                Biome::Snow => (rgb(150, 170, 200), rgb(220, 230, 244), Color::new(0.95, 0.97, 1.0, 0.9), rgb(200, 212, 230), rgb(236, 242, 250)),
+                Biome::Desert => (rgb(96, 160, 230), rgb(250, 226, 170), Color::new(1.0, 1.0, 1.0, 0.5), rgb(222, 176, 110), rgb(236, 196, 126)),
+                Biome::Marsh => (rgb(110, 136, 150), rgb(176, 192, 180), Color::new(0.85, 0.9, 0.88, 0.7), rgb(90, 118, 96), rgb(66, 100, 74)),
+                Biome::Ash => (rgb(46, 30, 34), rgb(150, 66, 40), Color::new(0.3, 0.25, 0.25, 0.7), rgb(70, 54, 54), rgb(48, 38, 40)),
+            };
+            gradient(Rect::new(0.0, 0.0, w, h * 0.62), sky_t, sky_b);
+            if biome == Biome::Ash {
+                draw_circle(w * 0.75, h * 0.42, h * 0.16, Color::new(1.0, 0.45, 0.15, 0.25));
+            } else if biome == Biome::Desert {
+                draw_circle(w * 0.8, h * 0.14, h * 0.07, Color::new(1.0, 0.95, 0.7, 0.9));
             }
             for (cx, cy, r) in [(0.2, 0.15, 0.06), (0.27, 0.13, 0.045), (0.7, 0.2, 0.05), (0.78, 0.18, 0.07)] {
-                draw_circle(w * cx + (t * 6.0) % w * 0.02, h * cy, h * r, Color::new(1.0, 1.0, 1.0, 0.8));
+                let drift = ((t * 0.01 + cx) % 1.2 - 0.1) * w;
+                draw_circle(drift, h * cy, h * r, cloud);
+                draw_circle(drift + h * r * 0.9, h * cy + h * r * 0.2, h * r * 0.7, cloud);
             }
-            // distant hills
-            for x in 0..10 {
-                let px = w * x as f32 / 9.0;
-                draw_circle(px, h * 0.64, h * 0.12, rgb(84, 140, 90));
+            for x in 0..12 {
+                let px = w * x as f32 / 10.0 - (t * 4.0) % (w / 10.0);
+                draw_circle(px, h * 0.6, h * 0.14, hill_far);
+            }
+            for x in 0..9 {
+                let px = w * x as f32 / 7.0 + w * 0.05;
+                draw_circle(px, h * 0.68, h * 0.12, hill_near);
             }
         }
         let gt = (h * 0.13).floor();
@@ -1495,9 +1842,26 @@ impl BattleScreen {
             }
         }
         draw_rectangle(0.0, gy, w, h * 0.02, Color::new(0.0, 0.0, 0.0, 0.18));
+        if !indoor {
+            use crate::logic::terrain::Biome;
+            let (n, c, speed, size_p) = match biome {
+                Biome::Snow => (70, Color::new(1.0, 1.0, 1.0, 0.9), 0.06, 0.006),
+                Biome::Ash => (60, Color::new(1.0, 0.5, 0.2, 0.8), -0.03, 0.004),
+                Biome::Autumn => (24, Color::new(0.85, 0.4, 0.15, 0.9), 0.04, 0.008),
+                Biome::Desert => (30, Color::new(1.0, 0.9, 0.7, 0.5), 0.01, 0.003),
+                _ => (0, WHITE, 0.0, 0.0),
+            };
+            for i in 0..n {
+                let fx = ((i * 7919) % 1000) as f32 / 1000.0;
+                let fy = ((i * 104_729) % 1000) as f32 / 1000.0;
+                let y = (fy + t * speed * (1.0 + (i % 3) as f32 * 0.3)).rem_euclid(1.0) * h * 0.75;
+                let x = (fx * w + (t * 0.7 + i as f32).sin() * u * 0.8).rem_euclid(w);
+                draw_circle(x, y, h * size_p * (1.0 + (i % 2) as f32 * 0.5), c);
+            }
+        }
 
         // Fighters: player side on the right.
-        let (left_id, right_id) = if self.b.units[sc.a].team == Team::Player { (sc.d, sc.a) } else { (sc.a, sc.d) };
+        let (left_id, right_id) = if self.b.units[sc.a].team != Team::Enemy { (sc.d, sc.a) } else { (sc.a, sc.d) };
         let size = (h * 0.36).floor();
         let base_y = gy - size * 0.92;
         let home = |id: usize| if id == right_id { w * 0.66 } else { w * 0.34 - size };
@@ -1536,7 +1900,8 @@ impl BattleScreen {
                 let p = (k - impact * 0.35) / (impact * 0.65);
                 let from = home(by) + size * 0.5;
                 let to = home(target) + size * 0.5;
-                projectile = Some((from + (to - from) * p, base_y + size * 0.45, kind));
+                let lift = if kind == WeaponKind::Bow { (p * PI).sin() * size * 0.35 } else { 0.0 };
+                projectile = Some((from + (to - from) * p, base_y + size * 0.45 - lift, kind));
             }
             if hp_after == 0 && k > impact {
                 let i = if target == left_id { 0 } else { 1 };
@@ -1548,7 +1913,28 @@ impl BattleScreen {
             let mut lk = UnitLook::of(un);
             lk.team = self.vis_team[*id];
             let bob = ((t * 2.5) as i32 + slot as i32) % 2 == 0;
-            gfx::draw_unit_facing(lk, x + shake.0, base_y + shake.1, size, false, alphas[slot], bob, *id == right_id);
+            let sink = (1.0 - alphas[slot]) * size * 0.25;
+            if let Some((by, _, _, true, _, _)) = strike {
+                if by == *id && k < impact {
+                    let p = (t * 18.0).sin().abs();
+                    draw_circle(x + size * 0.5, base_y + size * 0.5, size * (0.45 + p * 0.08), Color::new(1.0, 0.85, 0.3, 0.18 + p * 0.12));
+                }
+            }
+            if let Some((by, ..)) = strike {
+                if by == *id && k > 0.05 && k < impact {
+                    let a = 1.0 - k / impact;
+                    for d in 0..4 {
+                        let dx = (d as f32 - 1.5) * size * 0.12;
+                        draw_circle(x + size * 0.5 + dx, gy - size * 0.02, size * (0.05 + (1.0 - a) * 0.05), Color::new(0.85, 0.8, 0.7, 0.35 * a));
+                    }
+                }
+            }
+            gfx::draw_unit_facing(lk, x + shake.0, base_y + shake.1 + sink, size, false, alphas[slot], bob, *id == right_id);
+            if let Some((_, target, true, _, _, _)) = strike {
+                if target == *id && k > impact && k < impact + 0.1 && ((t * 40.0) as i32) % 2 == 0 {
+                    draw_rectangle(x + size * 0.2, base_y + size * 0.1, size * 0.6, size * 0.85, Color::new(1.0, 0.2, 0.2, 0.25));
+                }
+            }
         }
 
         // Projectiles and impact effects
@@ -1560,9 +1946,16 @@ impl BattleScreen {
                     draw_triangle(vec2(px + dir * u * 0.6, py), vec2(px, py - u * 0.3), vec2(px, py + u * 0.3), rgb(220, 224, 236));
                 }
                 _ => {
+                    let dark = strike.is_some_and(|s| self.b.units[s.0].class == crate::logic::unit::Class::Sorcerer);
+                    let (glow, core) = if dark { (Color::new(0.6, 0.2, 0.9, 0.35), rgb(220, 160, 255)) } else { (Color::new(1.0, 0.5, 0.1, 0.35), rgb(255, 210, 120)) };
+                    let dir = if px > w / 2.0 { 1.0 } else { -1.0 };
+                    for i in 1..7 {
+                        let tx = px - dir * i as f32 * u * 0.45;
+                        draw_circle(tx, py + (t * 30.0 + i as f32).sin() * u * 0.15, u * (0.5 - i as f32 * 0.06), Color::new(glow.r, glow.g, glow.b, 0.3 - i as f32 * 0.04));
+                    }
                     let r = u * (0.6 + 0.4 * (t * 20.0).sin().abs());
-                    draw_circle(px, py, r * 1.6, Color::new(1.0, 0.5, 0.1, 0.35));
-                    draw_circle(px, py, r, rgb(255, 210, 120));
+                    draw_circle(px, py, r * 1.6, glow);
+                    draw_circle(px, py, r, core);
                 }
             }
         }
@@ -1580,6 +1973,25 @@ impl BattleScreen {
                         let r0 = size * 0.1;
                         let r1 = size * (0.25 + 0.2 * (1.0 - a));
                         draw_line(tx + ang.cos() * r0, ty + ang.sin() * r0, tx + ang.cos() * r1, ty + ang.sin() * r1, 4.0, Color::new(1.0, 1.0, 0.85, a));
+                    }
+                    let dir = if tx > w / 2.0 { 1.0 } else { -1.0 };
+                    let col = match kind {
+                        WeaponKind::Axe => Color::new(1.0, 0.65, 0.3, a),
+                        WeaponKind::Lance => Color::new(0.8, 0.9, 1.0, a),
+                        _ => Color::new(1.0, 1.0, 1.0, a),
+                    };
+                    if kind == WeaponKind::Lance {
+                        draw_line(tx - dir * size * 0.6, ty, tx + dir * size * 0.2, ty, 6.0, col);
+                        draw_line(tx - dir * size * 0.5, ty - 4.0, tx + dir * size * 0.1, ty - 4.0, 2.0, Color::new(1.0, 1.0, 1.0, a));
+                    } else if kind != WeaponKind::Bow {
+                        for i in 0..14 {
+                            let f = i as f32 / 13.0;
+                            let ang = -1.2 + f * 2.4;
+                            let rr = size * 0.42;
+                            let cx = tx - dir * size * 0.15;
+                            let thick = 2.0 + (1.0 - (f - 0.5).abs() * 2.0) * 6.0;
+                            draw_circle(cx + dir * ang.cos() * rr, ty + ang.sin() * rr, thick, col);
+                        }
                     }
                 }
             }
@@ -1611,8 +2023,15 @@ impl BattleScreen {
             let un = &self.b.units[id];
             let side = if id == sc.a { &sc.f.attacker } else { &sc.f.defender };
             let r = Rect::new(slot as f32 * w / 2.0, py, w / 2.0, ph);
-            draw_rectangle(r.x, r.y, r.w, r.h, if self.vis_team[id] == Team::Player { rgb(30, 46, 100) } else { rgb(100, 30, 34) });
-            draw_rectangle_lines(r.x + 3.0, r.y + 3.0, r.w - 6.0, r.h - 6.0, 3.0, rgb(220, 200, 140));
+            let (top, bot) = match self.vis_team[id] {
+                Team::Player => (rgb(66, 96, 200), rgb(22, 34, 96)),
+                Team::Ally => (rgb(60, 150, 80), rgb(20, 70, 34)),
+                Team::Enemy => (rgb(190, 60, 56), rgb(84, 20, 26)),
+            };
+            draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.03, 0.03, 0.08, 1.0));
+            gradient(Rect::new(r.x + 3.0, r.y + 3.0, r.w - 6.0, r.h - 6.0), top, bot);
+            draw_rectangle_lines(r.x + 3.0, r.y + 3.0, r.w - 6.0, r.h - 6.0, 3.0, rgb(210, 220, 250));
+            draw_rectangle_lines(r.x + 9.0, r.y + 9.0, r.w - 18.0, r.h - 18.0, 1.5, rgb(220, 186, 96));
             let x = r.x + u;
             text(&un.name, x, r.y + u * 1.6, u * 1.2, INK);
             let wn = un.weapon().map(|w| w.name).unwrap_or("-");
@@ -1623,7 +2042,13 @@ impl BattleScreen {
                 format!("HIT {}  DMG {}{}  CRT {}", side.hit, side.damage, if side.strikes > 1 { " x2" } else { "" }, side.crit)
             };
             text(&stats, x, r.y + u * 3.0, u * 0.85, DIM);
-            let hp = self.vis_hp[id];
+            let mut hp = self.vis_hp[id];
+            if let Some((_, target, true, _, _, hp_after)) = strike {
+                if target == id && k > impact {
+                    let p = ((k - impact) / 0.35).min(1.0);
+                    hp = (hp as f32 + (hp_after - hp) as f32 * p).round() as i32;
+                }
+            }
             text(&format!("HP {}", hp), x, r.y + ph - u * 1.0, u * 1.1, INK);
             hp_bar(x + u * 4.2, r.y + ph - u * 1.7, r.w - u * 5.5, u * 0.8, hp, un.stats.hp);
         }
@@ -1714,27 +2139,46 @@ fn stat_popup(map: Rect, u: f32, title: &str, sub: &str, pow_label: &str, gains:
 }
 
 /// Dialogue box along the bottom of `area` with an optional portrait.
+/// Story-style dialogue: a large portrait standing over the scene (allies on the left,
+/// enemies on the right), a name tag, and a wide text window along the bottom.
 pub fn dialogue_box(area: Rect, u: f32, speaker: &str, body: &str, look: Option<UnitLook>, t: f32) {
-    let h = (u * 6.5).min(area.h * 0.5);
+    let h = (u * 5.6).min(area.h * 0.36).floor();
     let r = Rect::new(area.x + u * 0.5, area.y + area.h - h - u * 0.5, area.w - u, h);
-    frame(r);
-    let ps = h - u * 1.2;
-    let mut tx = r.x + u * 0.8;
-    if let Some(l) = look {
-        gfx::draw_portrait(l, r.x + u * 0.6, r.y + u * 0.6, ps);
-        tx += ps + u * 0.4;
+    let enemy = matches!(look.map(|l| l.team), Some(Team::Enemy));
+    let art = super::portraits::get(speaker);
+    // Big portrait rising from behind the text window, sliding in at the start of a line.
+    if art.is_some() || look.is_some() {
+        let ps = (area.h * 0.62).min(area.w * 0.4).floor();
+        let slide = (1.0 - (t * 6.0).min(1.0)) * u * 2.0;
+        let x = if enemy { r.x + r.w - ps - u * 0.5 + slide } else { r.x + u * 0.5 - slide };
+        let y = r.y - ps + h * 0.42;
+        match art {
+            Some(tex) => {
+                draw_texture_ex(&tex, x, y, WHITE, DrawTextureParams { dest_size: Some(vec2(ps, ps)), flip_x: enemy, ..Default::default() });
+            }
+            None => {
+                let s = ps * 0.6;
+                gfx::draw_portrait(look.unwrap(), x + (ps - s) / 2.0, y + ps - s, s);
+            }
+        }
     }
-    let mut y = r.y + u * 1.5;
+    window(r, 0.97);
+    let tx = r.x + u * 1.4;
+    let mut y = r.y + u * 1.9;
     if !speaker.is_empty() {
-        let c = match look.map(|l| l.team) {
-            Some(Team::Enemy) => BAD,
-            _ => ALLY,
-        };
-        text(speaker, tx, y, u * 1.05, c);
-        y += u * 1.2;
+        // Name tag on the window's top edge.
+        let c = if enemy { Color::new(0.75, 0.2, 0.2, 1.0) } else { Color::new(0.22, 0.36, 0.82, 1.0) };
+        let nw = text_w(speaker, u * 0.95) + u * 2.4;
+        let nx = if enemy { r.x + r.w - nw - u * 1.0 } else { r.x + u * 1.0 };
+        let tag = Rect::new(nx, r.y - u * 1.2, nw, u * 1.9);
+        draw_rectangle(tag.x - 2.0, tag.y - 2.0, tag.w + 4.0, tag.h + 4.0, Color::new(0.03, 0.03, 0.08, 0.9));
+        gradient(tag, shade_c(c, 1.3), c);
+        draw_rectangle_lines(tag.x, tag.y, tag.w, tag.h, 2.0, Color::new(0.95, 0.86, 0.55, 1.0));
+        text_centered(speaker, tag.x + tag.w / 2.0, tag.y + u * 1.3, u * 0.95, Color::new(1.0, 1.0, 1.0, 1.0));
+        y += u * 0.3;
     }
-    let size = u * 0.85;
-    let lines = wrap(body, r.x + r.w - tx - u * 0.8, size);
+    let size = u * 1.0;
+    let lines = wrap(body, r.w - u * 2.8, size);
     // Typewriter reveal.
     let total: usize = lines.iter().map(|l| l.len()).sum();
     let mut shown = ((t * 90.0) as usize).min(total);
@@ -1746,14 +2190,16 @@ pub fn dialogue_box(area: Rect, u: f32, speaker: &str, body: &str, look: Option<
         let part: String = line.chars().take(n).collect();
         text(&part, tx, y, size, INK);
         shown -= n;
-        y += size * 1.25;
+        y += size * 1.3;
     }
-    if t > 0.3 {
-        let blink = ((t * 3.0) as i32 % 2) == 0;
-        if blink {
-            text_right("v", r.x + r.w - u * 0.6, r.y + r.h - u * 0.5, u * 0.8, ACCENT);
-        }
+    if t > 0.3 && ((t * 3.0) as i32 % 2) == 0 {
+        let (cx, cy) = (r.x + r.w - u * 1.4, r.y + r.h - u * 1.1);
+        draw_triangle(vec2(cx - u * 0.4, cy - u * 0.25), vec2(cx + u * 0.4, cy - u * 0.25), vec2(cx, cy + u * 0.3), ACCENT);
     }
+}
+
+fn shade_c(c: Color, k: f32) -> Color {
+    Color::new((c.r * k).min(1.0), (c.g * k).min(1.0), (c.b * k).min(1.0), c.a)
 }
 
 fn dmg_str(s: &SideForecast) -> String {

@@ -91,7 +91,7 @@ impl Profile {
         if c.chapter >= 1 || c.finished {
             self.unlock("first_victory", &mut out);
         }
-        if c.chapter >= 11 || c.finished {
+        if c.chapter >= 17 || c.finished {
             self.unlock("act1", &mut out);
         }
         if c.finished {

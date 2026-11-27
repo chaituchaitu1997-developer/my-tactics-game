@@ -18,6 +18,18 @@ pub enum Terrain {
     Chest,
 }
 
+/// The look of a region: drawn palette only, rules are identical.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Biome {
+    #[default]
+    Meadow,
+    Autumn,
+    Snow,
+    Desert,
+    Marsh,
+    Ash,
+}
+
 /// How a unit travels; determines terrain movement costs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MoveType {

@@ -6,7 +6,7 @@ fn path() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "android")]
     {
         // App-private internal storage; no permissions needed.
-        Some(std::path::PathBuf::from("/data/data/com.emberfall.tactics/files/save.json"))
+        Some(std::path::PathBuf::from("/data/data/com.tactics.emberfall/files/save.json"))
     }
     #[cfg(not(target_os = "android"))]
     {

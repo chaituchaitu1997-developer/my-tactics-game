@@ -17,20 +17,12 @@ fi
 docker run --rm --platform linux/amd64 \
   -v "$PWD":/root/src -w /root/src \
   -v emberfall-cargo-registry:/root/.cargo/registry \
+  -v emberfall-cargo-registry:/usr/local/cargo/registry \
+  -v emberfall-rustup-toolchains:/usr/local/rustup/toolchains \
   $( [ -f "$HOME/.android/debug.keystore" ] && echo "-v $HOME/.android/debug.keystore:/root/.android/debug.keystore:ro" ) \
   notfl3/cargo-apk \
-  bash -c 'set -e
-    rustup toolchain install stable --profile minimal --target armv7-linux-androideabi,aarch64-linux-android
-    cp Cargo.lock /tmp/Cargo.lock.orig
-            # cargo-quad-apk bundles an older cargo that reads lockfile v3 only.
-            sed -i "s/^version = 4$/version = 3/" Cargo.lock
-            status=0
-            cargo +stable quad-apk build --release || status=$?
-            cp /tmp/Cargo.lock.orig Cargo.lock
-            exit $status'
+  bash scripts/apk-in-container.sh
 
-APK=$(ls target/android-artifacts/release/apk/*.apk | head -1)
-mkdir -p dist && cp "$APK" dist/emberfall.apk
 echo "APK: dist/emberfall.apk"
 
 if [[ "${1:-}" == "--install" ]]; then

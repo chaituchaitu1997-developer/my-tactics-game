@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Runs INSIDE the notfl3/cargo-apk image (used by build-apk.sh and CI).
+# Builds for every Android ABI, then re-signs with APK Signature Scheme v1+v2+v3:
+# cargo-quad-apk signs with jarsigner (v1 only), which Android 11+ rejects for
+# apps targeting SDK 30+ ("App not installed / package appears to be invalid").
+set -euo pipefail
+
+TARGETS=armv7-linux-androideabi,aarch64-linux-android,i686-linux-android,x86_64-linux-android
+# Toolchains are cached in a Docker volume by build-apk.sh; retry flaky downloads.
+for i in 1 2 3; do
+  rustup toolchain install stable --profile minimal --target "$TARGETS" && break
+  [ $i = 3 ] && exit 1
+  echo "rustup download failed, retrying..."; sleep 10
+done
+
+# 16 KB page alignment for the native library (required on Android 15+ 16 KB-page devices).
+PAGE="-C link-arg=-z -C link-arg=max-page-size=16384"   # linker is ld.lld directly
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="$PAGE"
+export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="$PAGE"
+
+# cargo-quad-apk bundles an older cargo that reads lockfile v3 only.
+cp Cargo.lock /tmp/Cargo.lock.orig
+sed -i "s/^version = 4$/version = 3/" Cargo.lock
+status=0
+cargo +stable quad-apk build --release || status=$?
+cp /tmp/Cargo.lock.orig Cargo.lock
+[ $status -eq 0 ] || exit $status
+
+APK=$(ls target/android-artifacts/release/apk/*.apk | head -1)
+KS=/root/.android/debug.keystore   # created by quad-apk if not mounted from the host
+SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/apksigner
+mkdir -p dist
+"$SIGNER" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android \
+  --ks-key-alias androiddebugkey \
+  --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+  --out dist/emberfall.apk "$APK"
+"$SIGNER" verify -v dist/emberfall.apk | grep -E "Verified using v[123]"

@@ -23,6 +23,17 @@ pub struct Bonus {
     pub crit: i32,
     /// Reduces the foe's crit chance.
     pub dodge: i32,
+    /// Extra damage dealt (skills).
+    pub might: i32,
+    /// Damage taken is reduced by this much (skills).
+    pub guard: i32,
+}
+
+impl Bonus {
+    /// Sum of two bonuses (no caps; supports apply their own).
+    pub fn plus(self, o: Bonus) -> Bonus {
+        Bonus { hit: self.hit + o.hit, avoid: self.avoid + o.avoid, crit: self.crit + o.crit, dodge: self.dodge + o.dodge, might: self.might + o.might, guard: self.guard + o.guard }
+    }
 }
 
 /// One side of a fight: the unit, the weapon it fights with (if any) and its tile.
@@ -94,7 +105,7 @@ pub fn damage(a: &Combatant, d: &Combatant) -> i32 {
     match &a.weapon {
         Some(w) => {
             let bonus = if effective(w, d.unit) { w.might * 2 } else { 0 };
-            (attack_power(a.unit, w, d.weapon.as_ref()) + bonus - defense_against(d.unit, terrain_for(d.unit, d.terrain), w)).max(0)
+            (attack_power(a.unit, w, d.weapon.as_ref()) + bonus + a.bonus.might - defense_against(d.unit, terrain_for(d.unit, d.terrain), w) - d.bonus.guard).max(0)
         }
         None => 0,
     }
@@ -246,7 +257,8 @@ pub fn combat_xp(level: i32, foe_level: i32, landed_damage: bool, killed: bool, 
 pub const HEAL_XP: i32 = 12;
 
 pub fn heal_amount(healer: &Unit, staff: &Weapon) -> i32 {
-    healer.stats.pow + staff.might
+    let mercy = if healer.skill == Some(super::skills::Skill::Mercy) { 5 } else { 0 };
+    healer.stats.pow + staff.might + mercy
 }
 
 #[cfg(test)]
@@ -315,7 +327,7 @@ mod tests {
         let a = dummy(Class::Mercenary, Team::Player, stats(5, 5, 5, 4, 3, 0), ItemId::IronSword);
         let d = dummy(Class::Mercenary, Team::Enemy, stats(5, 5, 5, 4, 3, 0), ItemId::KeenSword);
         let base = hit_chance(&c(&a, Terrain::Plains), &c(&d, Terrain::Forest));
-        let bonus = Bonus { hit: 10, avoid: 5, crit: 4, dodge: 6 };
+        let bonus = Bonus { hit: 10, avoid: 5, crit: 4, dodge: 6, ..Bonus::default() };
         let ca = c(&a, Terrain::Plains).with_bonus(bonus);
         assert_eq!(hit_chance(&ca, &c(&d, Terrain::Forest)), base + 10);
         let cd = c(&d, Terrain::Forest);

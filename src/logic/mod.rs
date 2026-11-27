@@ -11,6 +11,7 @@ pub mod mapgen;
 pub mod pathfinding;
 pub mod profile;
 pub mod rng;
+pub mod skills;
 pub mod supports;
 pub mod terrain;
 pub mod unit;

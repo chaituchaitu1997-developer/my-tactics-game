@@ -5,9 +5,9 @@ use macroquad::prelude::*;
 use super::gfx::{self, rgb, UnitLook};
 use super::widgets::*;
 use super::battle_screen::dialogue_box;
-use crate::logic::campaign::{Campaign, Line};
+use crate::logic::campaign::{Campaign, Feature, Line, ARMY_MAX, CONVOY_MAX};
 use crate::logic::supports::{self, THRESHOLDS};
-use crate::logic::items::{shop_for, ItemKind, MAX_FORGE, MAX_ITEMS};
+use crate::logic::items::{shop_for, ItemId, ItemKind, MAX_FORGE, MAX_ITEMS};
 use crate::logic::profile::Profile;
 use crate::logic::unit::{Unit, STAT_NAMES};
 
@@ -26,6 +26,9 @@ enum Tab {
     Supports,
     Arena,
     Forge,
+    Convoy,
+    Trade,
+    Hire,
 }
 
 pub struct PrepScreen {
@@ -33,6 +36,9 @@ pub struct PrepScreen {
     unit: usize,
     item: Option<usize>,
     shop_item: usize,
+    /// Shop tab (0 weapons, 1 items, 2 staves) and whether we're selling.
+    shop_tab: usize,
+    selling: bool,
     msg: Option<(String, f32)>,
     time: f32,
     /// (chapter, deploy slots, objective, map size) computed once per chapter.
@@ -41,11 +47,18 @@ pub struct PrepScreen {
     convo: Option<(Vec<Line>, usize, f32)>,
     /// Last arena bout's log.
     arena_log: Vec<String>,
+    /// Trade partner (army index) on the Trade tab.
+    partner: usize,
+    /// Convoy page and selected hire offer.
+    page: usize,
+    offer: usize,
+    /// The upcoming chapter's map, drawn darkened behind the camp menus.
+    backdrop: Option<(usize, crate::logic::map::Map)>,
 }
 
 impl PrepScreen {
     pub fn new() -> PrepScreen {
-        PrepScreen { tab: Tab::Main, unit: 0, item: None, shop_item: 0, msg: None, time: 0.0, info: None, convo: None, arena_log: Vec::new() }
+        PrepScreen { tab: Tab::Main, unit: 0, item: None, shop_item: 0, shop_tab: 0, selling: false, msg: None, time: 0.0, info: None, convo: None, arena_log: Vec::new(), partner: 1, page: 0, offer: 0, backdrop: None }
     }
 
     fn say(&mut self, s: impl Into<String>) {
@@ -64,7 +77,26 @@ impl PrepScreen {
         let (w, h) = (screen_width(), screen_height());
         let u = ui_unit();
         let mut input = Input::poll();
-        draw_rectangle(0.0, 0.0, w, h, rgb(20, 22, 40));
+        if self.backdrop.as_ref().is_none_or(|b| b.0 != c.chapter) {
+            self.backdrop = Some((c.chapter, crate::logic::campaign::setup(c.chapter).map));
+        }
+        if let Some((_, map)) = &self.backdrop {
+            gfx::set_biome(crate::logic::campaign::biome(c.chapter));
+            let tile = (w / map.width as f32).max(h / map.height as f32).ceil();
+            // Slow drift across the map.
+            let span = (map.width as f32 * tile - w).max(0.0);
+            let ox = -((self.time * 6.0) % (span * 2.0 + 1.0) - span).abs();
+            gfx::draw_terrain_map(
+                map.width,
+                map.height,
+                (0, 0, map.width - 1, map.height - 1),
+                |x, y| map.at(crate::logic::Pos::new(x, y)),
+                |x, y| Rect::new(ox + x as f32 * tile, y as f32 * tile, tile, tile),
+                |_, _| false,
+                self.time,
+            );
+        }
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.03, 0.04, 0.12, 0.62));
         self.unit = self.unit.min(c.army.len().saturating_sub(1));
         if self.info.as_ref().is_none_or(|i| i.0 != c.chapter) {
             let b = c.battle(0);
@@ -118,6 +150,18 @@ impl PrepScreen {
             }
             Tab::Forge => {
                 self.forge(c, &mut input, left, right, u, slots);
+                PrepExit::Stay
+            }
+            Tab::Convoy => {
+                self.convoy(c, &mut input, left, right, u, slots);
+                PrepExit::Stay
+            }
+            Tab::Trade => {
+                self.trade(c, &mut input, left, right, u, slots);
+                PrepExit::Stay
+            }
+            Tab::Hire => {
+                self.hire(c, &mut input, left, right, u);
                 PrepExit::Stay
             }
         };
@@ -180,21 +224,29 @@ impl PrepScreen {
         if button(input, col.next(), scenes, ButtonStyle::Normal, u) {
             c.battle_scenes = !c.battle_scenes;
         }
-        if button(input, col.next(), "Arena", ButtonStyle::Normal, u) {
-            self.tab = Tab::Arena;
-            self.arena_log.clear();
-        }
-        if button(input, col.next(), "Forge", ButtonStyle::Normal, u) {
+        if self.feature_button(c, input, col.next(), Feature::Forge, u) {
             self.tab = Tab::Forge;
             self.item = None;
+        }
+        if self.feature_button(c, input, col.next(), Feature::Hire, u) {
+            self.tab = Tab::Hire;
+            self.offer = 0;
+        }
+        if self.feature_button(c, input, col.next(), Feature::Skirmish, u) {
+            exit = PrepExit::Skirmish;
+        }
+        if self.feature_button(c, input, col.next(), Feature::Arena, u) {
+            self.tab = Tab::Arena;
+            self.arena_log.clear();
         }
         let ready = c.support_list().iter().filter(|s| s.ready()).count();
         let label = if ready > 0 { format!("Supports ({})", ready) } else { "Supports".to_string() };
         if button(input, col.next(), &label, if ready > 0 { ButtonStyle::Primary } else { ButtonStyle::Normal }, u) {
             self.tab = Tab::Supports;
         }
-        if button(input, col.next(), "Skirmish", ButtonStyle::Normal, u) {
-            exit = PrepExit::Skirmish;
+        if button(input, col.next(), &format!("Convoy ({})", c.convoy.len()), ButtonStyle::Normal, u) {
+            self.tab = Tab::Convoy;
+            self.page = 0;
         }
         if button(input, col.next(), "Army & Items", ButtonStyle::Normal, u) {
             self.tab = Tab::Army;
@@ -202,6 +254,7 @@ impl PrepScreen {
         }
         if button(input, col.next(), "Shop", ButtonStyle::Normal, u) {
             self.tab = Tab::Shop;
+            self.shop_item = 0;
         }
         let r = col.next();
         let r2 = col.next();
@@ -212,12 +265,12 @@ impl PrepScreen {
         let top = col.top();
         let notes = [
             "Units heal fully between chapters.",
-            "Skirmishes: optional battles for",
-            "experience and gold.",
-            "Arena: bet gold on a duel.",
-            "Forge: strengthen a weapon.",
+            "Convoy: shared storage for items.",
+            "Trade items in Army & Items.",
             "Units at the top of the army",
             "list are deployed first.",
+            "New facilities open as the",
+            "story goes on.",
         ];
         let mut ny = right.y + u * 1.5;
         for n in notes {
@@ -228,6 +281,194 @@ impl PrepScreen {
             ny += u * 1.0;
         }
         exit
+    }
+
+    /// A camp facility button: locked (shows when it opens), "New!", or used up.
+    fn feature_button(&self, c: &Campaign, input: &mut Input, r: Rect, f: Feature, u: f32) -> bool {
+        if !c.unlocked(f) {
+            button(input, r, &format!("{} (Ch {})", f.name(), f.opens_at() + 1), ButtonStyle::Disabled, u);
+            return false;
+        }
+        if f == Feature::Skirmish && c.skirmish_used {
+            button(input, r, "Skirmish (done)", ButtonStyle::Disabled, u);
+            return false;
+        }
+        let (label, style) = if c.newly_unlocked(f) { (format!("{} - New!", f.name()), ButtonStyle::Primary) } else { (f.name().to_string(), ButtonStyle::Normal) };
+        button(input, r, &label, style, u)
+    }
+
+    /// Shared item storage: tap the unit's items to store them, convoy items to take them.
+    fn convoy(&mut self, c: &mut Campaign, input: &mut Input, left: Rect, right: Rect, u: f32, slots: usize) {
+        text("Convoy", left.x, left.y + u * 1.4, u * 1.4, ACCENT);
+        text_right(&format!("{}/{}", c.convoy.len(), CONVOY_MAX), left.x + left.w, left.y + u * 1.4, u, DIM);
+        self.unit_list(c, input, left, u, slots);
+        if c.army.is_empty() {
+            return;
+        }
+        frame(right);
+        let x = right.x + u;
+        let w = right.w - u * 2.0;
+        let half = (w - u * 0.5) / 2.0;
+        let mut y = right.y + u * 1.5;
+        let un = &c.army[self.unit];
+        text(&format!("{} {}/{}", un.name, un.items.len(), MAX_ITEMS), x, y, u * 0.9, ALLY);
+        text(&format!("Convoy {}/{}", c.convoy.len(), CONVOY_MAX), x + half + u * 0.5, y, u * 0.9, ACCENT);
+        y += u * 0.8;
+        text("Tap to store", x, y + u * 0.3, u * 0.6, DIM);
+        text("Tap to take", x + half + u * 0.5, y + u * 0.3, u * 0.6, DIM);
+        y += u * 0.9;
+        let ih = u * 1.6;
+        let mut col = ButtonColumn::grid(Rect::new(x, right.y, w, right.h - u * 0.8), u, 2);
+        let rows = (((col_top_space(right, u) - (y - right.y)) / (ih + u * 0.2)) as usize).max(1);
+        // Unit's bag.
+        let items = c.army[self.unit].items.clone();
+        for (i, it) in items.iter().enumerate() {
+            let r = Rect::new(x, y + i as f32 * (ih + u * 0.2), half, ih);
+            let style = if c.convoy.len() < CONVOY_MAX { ButtonStyle::Normal } else { ButtonStyle::Disabled };
+            if button(input, r, &format!("{} >", it.label()), style, u * 0.75) && c.store(self.unit, i) {
+                self.say(format!("Stored {}", it.name()));
+            }
+        }
+        // Convoy, paged.
+        let pages = c.convoy.len().div_ceil(rows).max(1);
+        self.page = self.page.min(pages - 1);
+        let start = self.page * rows;
+        let shown: Vec<(usize, crate::logic::items::Item)> = c.convoy.iter().copied().enumerate().skip(start).take(rows).collect();
+        for (k, (ci, it)) in shown.into_iter().enumerate() {
+            let r = Rect::new(x + half + u * 0.5, y + k as f32 * (ih + u * 0.2), half, ih);
+            let room = c.army[self.unit].items.len() < MAX_ITEMS;
+            let style = if room { ButtonStyle::Normal } else { ButtonStyle::Disabled };
+            if button(input, r, &format!("< {}", it.label()), style, u * 0.75) && c.withdraw(ci, self.unit) {
+                self.say(format!("{} took {}", c.army[self.unit].name, it.name()));
+            }
+        }
+        if c.convoy.is_empty() {
+            text("Empty.", x + half + u * 0.5, y + u, u * 0.8, DIM);
+        }
+        if button(input, col.next(), "Back", ButtonStyle::Normal, u) {
+            self.tab = Tab::Main;
+            return;
+        }
+        if pages > 1 && button(input, col.next(), &format!("Page {}/{} >", self.page + 1, pages), ButtonStyle::Normal, u) {
+            self.page = (self.page + 1) % pages;
+        }
+    }
+
+    /// Camp trading between two characters.
+    fn trade(&mut self, c: &mut Campaign, input: &mut Input, left: Rect, right: Rect, u: f32, slots: usize) {
+        text("Trade", left.x, left.y + u * 1.4, u * 1.4, ACCENT);
+        self.unit_list(c, input, left, u, slots);
+        let n = c.army.len();
+        if n < 2 {
+            self.tab = Tab::Army;
+            return;
+        }
+        if self.partner >= n || self.partner == self.unit {
+            self.partner = (self.unit + 1) % n;
+        }
+        frame(right);
+        let x = right.x + u;
+        let w = right.w - u * 2.0;
+        let half = (w - u * 0.5) / 2.0;
+        let mut y = right.y + u * 1.5;
+        let (a, b) = (self.unit, self.partner);
+        text(&format!("{} {}/{}", c.army[a].name, c.army[a].items.len(), MAX_ITEMS), x, y, u * 0.9, ALLY);
+        let pr = Rect::new(x + half + u * 0.5, y - u * 1.1, half, u * 1.6);
+        if button(input, pr, &format!("< {} {}/{} >", c.army[b].name, c.army[b].items.len(), MAX_ITEMS), ButtonStyle::Normal, u * 0.8) {
+            let mut nb = (b + 1) % n;
+            if nb == a {
+                nb = (nb + 1) % n;
+            }
+            self.partner = nb;
+        }
+        y += u * 0.9;
+        text("Tap an item to hand it over. Pick the left unit from the list.", x, y, u * 0.6, DIM);
+        y += u * 0.8;
+        let ih = u * 1.6;
+        for (who, other, cx) in [(a, b, x), (b, a, x + half + u * 0.5)] {
+            let items = c.army[who].items.clone();
+            for (i, it) in items.iter().enumerate() {
+                let r = Rect::new(cx, y + i as f32 * (ih + u * 0.2), half, ih);
+                let room = c.army[other].items.len() < MAX_ITEMS;
+                let label = if who == a { format!("{} >", it.label()) } else { format!("< {}", it.label()) };
+                if button(input, r, &label, if room { ButtonStyle::Normal } else { ButtonStyle::Disabled }, u * 0.75) && c.give(who, i, other) {
+                    self.say(format!("{} -> {}", it.name(), c.army[other].name));
+                }
+            }
+        }
+        let mut col = ButtonColumn::grid(Rect::new(x, right.y, w, right.h - u * 0.8), u, 2);
+        if button(input, col.next(), "Back", ButtonStyle::Normal, u) {
+            self.tab = Tab::Army;
+        }
+    }
+
+    /// Mercenaries for hire.
+    fn hire(&mut self, c: &mut Campaign, input: &mut Input, left: Rect, right: Rect, u: f32) {
+        text("Hire", left.x, left.y + u * 1.4, u * 1.4, ACCENT);
+        text_right(&format!("{} G", c.gold), left.x + left.w, left.y + u * 1.4, u, ACCENT);
+        let offers = c.hire_offers();
+        let mut y = left.y + u * 2.4;
+        for (i, o) in offers.iter().enumerate() {
+            let r = Rect::new(left.x, y, left.w, u * 2.0);
+            let style = if i == self.offer { ButtonStyle::Primary } else { ButtonStyle::Normal };
+            let skill = o.unit.skill.map(|s| format!(" [{}]", s.name())).unwrap_or_default();
+            if button(input, r, &format!("{} - {} Lv{}{} - {}G", o.unit.name, o.unit.class.name(), o.unit.level, skill, o.price), style, u * 0.8) {
+                self.offer = i;
+            }
+            y += u * 2.25;
+        }
+        y += u * 0.6;
+        for line in [
+            "Mercenaries fight for gold.",
+            "New faces arrive every chapter.",
+            &format!("Army {}/{}", c.army.len(), ARMY_MAX),
+        ] {
+            text(line, left.x, y, u * 0.75, DIM);
+            y += u * 1.0;
+        }
+        if offers.is_empty() {
+            text("No one is looking for work.", left.x, left.y + u * 3.4, u * 0.8, DIM);
+        }
+        frame(right);
+        let x = right.x + u;
+        let w = right.w - u * 2.0;
+        let mut col = ButtonColumn::grid(Rect::new(x, right.y, w, right.h - u * 0.8), u, 2);
+        if button(input, col.next(), "Back", ButtonStyle::Normal, u) {
+            self.tab = Tab::Main;
+            return;
+        }
+        let Some(o) = offers.get(self.offer.min(offers.len().saturating_sub(1))) else { return };
+        let mut y = unit_sheet(&o.unit, x, right.y + u * 1.6, w, u, self.time);
+        match o.unit.skill {
+            Some(sk) => {
+                text(&format!("Skill: {}", sk.name()), x, y, u * 0.85, ACCENT);
+                y += u * 0.95;
+                for line in wrap(sk.description(), w, u * 0.7) {
+                    text(&line, x, y, u * 0.7, INK);
+                    y += u * 0.85;
+                }
+            }
+            None => {
+                text("No special skill", x, y, u * 0.75, DIM);
+                y += u * 0.95;
+            }
+        }
+        y += u * 0.3;
+        for it in &o.unit.items {
+            text(&format!("  {}", it.label()), x, y, u * 0.75, INK);
+            y += u * 0.9;
+        }
+        let can = c.gold >= o.price && c.army.len() < ARMY_MAX;
+        if button(input, col.next(), &format!("Hire {}G", o.price), if can { ButtonStyle::Primary } else { ButtonStyle::Disabled }, u) {
+            match c.hire(self.offer) {
+                Ok(name) => {
+                    super::audio::sfx(super::audio::Sfx::LevelUp);
+                    self.say(format!("{} joined the army!", name));
+                    self.offer = 0;
+                }
+                Err(e) => self.say(e),
+            }
+        }
     }
 
     fn unit_list(&mut self, c: &Campaign, input: &mut Input, area: Rect, u: f32, slots: usize) {
@@ -290,6 +531,11 @@ impl PrepScreen {
             c.army.swap(self.unit, self.unit - 1);
             self.unit -= 1;
         }
+        if n > 1 && button(input, col.next(), "Trade", ButtonStyle::Normal, u) {
+            self.tab = Tab::Trade;
+            self.partner = (self.unit + 1) % n;
+            return;
+        }
         if let Some(i) = self.item.filter(|i| *i < c.army[self.unit].items.len()) {
             let id = c.army[self.unit].items[i].id;
             if button(input, col.next(), "Discard", ButtonStyle::Danger, u) {
@@ -297,14 +543,12 @@ impl PrepScreen {
                 self.item = None;
                 self.say(format!("Discarded {}", id.name()));
             }
-            if n > 1 && button(input, col.next(), "Give Next", ButtonStyle::Normal, u) {
-                let from = self.unit;
-                let to = (1..n).map(|k| (from + k) % n).find(|&j| c.army[j].items.len() < MAX_ITEMS);
-                if let Some(j) = to {
-                    let it = c.army[from].items.remove(i);
-                    c.army[j].items.push(it);
+            if button(input, col.next(), "To Convoy", ButtonStyle::Normal, u) {
+                if c.store(self.unit, i) {
                     self.item = None;
-                    self.say(format!("Gave {} to {}", id.name(), c.army[j].name));
+                    self.say(format!("Stored {}", id.name()));
+                } else {
+                    self.say("The convoy is full.");
                 }
             }
             match id.info().kind {
@@ -403,45 +647,78 @@ impl PrepScreen {
 
     #[allow(clippy::too_many_arguments)]
     fn arena(&mut self, c: &mut Campaign, profile: &mut Profile, input: &mut Input, left: Rect, right: Rect, u: f32, slots: usize) {
-        text("Arena", left.x, left.y + u * 1.4, u * 1.4, ACCENT);
-        text_right(&format!("{} G", c.gold), left.x + left.w, left.y + u * 1.4, u, ACCENT);
-        self.unit_list(c, input, left, u, slots);
+        let (w, h) = (screen_width(), screen_height());
+        let full = Rect::new(0.0, 0.0, w, h);
+        gfx::draw_tavern(full, self.time);
+        // Fighters in the ring: our unit on the right, the challenger on the left.
+        let ring = gfx::tavern_ring(full);
+        let size = (ring.h * 0.7).min(ring.w * 0.4);
+        let gy = ring.y + ring.h * 0.5 - size * 0.55;
+        if let Some(me) = c.army.get(self.unit) {
+            let bob = ((self.time * 2.0) as i32) % 2 == 0;
+            gfx::draw_unit_facing(UnitLook::of(me), ring.x + ring.w - size * 1.05, gy, size, false, 1.0, bob, true);
+        }
+        let foe_class = self.arena_log.first().and_then(|l| l.split(' ').next_back()).unwrap_or("").trim_end_matches('!').to_string();
+        let challenger = crate::logic::unit::Class::all().into_iter().find(|k| k.name() == foe_class);
+        match challenger {
+            Some(class) => {
+                let look = UnitLook::plain(class, crate::logic::unit::Team::Enemy, class.info().kinds.first().copied().unwrap_or(crate::logic::unit::WeaponKind::Sword));
+                gfx::draw_unit_facing(look, ring.x + size * 0.05, gy, size, false, 1.0, false, false);
+            }
+            None => text_centered("?", ring.x + size * 0.5, gy + size * 0.65, size * 0.6, Color::new(1.0, 0.9, 0.6, 0.8)),
+        }
+
+        // Left: fighter list
+        let lw = (left.w * 0.62).max(u * 11.0);
+        let list = Rect::new(left.x, left.y, lw, left.h);
+        window(list, 0.94);
+        let inner = Rect::new(list.x + u * 0.8, list.y + u * 0.3, list.w - u * 1.6, list.h - u * 0.8);
+        text("Arena", inner.x, inner.y + u * 1.6, u * 1.3, ACCENT);
+        text_right(&format!("{} G", c.gold), inner.x + inner.w, inner.y + u * 1.6, u, ACCENT);
+        self.unit_list(c, input, Rect::new(inner.x, inner.y + u * 0.4, inner.w, inner.h - u * 0.4), u, slots);
         if c.army.is_empty() {
             return;
         }
-        frame(right);
-        let x = right.x + u;
-        let w = right.w - u * 2.0;
-        let mut y = unit_sheet(&c.army[self.unit], x, right.y + u * 1.6, w, u, self.time);
         let bet = c.arena_bet(self.unit);
-        text(&format!("Bet: {} G. Win to double it and gain EXP.", bet), x, y, u * 0.75, INK);
-        y += u * 0.9;
-        text("Losing costs only the bet, never the unit.", x, y, u * 0.65, DIM);
-        y += u * 1.2;
-        for line in self.arena_log.iter().rev().take(6).collect::<Vec<_>>().into_iter().rev() {
-            text(line, x, y, u * 0.7, if line.starts_with("Victory") { GOOD } else { INK });
-            y += u * 0.9;
-        }
-        let mut col = ButtonColumn::grid(Rect::new(x, right.y, w, right.h - u * 0.8), u, 2);
-        if button(input, col.next(), "Back", ButtonStyle::Normal, u) {
+
+        // Bottom: the Arena Master's words (or the bout log) + buttons
+        let bh = (u * 6.2).floor();
+        let bx = list.x + list.w + u * 0.6;
+        let br = Rect::new(bx, h - bh - u * 0.6, w - bx - u * 0.6, bh);
+        let body = if self.arena_log.is_empty() {
+            format!("Step into the ring, {}! {} gold says you can't last three rounds. Win, and I double it. Lose, and you only lose the coin.", c.army[self.unit].name, bet)
+        } else {
+            self.arena_log.iter().rev().take(3).map(|l| l.trim_end_matches('.').to_string()).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(".  ")
+        };
+        let bw = (u * 7.5).floor();
+        let text_area = Rect::new(br.x, br.y, br.w - bw - u * 0.8, br.h);
+        dialogue_box(Rect::new(text_area.x - u * 0.5, 0.0, text_area.w + u, h - u * 0.1), u, "Arena Master", &body, None, 100.0);
+        let fight = Rect::new(br.x + br.w - bw, br.y, bw, (u * 2.6).floor());
+        let back = Rect::new(br.x + br.w - bw, br.y + br.h - (u * 2.4).floor(), bw, (u * 2.4).floor());
+        let can = c.gold >= bet && c.army[self.unit].weapon().is_some();
+        if button(input, back, "Back", ButtonStyle::Normal, u) {
             self.tab = Tab::Main;
             return;
         }
-        let can = c.gold >= bet && c.army[self.unit].weapon().is_some();
-        if button(input, col.next(), &format!("Fight ({}G)", bet), if can { ButtonStyle::Primary } else { ButtonStyle::Disabled }, u) {
+        if button(input, fight, &format!("Fight {}G", bet), if can { ButtonStyle::Primary } else { ButtonStyle::Disabled }, u) {
             let seed = (macroquad::miniquad::date::now() * 1000.0) as u64;
             if let Some(res) = c.arena(self.unit, seed) {
-                let _ = res.bet;
                 if res.won {
                     profile.arena_wins += 1;
                     super::audio::sfx(super::audio::Sfx::LevelUp);
+                } else {
+                    super::audio::sfx(super::audio::Sfx::Death);
                 }
                 self.arena_log = res.log;
+                if !res.won {
+                    self.arena_log.push(format!("Lost the {} G bet.", res.bet));
+                }
                 if let Some(lv) = res.level_up {
                     self.arena_log.push(format!("{} reached level {}!", c.army[self.unit].name, lv.new_level));
                 }
             }
         }
+        let _ = right;
     }
 
     fn forge(&mut self, c: &mut Campaign, input: &mut Input, left: Rect, right: Rect, u: f32, slots: usize) {
@@ -502,80 +779,208 @@ impl PrepScreen {
     }
 
     fn shop(&mut self, c: &mut Campaign, input: &mut Input, left: Rect, right: Rect, u: f32) {
-        let stock = shop_for(c.chapter);
-        text("Armory", left.x, left.y + u * 1.4, u * 1.4, ACCENT);
-        text_right(&format!("{} G", c.gold), left.x + left.w, left.y + u * 1.4, u, ACCENT);
-        let cols = 2;
-        let rows = stock.len().div_ceil(cols);
-        let bh = ((left.h - u * 2.6) / rows as f32 - u * 0.2).min(u * 2.0);
-        let bw = (left.w - u * 0.4) / 2.0;
-        for (i, id) in stock.iter().enumerate() {
-            let col = i / rows;
-            let row = i % rows;
-            let r = Rect::new(left.x + col as f32 * (bw + u * 0.4), left.y + u * 2.4 + row as f32 * (bh + u * 0.2), bw, bh);
-            let style = if i == self.shop_item { ButtonStyle::Primary } else { ButtonStyle::Normal };
-            if button(input, r, id.name(), style, u * 0.75) {
-                self.shop_item = i;
+        let (w, h) = (screen_width(), screen_height());
+        gfx::draw_shop(Rect::new(0.0, 0.0, w, h), self.time);
+        let _ = (left, right);
+        let m = u * 0.6;
+        // Right column: mode buttons and the army fund.
+        let cw = (w * 0.24).clamp(u * 10.0, u * 14.0);
+        let col = Rect::new(w - cw - m, m, cw, h - m * 2.0);
+        window(col, 0.95);
+        let bw = col.w - u * 2.0;
+        let bh = (u * 2.3).floor();
+        let mut by = col.y + u * 1.2;
+        for (label, sell) in [("Buy", false), ("Sell", true)] {
+            let style = if self.selling == sell { ButtonStyle::Primary } else { ButtonStyle::Normal };
+            if button(input, Rect::new(col.x + u, by, bw, bh), label, style, u) {
+                self.selling = sell;
+                self.shop_item = 0;
+            }
+            by += bh + u * 0.5;
+        }
+        if button(input, Rect::new(col.x + u, by, bw, bh), "Back", ButtonStyle::Normal, u) {
+            self.tab = Tab::Main;
+            self.selling = false;
+            return;
+        }
+        by += bh + u * 1.0;
+        // Who buys / sells
+        if !c.army.is_empty() {
+            self.unit = self.unit.min(c.army.len() - 1);
+            text("Unit", col.x + u, by, u * 0.75, DIM);
+            by += u * 0.4;
+            if button(input, Rect::new(col.x + u, by, bw, bh), &format!("< {} >", c.army[self.unit].name), ButtonStyle::Normal, u * 0.9) {
+                self.unit = (self.unit + 1) % c.army.len();
+                self.shop_item = 0;
+            }
+            by += bh + u * 0.5;
+            let buyer = &c.army[self.unit];
+            text(&format!("Bag {}/{}", buyer.items.len(), MAX_ITEMS), col.x + u, by + u * 0.4, u * 0.75, INK);
+            by += u * 1.0;
+            for it in &buyer.items {
+                if by > col.y + col.h - u * 4.5 {
+                    break;
+                }
+                text(&format!("  {}", it.label()), col.x + u, by + u * 0.4, u * 0.66, DIM);
+                by += u * 0.8;
+            }
+        }
+        let fund = Rect::new(col.x + u * 0.6, col.y + col.h - u * 3.2, col.w - u * 1.2, u * 2.6);
+        gradient(fund, Color::new(0.16, 0.2, 0.5, 1.0), Color::new(0.08, 0.1, 0.3, 1.0));
+        draw_rectangle_lines(fund.x, fund.y, fund.w, fund.h, 2.0, Color::new(0.86, 0.72, 0.36, 1.0));
+        text("Army Fund", fund.x + u * 0.6, fund.y + u * 1.0, u * 0.7, DIM);
+        text_right(&format!("{} G", c.gold), fund.x + fund.w - u * 0.6, fund.y + u * 2.1, u * 1.0, ACCENT);
+
+        // Left: tabbed goods list.
+        let lw = col.x - m * 2.0;
+        let list = Rect::new(m, m + u * 1.9, lw, h - m * 2.0 - u * 1.9 - u * 4.6);
+        let tabs = ["Weapons", "Items", "Staves"];
+        let tw = ((list.w - u * 1.0) / 3.0).min(u * 8.0).floor();
+        if !self.selling {
+            for (k, t) in tabs.iter().enumerate() {
+                let r = Rect::new(list.x + u * 0.5 + k as f32 * (tw + u * 0.2), list.y - u * 1.9, tw, u * 2.0);
+                let on = self.shop_tab == k;
+                let (top, bot) = if on { (rgb(96, 128, 226), rgb(50, 70, 160)) } else { (rgb(60, 66, 110), rgb(36, 40, 74)) };
+                gradient(r, top, bot);
+                draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, if on { rgb(230, 210, 140) } else { rgb(120, 126, 170) });
+                text_centered(t, r.x + r.w / 2.0, r.y + u * 1.35, u * 0.85, if on { INK } else { DIM });
+                if input.tapped_in(r) {
+                    self.shop_tab = k;
+                    self.shop_item = 0;
+                }
+            }
+        } else {
+            let r = Rect::new(list.x + u * 0.5, list.y - u * 1.9, tw * 1.4, u * 2.0);
+            gradient(r, rgb(206, 72, 62), rgb(130, 30, 34));
+            text_centered(&format!("Sell: {}", c.army.get(self.unit).map(|u| u.name.as_str()).unwrap_or("")), r.x + r.w / 2.0, r.y + u * 1.35, u * 0.85, INK);
+        }
+        window(list, 0.96);
+        let rh = (u * 1.75).floor();
+        let rows = ((list.h - u * 1.6) / rh) as usize;
+        let price_w = u * 5.2;
+        // Build rows: (label, uses, price, enabled)
+        let in_tab = |id: ItemId, tab: usize| match id.info().kind {
+            ItemKind::Weapon(wp) if wp.kind == crate::logic::unit::WeaponKind::Staff => tab == 2,
+            ItemKind::Weapon(_) => tab == 0,
+            _ => tab == 1,
+        };
+        let stock: Vec<ItemId> = shop_for(c.chapter).into_iter().filter(|id| in_tab(*id, self.shop_tab)).collect();
+        let entries: Vec<(String, String, i32)> = if self.selling {
+            c.army.get(self.unit).map(|un| un.items.iter().map(|it| (it.name(), format!("{}/{}", it.uses, it.id.info().uses), sell_price(it))).collect()).unwrap_or_default()
+        } else {
+            stock.iter().map(|id| (id.name().to_string(), format!("{}/{}", id.info().uses, id.info().uses), id.info().price)).collect()
+        };
+        if entries.is_empty() {
+            text(if self.selling { "Nothing to sell." } else { "Nothing in stock yet." }, list.x + u * 1.4, list.y + u * 2.0, u * 0.85, DIM);
+        }
+        self.shop_item = self.shop_item.min(entries.len().saturating_sub(1));
+        let rows = rows.max(1);
+        let pages = entries.len().div_ceil(rows).max(1);
+        let page = (self.shop_item / rows).min(pages - 1);
+        if pages > 1 {
+            let pr = Rect::new(list.x + list.w - u * 7.4, list.y - u * 1.9, u * 6.8, u * 2.0);
+            if button(input, pr, &format!("Page {}/{} >", page + 1, pages), ButtonStyle::Normal, u * 0.8) {
+                self.shop_item = ((page + 1) % pages) * rows;
+            }
+        }
+        for (k, (name, uses, price)) in entries.iter().enumerate().skip(page * rows).take(rows) {
+            let row = k - page * rows;
+            let r = Rect::new(list.x + u * 0.6, list.y + u * 0.8 + row as f32 * rh, list.w - u * 1.2, rh - 2.0);
+            let sel = k == self.shop_item;
+            if sel {
+                gradient(r, Color::new(0.45, 0.6, 1.0, 0.55), Color::new(0.25, 0.38, 0.85, 0.55));
+            }
+            let afford = self.selling || c.gold >= *price;
+            let ink = if afford { INK } else { DIM };
+            text(name, r.x + u * 0.8, r.y + rh * 0.66, u * 0.9, ink);
+            text_right(uses, r.x + r.w - price_w - u * 1.4, r.y + rh * 0.66, u * 0.8, DIM);
+            let pr = Rect::new(r.x + r.w - price_w, r.y + 3.0, price_w - u * 0.3, rh - 8.0);
+            draw_rectangle(pr.x, pr.y, pr.w, pr.h, if afford { rgb(170, 56, 46) } else { rgb(80, 60, 66) });
+            draw_rectangle_lines(pr.x, pr.y, pr.w, pr.h, 2.0, rgb(240, 200, 120));
+            text_centered(&format!("{} G", price), pr.x + pr.w / 2.0, pr.y + pr.h * 0.7, u * 0.78, INK);
+            if input.tapped_in(r) {
+                if sel {
+                    self.shop_confirm(c, &stock);
+                } else {
+                    self.shop_item = k;
+                }
             }
         }
 
-        frame(right);
-        let x = right.x + u;
-        let w = right.w - u * 2.0;
-        let id = stock[self.shop_item.min(stock.len() - 1)];
-        let mut y = right.y + u * 1.8;
-        text(id.name(), x, y, u * 1.2, ACCENT);
-        text_right(&format!("{} G", id.info().price), x + w, y, u, INK);
-        y += u * 1.3;
-        for line in wrap(&id.description(), w, u * 0.8) {
-            text(&line, x, y, u * 0.8, INK);
-            y += u * 1.0;
-        }
-        y += u * 0.6;
-        if c.army.is_empty() {
-            return;
-        }
-        let buyer = &c.army[self.unit];
-        text("Buy for:", x, y, u * 0.8, DIM);
-        y += u * 0.4;
-        let half = (w - u * 0.4) / 2.0;
-        let rb = Rect::new(x, y, half, u * 1.9);
-        if button(input, rb, &format!("< {} >", buyer.name), ButtonStyle::Normal, u * 0.85) {
-            self.unit = (self.unit + 1) % c.army.len();
-        }
-        let buyer = &c.army[self.unit];
-        let ok = buyer.can_use(id);
-        let can = if ok { "Can use" } else { "Can't use" };
-        text(&format!("{}  ({}/{})", can, buyer.items.len(), MAX_ITEMS), x + half + u * 0.4, y + u * 1.25, u * 0.75, if ok { GOOD } else { BAD });
-        y += u * 2.4;
-        for it in &buyer.items {
-            text(&format!("  {}", it.label()), x, y, u * 0.72, DIM);
-            y += u * 0.85;
-        }
-
-        let mut col = ButtonColumn::grid(Rect::new(x, right.y, w, right.h - u * 0.8), u, 2);
-        if button(input, col.next(), "Back", ButtonStyle::Normal, u) {
-            self.tab = Tab::Main;
-        }
-        let price = id.info().price;
-        let style = if c.gold >= price { ButtonStyle::Primary } else { ButtonStyle::Disabled };
-        if button(input, col.next(), &format!("Buy {}G", price), style, u) {
-            if c.army[self.unit].items.len() >= MAX_ITEMS {
-                self.say(format!("{}'s bag is full.", c.army[self.unit].name));
-            } else {
-                c.gold -= price;
-                c.army[self.unit].give(id);
-                self.say(format!("{} bought a {}.", c.army[self.unit].name, id.name()));
+        // Bottom: description of the highlighted item + confirm button.
+        let info = Rect::new(m, h - m - u * 4.2, lw, u * 4.2);
+        window(info, 0.96);
+        let desc = if self.selling {
+            c.army.get(self.unit).and_then(|un| un.items.get(self.shop_item)).map(|it| it.id.description())
+        } else {
+            stock.get(self.shop_item).map(|id| id.description())
+        };
+        if let Some(d) = desc {
+            let mut y = info.y + u * 1.5;
+            for line in wrap(&d, info.w - u * 11.0, u * 0.8).into_iter().take(3) {
+                text(&line, info.x + u * 1.2, y, u * 0.8, INK);
+                y += u * 0.95;
+            }
+            if let (false, Some(id), Some(un)) = (self.selling, stock.get(self.shop_item), c.army.get(self.unit)) {
+                let ok = un.can_use(*id);
+                text(if ok { "Can use" } else { "Can't use" }, info.x + u * 1.2, info.y + info.h - u * 0.7, u * 0.65, if ok { GOOD } else { BAD });
+            }
+            let label = if self.selling { "Sell" } else { "Buy" };
+            let cb = Rect::new(info.x + info.w - u * 8.6, info.y + u * 0.9, u * 7.6, info.h - u * 1.8);
+            if button(input, cb, label, ButtonStyle::Primary, u) {
+                self.shop_confirm(c, &stock);
             }
         }
     }
+
+    /// Buys or sells the highlighted shop row.
+    fn shop_confirm(&mut self, c: &mut Campaign, stock: &[ItemId]) {
+        if c.army.is_empty() {
+            return;
+        }
+        if self.selling {
+            let k = self.shop_item;
+            if let Some(it) = c.army[self.unit].items.get(k).copied() {
+                c.gold += sell_price(&it);
+                c.army[self.unit].items.remove(k);
+                super::audio::sfx(super::audio::Sfx::Chest);
+                self.say(format!("Sold {} for {} G.", it.name(), sell_price(&it)));
+            }
+            return;
+        }
+        let Some(id) = stock.get(self.shop_item).copied() else { return };
+        let price = id.info().price;
+        if c.gold < price {
+            self.say("Not enough gold.");
+            return;
+        }
+        let full = c.army[self.unit].items.len() >= MAX_ITEMS;
+        if c.receive(self.unit, crate::logic::items::Item::new(id)) {
+            c.gold -= price;
+            super::audio::sfx(super::audio::Sfx::Chest);
+            let to = if full { "the convoy".to_string() } else { c.army[self.unit].name.clone() };
+            self.say(format!("Bought a {} for {}.", id.name(), to));
+        } else {
+            self.say("Bag and convoy are full.");
+        }
+    }
+}
+
+/// What the shop pays for an item: half its price, scaled by the uses left.
+fn sell_price(it: &crate::logic::items::Item) -> i32 {
+    let info = it.id.info();
+    (info.price / 2 * it.uses / info.uses.max(1)).max(1)
 }
 
 /// Portrait + stats block; returns the y below it.
 fn unit_sheet(un: &Unit, x: f32, mut y: f32, w: f32, u: f32, time: f32) -> f32 {
     let ps = u * 4.0;
     let bob = (time * 2.0) as i32 % 2 == 0;
-    gfx::draw_unit(UnitLook::of(un), x, y - u * 0.8, ps, false, 1.0, bob);
+    if super::portraits::get(&un.name).is_some() {
+        gfx::draw_portrait_of(&un.name, Some(UnitLook::of(un)), x, y - u * 0.9, ps);
+    } else {
+        gfx::draw_unit(UnitLook::of(un), x, y - u * 0.8, ps, false, 1.0, bob);
+    }
     let tx = x + ps + u * 0.5;
     text(&un.name, tx, y, u * 1.2, ALLY);
     y += u * 1.2;
@@ -595,4 +1000,9 @@ fn unit_sheet(un: &Unit, x: f32, mut y: f32, w: f32, u: f32, time: f32) -> f32 {
         text(&format!("{}%", g[i]), cx + cw * 0.66, cy, u * 0.6, rgb(120, 130, 170));
     }
     y + u * 2.3
+}
+
+/// Height of the right panel above its bottom button row.
+fn col_top_space(right: Rect, u: f32) -> f32 {
+    right.h - u * 0.8 - (u * 2.1).floor() - (u * 0.4).floor() - u * 0.4
 }

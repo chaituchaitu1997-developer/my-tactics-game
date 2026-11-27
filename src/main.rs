@@ -34,6 +34,16 @@ async fn main() {
         draw_text(msg, (screen_width() - w) / 2.0, screen_height() / 2.0, size, Color::from_rgba(236, 194, 76, 255));
         next_frame().await;
     }
+    #[cfg(not(target_os = "android"))]
+    if let Ok(path) = std::env::var("EMBERFALL_SPRITES") {
+        debug_script::render_sprite_sheet(&path).await;
+        return;
+    }
+    #[cfg(not(target_os = "android"))]
+    if let Ok(dir) = std::env::var("EMBERFALL_MAPS") {
+        debug_script::render_all_maps(&dir).await;
+        return;
+    }
     let profile = ui::storage::load_profile();
     let (music, sfx) = ui::App::music_enabled(&profile);
     ui::audio::init(music, sfx).await;

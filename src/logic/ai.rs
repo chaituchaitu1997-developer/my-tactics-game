@@ -5,7 +5,7 @@
 use super::battle::Battle;
 use super::combat::Forecast;
 use super::pathfinding::distance_field;
-use super::unit::{AiMode, Team};
+use super::unit::AiMode;
 use super::Pos;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,8 +58,7 @@ pub fn decide(b: &Battle, id: usize) -> AiAction {
         return AiAction::Wait;
     }
 
-    let foe_team = if u.team == Team::Player { Team::Enemy } else { Team::Player };
-    let foes: Vec<Pos> = b.living(foe_team).map(|i| b.units[i].pos).collect();
+    let foes: Vec<Pos> = b.units.iter().filter(|f| f.alive && f.team.is_foe(u.team)).map(|f| f.pos).collect();
     if foes.is_empty() {
         return AiAction::Wait;
     }
@@ -82,7 +81,7 @@ mod tests {
     use crate::logic::map::Map;
     use crate::logic::terrain::Terrain;
     use crate::logic::items::ItemId;
-    use crate::logic::unit::{Class, Stats, Unit};
+    use crate::logic::unit::{Class, Stats, Team, Unit};
 
     fn u(team: Team, class: Class, pos: Pos, hp: i32, w: ItemId) -> Unit {
         Unit::new("U", class, team, 1, Stats::new(hp, 6, 5, 5, 0, 2, 0), Stats::default(), &[w], pos)
@@ -167,5 +166,27 @@ mod tests {
         assert_eq!(decide(&b, 1), AiAction::Wait);
         b.units[0].pos = Pos::new(5, 6);
         assert_eq!(decide(&b, 1), AiAction::Attack { dest: Pos::new(5, 5), target: 0 });
+    }
+}
+
+#[cfg(test)]
+mod ally_tests {
+    use super::*;
+    use crate::logic::battle::Battle;
+    use crate::logic::items::ItemId;
+    use crate::logic::map::Map;
+    use crate::logic::terrain::Terrain;
+    use crate::logic::unit::{Class, Team, Unit};
+    use crate::logic::Pos;
+
+    #[test]
+    fn allies_fight_enemies_and_enemies_fight_allies() {
+        let lord = Unit::generic("L", Class::Lord, Team::Player, 5, &[ItemId::IronSword], Pos::new(0, 0)).lord();
+        let ally = Unit::generic("A", Class::Fighter, Team::Ally, 5, &[ItemId::IronAxe], Pos::new(5, 5));
+        let foe = Unit::generic("E", Class::Soldier, Team::Enemy, 5, &[ItemId::IronLance], Pos::new(6, 5));
+        let b = Battle::new(Map::filled(10, 10, Terrain::Plains), vec![lord, ally, foe], 1, false);
+        assert!(Team::Ally.is_foe(Team::Enemy) && !Team::Ally.is_foe(Team::Player));
+        assert!(matches!(decide(&b, 1), AiAction::Attack { target: 2, .. }), "ally attacks the adjacent enemy");
+        assert!(matches!(decide(&b, 2), AiAction::Attack { target: 1, .. }), "enemy attacks the adjacent ally");
     }
 }
