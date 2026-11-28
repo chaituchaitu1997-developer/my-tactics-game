@@ -45,6 +45,7 @@ enum Tab {
     Hire,
     Talks,
     Profiles,
+    Deploy,
 }
 
 pub struct PrepScreen {
@@ -196,6 +197,10 @@ impl PrepScreen {
                 self.talks(c, &mut input, left, right, u);
                 PrepExit::Stay
             }
+            Tab::Deploy => {
+                self.deploy(c, &mut input, u, slots);
+                PrepExit::Stay
+            }
             Tab::Profiles => {
                 if !c.army.is_empty() {
                     let un = &c.army[self.unit.min(c.army.len() - 1)];
@@ -246,6 +251,7 @@ impl PrepScreen {
             let rw = match reward {
                 crate::logic::battle::Reward::Gold(g) => format!("{} G", g),
                 crate::logic::battle::Reward::Item(i) => i.name().to_string(),
+                crate::logic::battle::Reward::Repair => "Weapon repair".to_string(),
             };
             text(&format!("Side quest: {} ({}){}", q.text(), rw, if done { " - done" } else { "" }), left.x + u, y, u * 0.75, if done { GOOD } else { rgb(190, 214, 255) });
             y += u * 1.0;
@@ -330,10 +336,11 @@ impl PrepScreen {
             self.tab = Tab::Shop;
             self.shop_item = 0;
         }
-        let r = col.next();
-        let r2 = col.next();
-        let begin = Rect::new(r.x, r.y, r2.x + r2.w - r.x, r.h);
-        if button(input, begin, "Begin Battle", ButtonStyle::Primary, u) {
+        let picked = c.deployment(slots).len();
+        if button(input, col.next(), &format!("Deploy {}/{}", picked, slots.min(c.army.len())), ButtonStyle::Normal, u) {
+            self.tab = Tab::Deploy;
+        }
+        if button(input, col.next(), "Begin Battle", ButtonStyle::Primary, u) {
             exit = PrepExit::Begin;
         }
         let top = col.top();
@@ -351,6 +358,86 @@ impl PrepScreen {
             }
         }
         exit
+    }
+
+    /// Choose who fights: tap portraits to add or remove; required units are locked.
+    fn deploy(&mut self, c: &mut Campaign, input: &mut Input, u: f32, slots: usize) {
+        let (w, h) = (screen_width(), screen_height());
+        let m = u * 0.6;
+        let r = Rect::new(m, m, w - m * 2.0, h - m * 2.0);
+        window(r, 0.96);
+        let dep = c.deployment(slots);
+        let req = c.required();
+        let cap = slots.min(c.army.len());
+        text("Deployment", r.x + u * 1.2, r.y + u * 1.9, u * 1.3, ACCENT);
+        let counter = format!("Selected {} / {}", dep.len(), cap);
+        text_right(&counter, r.x + r.w - u * 1.2, r.y + u * 1.9, u * 1.1, if dep.len() == cap { GOOD } else { INK });
+        text("Tap a character to add or remove them. Gold-framed units are required by the story.", r.x + u * 1.2, r.y + u * 3.0, u * 0.7, DIM);
+        // Grid of cards
+        let n = c.army.len();
+        let cols = if w > h * 1.4 { 6 } else { 4 };
+        let rows = n.div_ceil(cols).max(1);
+        let gx = r.x + u * 1.0;
+        let gy = r.y + u * 3.8;
+        let gw = r.w - u * 2.0;
+        let gh = r.h - u * 3.8 - u * 3.6;
+        let cw = (gw / cols as f32).floor();
+        let ch = (gh / rows as f32).min(cw * 0.55).floor();
+        let mut msg = None;
+        for i in 0..n {
+            let un = &c.army[i];
+            let cell = Rect::new(gx + (i % cols) as f32 * cw, gy + (i / cols) as f32 * ch, cw - u * 0.3, ch - u * 0.3);
+            let on = dep.contains(&i);
+            let locked = req.contains(&i);
+            let (top, bot) = if on { (rgb(70, 110, 220), rgb(34, 54, 140)) } else { (rgb(48, 50, 70), rgb(30, 32, 46)) };
+            gradient(cell, top, bot);
+            let border = if locked { rgb(240, 200, 90) } else if on { rgb(180, 200, 255) } else { rgb(90, 92, 110) };
+            draw_rectangle_lines(cell.x, cell.y, cell.w, cell.h, if locked { 3.0 } else { 2.0 }, border);
+            let ps = cell.h - u * 0.6;
+            gfx::draw_portrait_of(&un.name, Some(UnitLook::of(un)), cell.x + u * 0.3, cell.y + u * 0.3, ps);
+            let tx = cell.x + ps + u * 0.6;
+            let room = cell.x + cell.w - tx - u * 0.3;
+            let mut size = u * 0.8;
+            while size > 9.0 && text_w(&un.name, size) > room {
+                size -= 1.0;
+            }
+            text(&un.name, tx, cell.y + cell.h * 0.38, size, if on { INK } else { DIM });
+            let sub = format!("Lv{} {}", un.level, un.class.name());
+            let mut ss = u * 0.6;
+            while ss > 8.0 && text_w(&sub, ss) > room {
+                ss -= 1.0;
+            }
+            text(&sub, tx, cell.y + cell.h * 0.62, ss, DIM);
+            let tag = if locked { "Required" } else if on { "Deployed" } else { "" };
+            if !tag.is_empty() {
+                text(tag, tx, cell.y + cell.h * 0.86, u * 0.55, if locked { ACCENT } else { GOOD });
+            }
+            if !on {
+                draw_rectangle(cell.x, cell.y, cell.w, cell.h, Color::new(0.0, 0.0, 0.05, 0.35));
+            }
+            if input.tapped_in(cell) {
+                match c.toggle_deploy(i, slots) {
+                    Ok(_) => super::audio::sfx(super::audio::Sfx::Select),
+                    Err(e) => msg = Some(e),
+                }
+            }
+        }
+        if let Some(e) = msg {
+            self.say(e);
+        }
+        // Buttons
+        let bh = (u * 2.2).floor();
+        let bw = (u * 8.0).floor();
+        let by = r.y + r.h - bh - u * 0.8;
+        if button(input, Rect::new(r.x + u, by, bw, bh), "Auto (strongest)", ButtonStyle::Normal, u * 0.85) {
+            c.auto_deploy();
+        }
+        if button(input, Rect::new(r.x + u * 1.5 + bw, by, bw, bh), "Clear", ButtonStyle::Normal, u * 0.85) {
+            c.clear_deploy();
+        }
+        if button(input, Rect::new(r.x + r.w - u - bw, by, bw, bh), "Done", ButtonStyle::Primary, u) {
+            self.tab = Tab::Main;
+        }
     }
 
     /// Camp conversations: a list on the left, and the chosen one plays as dialogue.
@@ -577,7 +664,8 @@ impl PrepScreen {
 
     fn unit_list(&mut self, c: &Campaign, input: &mut Input, area: Rect, u: f32, slots: usize) {
         let n = c.army.len().max(1);
-        let cols = if n > 7 { 2 } else { 1 };
+        // More columns as the army grows (up to 50 units).
+        let cols = if n > 30 { 4 } else if n > 16 { 3 } else if n > 7 { 2 } else { 1 };
         let rows = n.div_ceil(cols);
         let bh = ((area.h - u * 3.0) / rows as f32 - u * 0.25).min(u * 2.0);
         let bw = (area.w - u * 0.5 * (cols - 1) as f32) / cols as f32;
@@ -978,7 +1066,7 @@ impl PrepScreen {
         let entries: Vec<(String, String, i32)> = if self.selling {
             c.army.get(self.unit).map(|un| un.items.iter().map(|it| (it.name(), format!("{}/{}", it.uses, it.id.info().uses), sell_price(it))).collect()).unwrap_or_default()
         } else {
-            stock.iter().map(|id| (id.name().to_string(), format!("{}/{}", id.info().uses, id.info().uses), id.info().price)).collect()
+            stock.iter().map(|id| (id.name().to_string(), format!("{}/{}", id.info().uses, id.info().uses), crate::logic::items::shop_price(*id))).collect()
         };
         if entries.is_empty() {
             text(if self.selling { "Nothing to sell." } else { "Nothing in stock yet." }, list.x + u * 1.4, list.y + u * 2.0, u * 0.85, DIM);
@@ -1079,7 +1167,7 @@ impl PrepScreen {
             return;
         }
         let Some(id) = stock.get(self.shop_item).copied() else { return };
-        let price = id.info().price;
+        let price = crate::logic::items::shop_price(id);
         if c.gold < price {
             self.say("Not enough gold.");
             return;
@@ -1098,11 +1186,7 @@ impl PrepScreen {
 
 /// What the shop pays for an item: half its price, scaled by the uses left.
 fn sell_price(it: &crate::logic::items::Item) -> i32 {
-    let info = it.id.info();
-    if info.price == 0 {
-        return 0; // story weapons (e.g. the Oathblade) can't be sold
-    }
-    (info.price / 2 * it.uses / info.uses.max(1)).max(1)
+    crate::logic::items::sell_price(it)
 }
 
 /// Portrait + stats block; returns the y below it.

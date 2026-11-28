@@ -15,29 +15,58 @@ fn path() -> Option<std::path::PathBuf> {
     }
 }
 
+/// How many chapter backups to keep (save.bak1 is the newest).
+const BACKUPS: usize = 3;
+
+fn backup_path(p: &std::path::Path, n: usize) -> std::path::PathBuf {
+    p.with_extension(format!("bak{}", n))
+}
+
+/// Chapter stored in a save file, if it can be read.
+fn chapter_of(p: &std::path::Path) -> Option<u64> {
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()?;
+    v.get("chapter")?.as_u64()
+}
+
 pub fn save(c: &Campaign) {
     let Some(p) = path() else { return };
     if let Some(dir) = p.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    if let Ok(json) = serde_json::to_string(c) {
-        let tmp = p.with_extension("tmp");
-        if std::fs::write(&tmp, json).is_ok() {
-            let _ = std::fs::rename(&tmp, &p);
+    let Ok(json) = serde_json::to_string(c) else { return };
+    // Keep the last few chapters as backups: rotate once per new chapter.
+    let newest = backup_path(&p, 1);
+    if chapter_of(&newest) != Some(c.chapter as u64) {
+        for n in (1..BACKUPS).rev() {
+            let _ = std::fs::rename(backup_path(&p, n), backup_path(&p, n + 1));
         }
+        let _ = std::fs::write(&newest, &json);
+    }
+    let tmp = p.with_extension("tmp");
+    if std::fs::write(&tmp, json).is_ok() {
+        let _ = std::fs::rename(&tmp, &p);
     }
 }
 
-pub fn load() -> Option<Campaign> {
-    let data = std::fs::read_to_string(path()?).ok()?;
+fn read_campaign(p: &std::path::Path) -> Option<Campaign> {
+    let data = std::fs::read_to_string(p).ok()?;
     let mut c: Campaign = serde_json::from_str(&data).ok()?;
     c.upgrade();
     Some(c)
 }
 
+/// Loads the save; if it is missing or damaged, falls back to the newest backup.
+pub fn load() -> Option<Campaign> {
+    let p = path()?;
+    read_campaign(&p).or_else(|| (1..=BACKUPS).find_map(|n| read_campaign(&backup_path(&p, n))))
+}
+
 pub fn delete() {
     if let Some(p) = path() {
-        let _ = std::fs::remove_file(p);
+        let _ = std::fs::remove_file(&p);
+        for n in 1..=BACKUPS {
+            let _ = std::fs::remove_file(backup_path(&p, n));
+        }
     }
 }
 

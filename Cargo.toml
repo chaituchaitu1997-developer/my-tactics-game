@@ -25,7 +25,7 @@ package_name = "com.tactics.emberfall"
 # Launcher icon: res/mipmap-*/ic_launcher.png (regenerate with scripts/make-icon.py or replace).
 res = "res"
 label = "Emberfall Tactics"
-version_code = 5
+version_code = 8
 version_name = "0.1.0"
 fullscreen = true
 build_targets = ["armv7-linux-androideabi", "aarch64-linux-android", "i686-linux-android", "x86_64-linux-android"]
@@ -44,3 +44,7 @@ android_version = 31
 
 [[package.metadata.android.permission]]
 name = "android.permission.VIBRATE"
+
+# Patched miniquad: lets the phone volume buttons work (see vendor/miniquad/java/MainActivity.java).
+[patch.crates-io]
+miniquad = { path = "vendor/miniquad" }

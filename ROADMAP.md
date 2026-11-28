@@ -30,7 +30,7 @@ All requests from the review (Nov 2026). [x] = done and tested, [~] = in progres
 - [x] Arena redesigned as a tavern (pub): ring, torches, tables, Arena Master dialogue, fighters face off
 - [x] Last words when a character falls (every hero; retreat line when permadeath is off; boss lines)
 - [x] Green allied armies in 8 story battles (Hollowmere, Ashford, Dawnhold x2, nomads x2, Ashen Knights x2)
-- [x] Personal skills: 9 heroes + 35% of hired mercenaries (Charisma, Steady Aim, Bulwark, Lucky, Swift, Berserk, Deadeye, Duelist, Mercy)
+- [x] Personal skills: 9 heroes + 20% of hired mercenaries (Charisma, Steady Aim, Bulwark, Lucky, Swift, Berserk, Deadeye, Duelist, Mercy)
 - [x] Battle animations: region skies and weather, slash arcs / lance thrusts, arcing arrows, magic trails, crit charge, screen shake, dust, hurt flash, HP drain, sinking defeat
 
 - [x] Quick-save each player phase; Continue resumes a battle in progress
@@ -60,5 +60,81 @@ All requests from the review (Nov 2026). [x] = done and tested, [~] = in progres
 - Full list: docs/ART_TRACKER.md
 - [x] All 24 chapter maps exported to docs/maps/
 
+## Fixes from playtesting (28 Nov 2026)
+- [x] Enemy reappeared after fading out in the battle scene
+- [x] Thin dark lines on the title screen
+- [x] Chapter 1 too hard on Normal (enemies level 1, Hexer removed, most enemies wait; auto-player now wins 10/10)
+- [x] Achievements screen text overlapped; Back covered the window
+- [x] Images compressed: assets 18.5 MB -> 3.4 MB, APK about 70 MB -> 18 MB
+- [x] Deploy screen at camp: tap to select / deselect, "Selected X / N" counter, story-required units locked, Auto and Clear, choice saved
+- [x] Army limit raised 20 -> 50; convoy 60 -> 100
+- [x] Story-required units: newcomers and anyone who speaks in the chapter's opening or ending
+- [x] Realism: heroes who have fallen or haven't joined no longer speak in story scenes
+- [x] Long names (Garrett, Leofric) no longer shrink to tiny text
+
 ## Release
-- [ ] Rebuild APK and play-test on the Android emulator (waiting on the Android toolchain download)
+- [x] APK built (18 MB, Android 5.0+, targets Android 16, 4 ABIs) and play-tested on the Android 15 emulator
+- [x] Rebuild the APK with the playtest fixes and the 28 Nov evening additions (version code 8, tested on the emulator)
+
+---
+
+# Open tasks (suggestions, not started)
+
+Priority order. Nothing here is started yet; pick items and they move into the sections above.
+
+## 1. Playtest and balance
+- [ ] Owner plays Chapters 1-6 on a real phone and reports what feels wrong
+- [ ] Check Chapters 2 and 3 difficulty (the auto-player wins only 3-4 of 10)
+- [ ] Play the Seize chapters (4, 8, 15, 20) to the end by hand; the auto-player can't finish them
+- [ ] Casual mode: fallen units return after the battle (beside Easy / Normal / Hard)
+
+## 2. Phone polish
+- [ ] Battery saving: redraw less often when nothing is moving (now always 60 fps)
+- [ ] Pause menu in battle: Resume / Settings / Save & Quit
+- [ ] Bigger touch targets in the action menu; optional "confirm move" step
+- [ ] Limited undo, e.g. 3 per chapter (earlier declined; reconsider for mis-taps)
+
+## 3. Art and feel
+- [ ] App icon (owner): 512x512 PNG, filled square, bold and simple
+- [ ] Map sprites for 13 base classes (owner): 64x64, facing right, transparent, 2 idle frames, neutral colours for tinting
+- [ ] Optional promoted portraits (owner), e.g. kael_promoted
+- [ ] Walking animation for units on the map
+- [ ] Better sound effects (sword, arrow, spell, level up)
+
+## 4. More content
+- [ ] 4-6 side chapters (paralogues) unlocked by supports or recruits, with rare rewards
+- [ ] Branching promotions (two class choices per class)
+- [ ] More weapon types: Brave weapons, horse- and armor-slayers, regeneration
+- [ ] Daily skirmish challenge with a fixed map and a reward
+
+## 5. Google Play release
+- [ ] App Bundle (.aab) build: Play doesn't accept APKs; needs a conversion step
+- [ ] Release signing key (keep it safe forever; the debug key can't publish)
+- [ ] Play Console account ($25 once), store listing, screenshots, feature graphic
+- [ ] Privacy policy (the game collects no data)
+- [ ] Optional: crash reports and analytics (opt-in)
+
+## 6. Reach
+- [ ] Translations (all text is in a few source files)
+- [ ] Accessibility: colourblind team markers (shapes as well as colours), text speed
+
+## Added 28 Nov 2026 (evening)
+- [x] Village visits heal 10 HP; village smiths (Ch 8+, four chapters) restore all weapons
+- [x] Career record on the Status screen: kills, battles, MVP
+- [x] Hold a unit for half a second to open its Status screen
+- [x] Auto End Turn setting (On by default; Off waits for End Turn)
+- [x] Save backups: the last 3 chapters are kept; a damaged save loads the newest backup
+- [x] Status screen: character description, skill and class info, weapon rank on items
+- [x] Fire and Thunder tome schools; hire skill chance 20%; phone volume buttons work
+
+## 7. More ideas (not started)
+- [ ] Danger zone toggle: shade every tile any enemy can reach
+- [ ] Enemy intent markers (will attack / guarding)
+- [ ] Weather: snow (Act IV) and sandstorms (Glass Sea)
+- [ ] New goals: Escape to the map edge, Defend an NPC
+- [ ] Deaths change later story scenes
+- [ ] Recruit conversations between heroes, not only Kael
+- [ ] Small random camp events
+- [ ] Iron Man mode (one save, no restarts)
+- [ ] Replay any chapter after finishing the game
+- [ ] Haptic tick when dragging over tiles

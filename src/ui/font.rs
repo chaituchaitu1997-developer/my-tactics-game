@@ -164,7 +164,8 @@ fn with_atlas<R>(f: impl FnOnce(&Atlas) -> R) -> R {
 
 /// Pixel scale for a requested text size (about the old TrueType size).
 pub fn scale(size: f32) -> f32 {
-    (size / 10.0).round().max(1.0)
+    // Half-steps, so text that must shrink to fit loses a little, not a whole size.
+    ((size / 10.0) * 2.0).round().max(2.0) / 2.0
 }
 
 /// Width in screen pixels of `s` at `size`.

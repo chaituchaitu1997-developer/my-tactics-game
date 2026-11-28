@@ -500,14 +500,15 @@ fn chapter_base(n: usize) -> ChapterDef {
             ],
             starts: vec![p(1, 10), p(2, 10), p(0, 10), p(1, 11), p(0, 11), p(2, 11), p(3, 11), p(0, 9)],
             enemies: vec![
-                e("Brigand", Brigand, 2, &[IronAxe], 6, 3),
-                e("Brigand", Brigand, 2, &[IronAxe], 6, 7),
-                e("Soldier", Soldier, 2, &[IronLance], 11, 6),
-                e("Soldier", Soldier, 2, &[IronLance], 11, 2),
-                e("Sellsword", Mercenary, 3, &[IronSword], 13, 10),
-                e("Bowman", Archer, 2, &[ShortBow], 12, 7),
-                e("Hexer", Mage, 3, &[Gloom], 12, 2),
-                Unit::new("Varga", Warlord, Team::Enemy, 5, s(28, 8, 5, 4, 2, 6, 2), Stats::default(), &[Cleaver], p(14, 1)).boss(),
+                // A gentle first battle: two raiders come at you, the rest hold their ground
+                // until you approach (Guard), so the army fights a few at a time.
+                e("Brigand", Brigand, 1, &[IronAxe], 6, 3),
+                e("Brigand", Brigand, 1, &[IronAxe], 6, 7),
+                e("Soldier", Soldier, 1, &[IronLance], 11, 6).with_ai(AiMode::Guard),
+                e("Soldier", Soldier, 1, &[IronLance], 11, 2).with_ai(AiMode::Guard),
+                e("Sellsword", Mercenary, 1, &[IronSword], 13, 10).with_ai(AiMode::Guard),
+                e("Bowman", Archer, 1, &[ShortBow], 12, 7).with_ai(AiMode::Guard),
+                Unit::new("Varga", Warlord, Team::Enemy, 4, s(26, 7, 4, 3, 2, 5, 1), Stats::default(), &[Cleaver], p(14, 1)).boss(),
             ],
             reinforcements: vec![],
             villages: vec![(p(5, 1), Reward::Item(Vulnerary))],
@@ -684,7 +685,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                 e("Mercenary", Mercenary, 5, &[IronSword], 9, 7),
                 e("Mercenary", Mercenary, 4, &[IronSword], 10, 7),
                 e("Archer", Archer, 5, &[ShortBow], 12, 8),
-                Unit::new("Ilse", Mage, Team::Enemy, 6, s(20, 9, 8, 8, 4, 3, 8), s(55, 60, 50, 50, 35, 15, 50), &[Ember, Blaze], p(10, 2)).talkable(),
+                Unit::new("Ilse", Mage, Team::Enemy, 6, s(20, 9, 8, 8, 4, 3, 8), s(55, 60, 50, 50, 35, 15, 50), &[Spark, Ember], p(10, 2)).talkable(),
                 Unit::generic("Hask", Knight, Team::Enemy, 8, &[SteelLance, Javelin], p(14, 1)).boss(),
             ],
             reinforcements: vec![
@@ -703,7 +704,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                 l("Dain", "Their commander's Hask. Thick armour, thick head. Hit him with magic."),
                 l("Orrin", "There's a mage in their ranks... I know her. Ilse. We studied together at the Dawn College."),
                 l("Kael", "Then maybe she'll listen to us."),
-                l("", "Objective: Kael must stand on the throne and choose Seize."),
+                l("", "Hint: Kael can talk to Ilse. Objective: Kael must stand on the throne and choose Seize."),
             ],
             outro: vec![
                 l("Kael", "Saltmarsh is ours. Raise the March banner over the gate."),
@@ -809,7 +810,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                 ],
                 named: vec![(boss("Vorn", Halberdier, 3, &[SilverLance, Javelin]), Throne)],
                 reinforcements: vec![(5, sq("Soldier", Soldier, 8, &[IronLance], 3, Edge))],
-                rewards: vec![Reward::Item(MasterSeal), Reward::Gold(2000)],
+                rewards: vec![Reward::Item(MasterSeal), Reward::Repair],
             },
             joins: vec![ally("Aldous", Bishop, 3, s(26, 10, 8, 9, 8, 5, 14), s(45, 50, 35, 40, 45, 15, 55), &[Mend, Ember])],
             intro: vec![
@@ -942,6 +943,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                 l("Bram", "Marshal Kreth commands here. A cold one. He hanged the city council from the gatehouse."),
                 l("Corvin", "There's a captain on the barricades, Rhea. She led the old city guard. They're holding her children."),
                 l("Kael", "Then we give her a reason to change sides. Talk first, fight second."),
+                l("", "Hint: Kael can talk to Rhea. Objective: defeat Marshal Kreth."),
             ],
             outro: vec![
                 l("Kreth", "Fools... the Sovereign is coming... Morvaine was only the herald..."),
@@ -1057,7 +1059,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                     (Unit::new("Seren", Sage, Team::Enemy, 8, s(30, 15, 14, 13, 8, 7, 14), s(55, 55, 45, 45, 35, 15, 45), &[Inferno, Mend], p(0, 0)).talkable(), Mid),
                 ],
                 reinforcements: vec![(4, sq("Pale Blade", Hero, 7, &[SteelSword], 3, Edge)), (7, sq("Pale Knight", General, 8, &[SteelLance], 3, Edge))],
-                rewards: vec![Reward::Item(SilverLance), Reward::Gold(4000), Reward::Item(Elixir)],
+                rewards: vec![Reward::Item(SilverLance), Reward::Repair, Reward::Item(Elixir)],
             },
             joins: vec![],
             intro: vec![
@@ -1234,6 +1236,10 @@ pub struct Campaign {
     /// Camp conversations already heard (by id).
     #[serde(default)]
     pub talks_seen: Vec<String>,
+    /// Units the player picked to deploy, in pick order (None = automatic, army order).
+    /// Required units are always deployed on top of this.
+    #[serde(default)]
+    pub deploy: Option<Vec<String>>,
 }
 
 /// A battle saved mid-way so the app can be closed and resumed.
@@ -1274,8 +1280,8 @@ impl Feature {
     }
 }
 
-pub const CONVOY_MAX: usize = 60;
-pub const ARMY_MAX: usize = 20;
+pub const CONVOY_MAX: usize = 100;
+pub const ARMY_MAX: usize = 50;
 
 /// A mercenary for hire at camp.
 #[derive(Clone, Debug)]
@@ -1382,6 +1388,7 @@ impl Campaign {
             ratings: Vec::new(),
             quests_done: Vec::new(),
             talks_seen: Vec::new(),
+            deploy: None,
         }
     }
 
@@ -1558,6 +1565,9 @@ impl Campaign {
         self.gold -= offer.price;
         let name = offer.unit.name.clone();
         self.hired.push(name.clone());
+        if let Some(p) = self.deploy.as_mut() {
+            p.push(name.clone());
+        }
         self.army.push(offer.unit);
         Ok(name)
     }
@@ -1719,6 +1729,9 @@ impl Campaign {
         }
         for u in self.def().joins {
             if !self.army.iter().any(|a| a.name == u.name) && !self.fallen.contains(&u.name) {
+                if let Some(p) = self.deploy.as_mut() {
+                    p.push(u.name.clone());
+                }
                 self.army.push(u);
             }
         }
@@ -1727,10 +1740,79 @@ impl Campaign {
 
     /// Lord first, then the rest of the army, up to the number of start tiles.
     pub fn deployment(&self, slots: usize) -> Vec<usize> {
-        let mut order: Vec<usize> = (0..self.army.len()).filter(|&i| self.army[i].is_lord).collect();
-        order.extend((0..self.army.len()).filter(|&i| !self.army[i].is_lord));
+        let mut order = self.required();
+        match &self.deploy {
+            Some(picked) => {
+                for name in picked {
+                    if let Some(i) = self.army.iter().position(|u| &u.name == name) {
+                        if !order.contains(&i) {
+                            order.push(i);
+                        }
+                    }
+                }
+            }
+            None => order.extend((0..self.army.len()).filter(|i| !order.contains(i)).collect::<Vec<_>>()),
+        }
         order.truncate(slots);
         order
+    }
+
+    /// Units that must fight this chapter: the lord, plus anyone who joins in it
+    /// (the story introduces them on the battlefield).
+    pub fn required(&self) -> Vec<usize> {
+        let d = self.def();
+        // Who the story needs on the field: newcomers, and anyone with lines in this
+        // chapter's opening or ending (the scene would make no sense without them).
+        let mut story: Vec<String> = d.joins.iter().map(|u| u.name.clone()).collect();
+        story.extend(d.intro.iter().chain(d.outro.iter()).map(|l| l.speaker.to_string()));
+        let mut r: Vec<usize> = (0..self.army.len()).filter(|&i| self.army[i].is_lord).collect();
+        r.extend((0..self.army.len()).filter(|&i| !self.army[i].is_lord && story.contains(&self.army[i].name)));
+        r
+    }
+
+    /// Story lines that make sense for this army: lines by heroes who have fallen or haven't
+    /// joined yet are dropped. Villains, allies and narration always stay.
+    pub fn present_lines(&self, lines: Vec<Line>) -> Vec<Line> {
+        let heroes = all_hero_names();
+        // This chapter's talk recruits still speak from the enemy side.
+        let recruits: Vec<&str> = self.def().talks.iter().map(|(t, _)| *t).collect();
+        lines
+            .into_iter()
+            .filter(|l| !heroes.iter().any(|h| h == l.speaker) || recruits.contains(&l.speaker) || self.army.iter().any(|u| u.name == l.speaker))
+            .collect()
+    }
+
+    /// Adds or removes unit `idx` from the deployment. Fails for required units or when full.
+    pub fn toggle_deploy(&mut self, idx: usize, slots: usize) -> Result<bool, &'static str> {
+        if self.required().contains(&idx) {
+            return Err("Required for this chapter.");
+        }
+        let current: Vec<String> = self.deployment(slots).into_iter().map(|i| self.army[i].name.clone()).collect();
+        let name = self.army[idx].name.clone();
+        let mut picked: Vec<String> = current.into_iter().filter(|n| !self.required().iter().any(|&r| &self.army[r].name == n)).collect();
+        if let Some(k) = picked.iter().position(|n| *n == name) {
+            picked.remove(k);
+            self.deploy = Some(picked);
+            Ok(false)
+        } else if self.deployment(slots).len() >= slots {
+            Err("The deployment is full. Remove someone first.")
+        } else {
+            picked.push(name);
+            self.deploy = Some(picked);
+            Ok(true)
+        }
+    }
+
+    /// Picks the strongest units automatically (highest effective level first).
+    pub fn auto_deploy(&mut self) {
+        let mut idx: Vec<usize> = (0..self.army.len()).collect();
+        idx.sort_by_key(|&i| std::cmp::Reverse(self.army[i].effective_level()));
+        self.deploy = Some(idx.into_iter().map(|i| self.army[i].name.clone()).collect());
+    }
+
+    /// Deploys only the required units.
+    pub fn clear_deploy(&mut self) {
+        self.deploy = Some(Vec::new());
     }
 
     pub fn battle(&self, seed: u64) -> Battle {
@@ -1807,11 +1889,12 @@ impl Campaign {
             self.quests_done.push(n);
             match side_quest(n).map(|q| q.1) {
                 Some(Reward::Gold(g)) => self.gold += g,
+                Some(Reward::Repair) => {}
                 Some(Reward::Item(i)) => {
                     if self.convoy.len() < CONVOY_MAX {
                         self.convoy.push(Item::new(i));
                     } else {
-                        self.gold += i.info().price / 2;
+                        self.gold += super::items::sell_price(&Item::new(i));
                     }
                 }
                 None => {}
@@ -1833,14 +1916,34 @@ impl Campaign {
             if self.convoy.len() < CONVOY_MAX {
                 self.convoy.push(*it);
             } else {
-                self.gold += it.id.info().price / 2;
+                self.gold += super::items::sell_price(it);
             }
         }
         for st in &b.supports {
             self.store_support(st.clone());
         }
+        // Career records: one more battle for everyone who fought, MVP for the top scorer.
+        let kills_now = |u: &Unit| {
+            let before = self.army.iter().find(|a| a.name == u.name).map_or(0, |a| a.record.kills);
+            u.record.kills.saturating_sub(before)
+        };
+        let mvp = b
+            .units
+            .iter()
+            .filter(|u| u.team == Team::Player)
+            .map(|u| (kills_now(u), u.name.clone()))
+            .filter(|(k, _)| *k > 0)
+            .fold(None::<(u32, String)>, |best, cur| match best {
+                Some(b) if b.0 >= cur.0 => Some(b),
+                _ => Some(cur),
+            })
+            .map(|(_, n)| n);
         for u in b.units.iter().filter(|u| u.team == Team::Player) {
             let mut kept = u.clone();
+            kept.record.battles += 1;
+            if mvp.as_deref() == Some(u.name.as_str()) {
+                kept.record.mvp += 1;
+            }
             kept.hp = kept.stats.hp;
             kept.done = false;
             kept.talk = false;
@@ -1867,6 +1970,25 @@ mod tests {
     use super::*;
     use crate::logic::battle::Outcome;
     use std::collections::HashSet;
+
+    #[test]
+    fn village_smiths_appear_in_several_chapters() {
+        let n = (0..CHAPTER_COUNT).filter(|&c| setup(c).villages.iter().any(|(_, r)| *r == Reward::Repair)).count();
+        assert!(n >= 3, "only {n} chapters have a village smith");
+    }
+
+    #[test]
+    fn battles_and_mvp_are_recorded() {
+        let mut c = Campaign::new(false);
+        c.begin_chapter();
+        let mut b = c.battle(1);
+        let kael = b.units.iter().position(|u| u.name == "Kael").unwrap();
+        b.units[kael].record.kills += 2;
+        c.finish_chapter(&b);
+        let k = c.army.iter().find(|u| u.name == "Kael").unwrap();
+        assert_eq!((k.record.kills, k.record.battles, k.record.mvp), (2, 1, 1));
+        assert!(c.army.iter().filter(|u| u.name != "Kael").all(|u| u.record.mvp == 0 && u.record.battles == 1));
+    }
 
     #[test]
     fn every_chapter_is_valid() {
@@ -2093,7 +2215,7 @@ mod tests {
         assert!(shop_for(2).contains(&ItemId::SteelSword));
         assert!(!shop_for(6).contains(&ItemId::SilverSword) && shop_for(7).contains(&ItemId::SilverSword));
         assert!(!shop_for(12).contains(&ItemId::KeenSword) && shop_for(13).contains(&ItemId::KeenSword));
-        assert!((0..CHAPTER_COUNT).all(|n| !shop_for(n).contains(&ItemId::MasterSeal)));
+        assert!((0..15).all(|n| !shop_for(n).contains(&ItemId::MasterSeal)), "seals on sale only after Chapter 15");
         for n in 1..CHAPTER_COUNT {
             assert!(shop_for(n - 1).iter().all(|i| shop_for(n).contains(i)), "stock never shrinks");
         }
@@ -2241,6 +2363,69 @@ mod tests {
         let d = c.army.iter().find(|u| u.name == "Dain").unwrap();
         assert_eq!(d.team, Team::Player);
         assert!(!d.talk);
+    }
+
+    #[test]
+    fn story_speakers_are_required_and_absent_heroes_stay_silent() {
+        let mut c = Campaign::new(true);
+        c.begin_chapter();
+        let names: Vec<String> = c.required().iter().map(|&i| c.army[i].name.clone()).collect();
+        for n in ["Kael", "Brenna", "Liese", "Orrin"] {
+            assert!(names.contains(&n.to_string()), "{n} speaks in chapter 1");
+        }
+        for n in 0..CHAPTER_COUNT {
+            c.chapter = n;
+            assert!(c.required().len() <= setup(n).starts.len().saturating_sub(2), "chapter {} leaves room to choose", n + 1);
+        }
+        // Brenna fell: her lines disappear, narration and villains stay.
+        c.chapter = 0;
+        c.army.retain(|u| u.name != "Brenna");
+        let lines = c.present_lines(chapter(0).intro);
+        assert!(lines.iter().all(|l| l.speaker != "Brenna"));
+        assert!(lines.iter().any(|l| l.speaker.is_empty()));
+        assert!(c.present_lines(chapter(0).outro).iter().any(|l| l.speaker == "Varga") || chapter(0).outro.iter().all(|l| l.speaker != "Varga"));
+        // A talk recruit speaks in her own chapter before joining.
+        c.chapter = 19;
+        assert!(c.present_lines(chapter(19).intro).iter().any(|l| l.speaker == "Seren"));
+    }
+
+    #[test]
+    fn players_choose_who_deploys_and_required_units_stay() {
+        let mut c = Campaign::new(true);
+        c.chapter = 2;
+        c.begin_chapter();
+        c.chapter = 6; // Ironpeak Pass: Maeve and Skye join here
+        c.begin_chapter();
+        let slots = 6;
+        let req: Vec<String> = c.required().iter().map(|&i| c.army[i].name.clone()).collect();
+        assert!(req.contains(&"Kael".to_string()) && req.contains(&"Maeve".to_string()) && req.contains(&"Skye".to_string()));
+        let kael = c.army.iter().position(|u| u.is_lord).unwrap();
+        assert!(c.toggle_deploy(kael, slots).is_err(), "the lord can't be benched");
+        c.clear_deploy();
+        assert_eq!(c.deployment(slots).len(), req.len(), "only required units left");
+        // pick until full
+        let others: Vec<usize> = (0..c.army.len()).filter(|i| !c.required().contains(i)).collect();
+        for &i in others.iter().take(slots - req.len()) {
+            assert_eq!(c.toggle_deploy(i, slots), Ok(true));
+        }
+        assert_eq!(c.deployment(slots).len(), slots);
+        let extra = others[slots - req.len()];
+        assert!(c.toggle_deploy(extra, slots).is_err(), "can't go over the limit");
+        assert_eq!(c.toggle_deploy(others[0], slots), Ok(false), "deselect frees a slot");
+        assert_eq!(c.toggle_deploy(extra, slots), Ok(true));
+        let d = c.deployment(slots);
+        assert!(d.contains(&extra) && !d.contains(&others[0]));
+        // the battle uses exactly this deployment
+        let b = c.battle(1);
+        let names: Vec<&str> = b.units.iter().filter(|u| u.team == Team::Player).map(|u| u.name.as_str()).collect();
+        for &i in &d {
+            if i < setup(c.chapter).starts.len().max(d.len()) {
+                assert!(names.contains(&c.army[i].name.as_str()));
+            }
+        }
+        // choice survives save/load
+        let back: Campaign = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back.deployment(slots), d);
     }
 
     #[test]
@@ -2558,6 +2743,25 @@ pub fn last_words(name: &str, team: Team, boss: bool, permadeath: bool) -> Optio
     None
 }
 
+/// Every hero who can be in the army (starting army, joiners and talk recruits).
+pub fn all_hero_names() -> Vec<String> {
+    let mut v: Vec<String> = starting_army().into_iter().map(|u| u.name).collect();
+    for n in 0..CHAPTER_COUNT {
+        let d = chapter_light(n);
+        v.extend(d.0);
+        v.extend(d.1);
+    }
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// Joiners and talk-recruit names of chapter `n` (without building its map).
+fn chapter_light(n: usize) -> (Vec<String>, Vec<String>) {
+    let d = chapter(n);
+    (d.joins.into_iter().map(|u| u.name).collect(), d.talks.into_iter().map(|(t, _)| t.to_string()).collect())
+}
+
 /// Act dividers for the 24-chapter campaign (patched onto the reused chapters).
 fn act_markers(n: usize, d: &mut ChapterDef) {
     // The reused chapters were written for 16 chapters in two acts.
@@ -2671,7 +2875,7 @@ fn new_chapter(n: usize) -> ChapterDef {
                     sq("Sniper", Sniper, 2, &[SteelBow], 2, Mid),
                     sq("Sage", Sage, 2, &[Blaze], 1, Rear),
                 ],
-                named: vec![(boss("Corva", Sage, 5, &[Blaze, Ember]), Rear)],
+                named: vec![(boss("Corva", Sage, 5, &[Spark, Blaze]), Rear)],
                 reinforcements: vec![],
                 rewards: vec![Reward::Item(Elixir), Reward::Gold(3000), Reward::Item(SteelLance), Reward::Item(MasterSeal)],
             },
@@ -2707,7 +2911,7 @@ fn new_chapter(n: usize) -> ChapterDef {
                 ],
                 named: vec![(boss("Sandmaw", Warrior, 8, &[SilverAxe, HandAxe]), Rear)],
                 reinforcements: vec![(3, sq("Falcon Knight", FalconKnight, 5, &[SteelLance], 2, Edge)), (5, sq("Hero", Hero, 5, &[SteelSword], 2, Edge))],
-                rewards: vec![Reward::Item(Elixir), Reward::Gold(3500)],
+                rewards: vec![Reward::Item(Elixir), Reward::Repair],
             },
             joins: vec![],
             intro: vec![
@@ -2739,14 +2943,14 @@ fn new_chapter(n: usize) -> ChapterDef {
                     sq("Sniper", Sniper, 6, &[SteelBow], 2, Mid),
                     sq("Rogue", Rogue, 6, &[SteelSword], 2, Mid),
                     guard("General", General, 6, &[SilverLance], 2, Castle),
-                    guard("Sage", Sage, 6, &[Inferno], 1, Castle),
+                    guard("Sage", Sage, 6, &[Stormcall], 1, Castle),
                 ],
                 named: vec![
                     (boss("Ushar", General, 9, &[SilverLance, Javelin]), Throne),
                     (Unit::new("Nadira", FalconKnight, Team::Enemy, 4, s(30, 12, 13, 17, 9, 9, 12), s(65, 45, 50, 60, 45, 20, 40), &[SteelLance, Javelin], p(0, 0)).talkable(), Mid),
                 ],
                 reinforcements: vec![(4, sq("Hero", Hero, 6, &[SteelSword], 2, Edge))],
-                rewards: vec![Reward::Item(SilverAxe), Reward::Gold(4000)],
+                rewards: vec![Reward::Item(SilverAxe), Reward::Repair],
             },
             joins: vec![],
             intro: vec![
@@ -2784,11 +2988,11 @@ fn new_chapter(n: usize) -> ChapterDef {
                     sq("Warrior", Warrior, 6, &[SteelAxe], 3, Front),
                     sq("Halberdier", Halberdier, 6, &[SilverLance], 3, Mid),
                     sq("Sniper", Sniper, 6, &[Longbow], 2, Mid),
-                    sq("Sage", Sage, 6, &[Inferno], 2, Rear),
+                    sq("Sage", Sage, 6, &[Stormcall], 2, Rear),
                     guard("General", General, 7, &[SilverLance], 3, Castle),
                 ],
                 named: vec![(boss("Malek", General, 10, &[SilverLance, SilverAxe]), Throne)],
-                reinforcements: vec![(3, sq("Paladin", Paladin, 6, &[SteelLance], 2, Edge)), (5, sq("Sage", Sage, 6, &[Blaze], 2, Edge))],
+                reinforcements: vec![(3, sq("Paladin", Paladin, 6, &[SteelLance], 2, Edge)), (5, sq("Sage", Sage, 6, &[Thunderbolt], 2, Edge))],
                 rewards: vec![Reward::Item(MasterSeal), Reward::Gold(4500)],
             },
             joins: vec![],
@@ -2943,7 +3147,11 @@ pub fn side_quest(n: usize) -> Option<(SideQuest, Reward)> {
     } else {
         SideQuest::Turns(par_turns(n).saturating_sub(2).max(4))
     };
+    // The last chapter's seal would come too late to use; Chapter 12 (end of Act II,
+    // when units near level 10) gets it instead.
     let reward = match n % 5 {
+        _ if n + 1 == CHAPTER_COUNT => Reward::Gold(1000 + 200 * n as i32),
+        _ if n == 11 => Reward::Item(MasterSeal),
         0 => Reward::Item(Elixir),
         1 => Reward::Gold(1000 + 200 * n as i32),
         2 => Reward::Item(if n < 10 { SteelSword } else { SilverSword }),

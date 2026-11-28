@@ -70,6 +70,9 @@ pub struct Profile {
     pub large_text: bool,
     #[serde(default = "yes")]
     pub vibration: bool,
+    /// End the turn automatically once every unit has acted.
+    #[serde(default = "yes")]
+    pub auto_end: bool,
     /// Chapter 1 tutorial hints already shown.
     #[serde(default)]
     pub tutorial_done: bool,
@@ -80,7 +83,7 @@ pub struct Profile {
 
 impl Default for Profile {
     fn default() -> Self {
-        Profile { music: true, sfx: true, unlocked: Vec::new(), arena_wins: 0, chests: 0, steals: 0, skirmish_wins: 0, promotions: 0, max_forge: 0, completed: None, fast_moves: false, skip_enemy_scenes: false, large_text: false, vibration: true, tutorial_done: false, tips_seen: Vec::new() }
+        Profile { music: true, sfx: true, unlocked: Vec::new(), arena_wins: 0, chests: 0, steals: 0, skirmish_wins: 0, promotions: 0, max_forge: 0, completed: None, fast_moves: false, skip_enemy_scenes: false, large_text: false, vibration: true, auto_end: true, tutorial_done: false, tips_seen: Vec::new() }
     }
 }
 

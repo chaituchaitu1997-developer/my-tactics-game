@@ -19,7 +19,7 @@ use crate::logic::combat::{self, Forecast, Side, SideForecast};
 use crate::logic::items::{ItemKind, MAX_ITEMS};
 use crate::logic::pathfinding::Reach;
 use crate::logic::terrain::{MoveType, Terrain};
-use crate::logic::unit::WeaponKind;
+use crate::logic::unit::{Element, WeaponKind};
 use crate::logic::unit::{LevelUp, Promotion, Team, STAT_NAMES};
 use crate::logic::Pos;
 
@@ -173,6 +173,8 @@ pub struct BattleScreen {
     /// Movement and threat area of an inspected enemy.
     inspect_range: Option<(HashSet<Pos>, HashSet<Pos>)>,
     show_danger: bool,
+    /// End Turn was tapped (needed when Auto End Turn is off).
+    end_requested: bool,
     /// Where the trading unit started its move (Cancel returns there).
     trade_origin: Option<Pos>,
     /// First-battle tutorial step (0 = off, 1..=5 active, 6 = finished).
@@ -275,6 +277,7 @@ impl BattleScreen {
             inspect: None,
             inspect_range: None,
             show_danger: false,
+            end_requested: false,
             trade_origin: None,
             show_minimap: true,
             checkpoint: true,
@@ -513,6 +516,17 @@ impl BattleScreen {
         }
         // Once the battle is over the result panel owns all taps; letting the map
         // consume them made "Continue" unresponsive wherever it overlapped the map.
+        // Hold a unit for half a second to open its Status screen.
+        if let Some(p) = input.long {
+            if self.fx.is_empty() && matches!(self.mode, Mode::Idle | Mode::Selected { .. }) {
+                if let Some(id) = lay.tile_at(p).and_then(|(x, y)| self.b.unit_at(Pos::new(x, y))) {
+                    if self.b.unit_visible(id) {
+                        self.inspect = None;
+                        self.mode = Mode::Status { unit: id, back: None };
+                    }
+                }
+            }
+        }
         if self.fx.is_empty() && !matches!(self.mode, Mode::Over { .. }) {
             self.handle_map_tap(&lay, &mut input);
         }
@@ -729,7 +743,7 @@ impl BattleScreen {
                 Mode::Over { victory: false }
             }
             Outcome::Ongoing => match mode {
-                Mode::Idle if self.b.phase == Phase::Player && !self.b.player_has_actions() => self.start_enemy_phase(),
+                Mode::Idle if self.b.phase == Phase::Player && !self.b.player_has_actions() && (super::settings::get().auto_end || self.end_requested) => self.start_enemy_phase(),
                 Mode::EnemyPhase { queue } => self.enemy_step(queue),
                 other => other,
             },
@@ -750,6 +764,7 @@ impl BattleScreen {
     }
 
     fn start_enemy_phase(&mut self) -> Mode {
+        self.end_requested = false;
         let start = self.b.begin_phase(Phase::Enemy);
         self.inspect = None;
         self.inspect_range = None;
@@ -1001,6 +1016,7 @@ impl BattleScreen {
         match r {
             Reward::Gold(g) => format!("The villagers give you {} gold.", g),
             Reward::Item(i) => format!("The villagers give you a {}.", i.name()),
+            Reward::Repair => "The village smith restores your weapons.".to_string(),
         }
     }
 
@@ -1098,6 +1114,7 @@ impl BattleScreen {
                     let t = match rw {
                         Reward::Gold(g) => format!("The chest holds {} gold.", g),
                         Reward::Item(i) => format!("The chest holds a {}.", i.name()),
+                        Reward::Repair => "The chest holds a whetstone: weapons restored.".to_string(),
                     };
                     self.fx.push_back(Fx::Say { speaker: String::new(), text: t });
                 }
@@ -1186,6 +1203,7 @@ impl BattleScreen {
                 for i in self.b.living(Team::Player).collect::<Vec<_>>() {
                     self.b.finish_action(i);
                 }
+                self.end_requested = true;
                 self.inspect = None;
             }
             y += bh + u * 0.35;
@@ -1506,6 +1524,7 @@ impl BattleScreen {
                     for i in self.b.living(Team::Player).collect::<Vec<_>>() {
                         self.b.finish_action(i);
                     }
+                    self.end_requested = true;
                     self.inspect = None;
                 }
                 Mode::Idle
@@ -2041,8 +2060,8 @@ impl BattleScreen {
                 let a = (k * 5.0).min(1.0).min((1.0 - k) * 5.0).clamp(0.0, 1.0);
                 draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.02, 0.06, 0.78 * a));
                 let cy = sh * 0.45;
-                let grow = (k * 3.0).min(1.0);
-                let lw = sw * 0.55 * grow;
+                // Fixed size: the card only fades in and out.
+                let lw = sw * 0.55;
                 let gold = Color::new(0.93, 0.76, 0.3, a);
                 draw_rectangle(sw / 2.0 - lw / 2.0, cy + u * 1.0, lw, 3.0, gold);
                 draw_rectangle(sw / 2.0 - lw / 2.0, cy - u * 3.4, lw, 3.0, gold);
@@ -2052,7 +2071,7 @@ impl BattleScreen {
                 }
                 text_centered(top, sw / 2.0, cy - u * 2.0, u * 0.9, Color::new(0.85, 0.85, 0.95, a));
                 let mut size = u * 2.0;
-                while size > u && text_w(title, size) > lw.max(sw * 0.5) - u * 2.0 {
+                while size > u && text_w(title, size) > lw - u * 2.0 {
                     size -= 2.0;
                 }
                 text_outlined(title, sw / 2.0, cy + u * 0.2, size, Color::new(1.0, 0.86, 0.45, a));
@@ -2299,7 +2318,8 @@ impl BattleScreen {
         let base_y = gy - size * 0.92;
         let home = |id: usize| if id == right_id { w * 0.66 } else { w * 0.34 - size };
         let mut xs = [(left_id, home(left_id)), (right_id, home(right_id))];
-        let mut alphas = [1.0f32, 1.0];
+        // A fighter already brought to 0 HP stays gone for the rest of the scene.
+        let mut alphas = [left_id, right_id].map(|id| if self.vis_hp[id] <= 0 { 0.0f32 } else { 1.0 });
         let mut projectile: Option<(f32, f32, WeaponKind)> = None;
         if let Some((by, target, hit, _crit, _dmg, hp_after)) = strike {
             let dir = if by == right_id { -1.0 } else { 1.0 };
@@ -2379,8 +2399,8 @@ impl BattleScreen {
                     draw_triangle(vec2(px + dir * u * 0.6, py), vec2(px, py - u * 0.3), vec2(px, py + u * 0.3), rgb(220, 224, 236));
                 }
                 _ => {
-                    let dark = strike.is_some_and(|s| self.b.units[s.0].class == crate::logic::unit::Class::Sorcerer);
-                    let (glow, core) = if dark { (Color::new(0.6, 0.2, 0.9, 0.35), rgb(220, 160, 255)) } else { (Color::new(1.0, 0.5, 0.1, 0.35), rgb(255, 210, 120)) };
+                    let el = strike.and_then(|s| self.b.units[s.0].weapon()).map(|w| w.element).unwrap_or(Element::Fire);
+                    let (glow, core) = spell_colors(el);
                     let dir = if px > w / 2.0 { 1.0 } else { -1.0 };
                     for i in 1..7 {
                         let tx = px - dir * i as f32 * u * 0.45;
@@ -2399,7 +2419,21 @@ impl BattleScreen {
                 let a = 1.0 - (k - impact) / 0.2;
                 let kind = self.b.units[by].weapon().map(|w| w.kind).unwrap_or(WeaponKind::Sword);
                 if kind == WeaponKind::Magic {
-                    draw_circle(tx, ty, size * 0.45 * (1.0 - a * 0.5), Color::new(1.0, 0.6, 0.2, 0.6 * a));
+                    let el = self.b.units[by].weapon().map(|w| w.element).unwrap_or(Element::Fire);
+                    let (glow, _) = spell_colors(el);
+                    draw_circle(tx, ty, size * 0.45 * (1.0 - a * 0.5), Color::new(glow.r, glow.g, glow.b, 0.6 * a));
+                    if el == Element::Thunder {
+                        // a jagged bolt from above
+                        let mut y0 = ty - size * 0.9;
+                        let mut x0 = tx;
+                        for i in 0..5 {
+                            let x1 = tx + if i % 2 == 0 { size * 0.12 } else { -size * 0.12 };
+                            let y1 = y0 + size * 0.2;
+                            draw_line(x0, y0, x1, y1, 4.0, Color::new(1.0, 1.0, 0.7, a));
+                            x0 = x1;
+                            y0 = y1;
+                        }
+                    }
                 } else {
                     for i in 0..5 {
                         let ang = i as f32 * 1.256 + t * 3.0;
@@ -2681,4 +2715,13 @@ fn pct_str(s: &SideForecast, v: i32) -> String {
 /// Where the last consumed tap landed (for widgets that need the exact point).
 fn input_last_tap() -> Option<Vec2> {
     super::widgets::last_tap()
+}
+
+/// Glow and core colours of a spell, by element.
+fn spell_colors(el: Element) -> (Color, Color) {
+    match el {
+        Element::Thunder => (Color::new(1.0, 0.9, 0.2, 0.35), rgb(255, 250, 170)),
+        Element::Dark => (Color::new(0.6, 0.2, 0.9, 0.35), rgb(220, 160, 255)),
+        _ => (Color::new(1.0, 0.5, 0.1, 0.35), rgb(255, 210, 120)),
+    }
 }

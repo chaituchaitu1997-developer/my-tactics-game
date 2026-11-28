@@ -110,7 +110,7 @@ impl App {
     fn intro_story(c: &Campaign) -> Screen {
         let def = chapter(c.chapter);
         let heading = format!("Chapter {}: {}", c.chapter + 1, def.title);
-        Screen::Story(Box::new(StoryScreen::new(def.intro, c.chapter, Some(heading), &c.army)), AfterStory::Prep)
+        Screen::Story(Box::new(StoryScreen::new(c.present_lines(def.intro), c.chapter, Some(heading), &c.army)), AfterStory::Prep)
     }
 
     /// Pushes the profile's preferences to the drawing/battle code.
@@ -120,6 +120,7 @@ impl App {
             skip_enemy_scenes: self.profile.skip_enemy_scenes,
             large_text: self.profile.large_text,
             vibration: self.profile.vibration,
+            auto_end: self.profile.auto_end,
         });
     }
 
@@ -251,7 +252,7 @@ impl App {
                         let finished_ch = b.chapter();
                         c.finish_chapter(b.battle());
                         let outro = chapter(finished_ch).outro;
-                        let story = Box::new(StoryScreen::new(outro, finished_ch, None, &c.army));
+                        let story = Box::new(StoryScreen::new(c.present_lines(outro), finished_ch, None, &c.army));
                         if c.finished {
                             storage::delete();
                             self.saved = None;
@@ -390,10 +391,15 @@ impl App {
         if painted {
             // Darken the middle so the menu reads well over the painting.
             // Soft fade toward the centre (no hard edges).
-            for k in 0..24 {
-                let f = k as f32 / 23.0;
+            // Non-overlapping columns (overlaps doubled the shade and showed as lines).
+            let (x0, x1) = ((w * 0.15).floor() as i32, (w * 0.85).floor() as i32);
+            let n = 48;
+            for k in 0..n {
+                let ca = x0 + (x1 - x0) * k / n;
+                let cb = x0 + (x1 - x0) * (k + 1) / n;
+                let f = (k as f32 + 0.5) / n as f32;
                 let a = 0.3 * (1.0 - (f * 2.0 - 1.0).abs()).powf(0.6);
-                draw_rectangle(w * (0.15 + f * 0.7), 0.0, w * 0.7 / 23.0 + 1.0, h, Color::new(0.02, 0.02, 0.08, a));
+                draw_rectangle(ca as f32, 0.0, (cb - ca) as f32, h, Color::new(0.02, 0.02, 0.08, a));
             }
         }
         if !painted {
@@ -533,9 +539,9 @@ impl App {
                 return None;
             }
             TitleView::Settings => {
-                // 7 rows + Back must fit on screen, even with Large Text.
+                // 7 settings + Back must fit on screen, even with Large Text.
                 let gap = (u * 0.3).floor();
-                let bh = bh.min(((h - y - u * 0.4) / 8.0 - gap).floor());
+                let bh = bh.min(((h - y - u * 0.4) / 8.4 - gap).floor());
                 let m = if self.profile.music { "Music: On" } else { "Music: Off" };
                 if button(&mut input, Rect::new(bx, y, full, bh), m, ButtonStyle::Normal, u) {
                     self.profile.music = !self.profile.music;
@@ -550,11 +556,12 @@ impl App {
                     storage::save_profile(&self.profile);
                 }
                 y += bh + gap;
-                let opts: [(&str, bool); 4] = [
+                let opts: [(&str, bool); 5] = [
                     ("Game Speed", self.profile.fast_moves),
                     ("Enemy Fight Scenes", !self.profile.skip_enemy_scenes),
                     ("Large Text", self.profile.large_text),
                     ("Vibration", self.profile.vibration),
+                    ("Auto End Turn", self.profile.auto_end),
                 ];
                 for (k, (name, on)) in opts.iter().enumerate() {
                     let r = Rect::new(bx, y, full, bh);
@@ -567,6 +574,7 @@ impl App {
                             0 => self.profile.fast_moves = !self.profile.fast_moves,
                             1 => self.profile.skip_enemy_scenes = !self.profile.skip_enemy_scenes,
                             2 => self.profile.large_text = !self.profile.large_text,
+                            4 => self.profile.auto_end = !self.profile.auto_end,
                             _ => {
                                 self.profile.vibration = !self.profile.vibration;
                                 if self.profile.vibration {

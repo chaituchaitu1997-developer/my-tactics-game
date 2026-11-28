@@ -1,0 +1,389 @@
+# Emberfall Tactics: Game Guide
+
+Last updated: 28 Nov 2026. Online copy (editable, with comments): https://claude.ai/artifact/2Q1soouTNmid6RiBnr4kxR
+
+## Overview
+
+Emberfall Tactics is a retro, turn-based tactical RPG with 24 story chapters, built in Rust for Android phones and also playable in a web browser and on desktop.
+
+| | |
+| --- | --- |
+| Genre | Turn-based tactics RPG, grid battles, original story |
+| Platforms | Android 5.0+ (APK, 18 MB), web browser, Mac / Windows / Linux |
+| Length | 24 chapters in 4 acts, plus optional skirmishes and arena bouts |
+| Characters | 23 heroes, 2 allied leaders, 19 bosses, hireable mercenaries |
+| Art | Hand-made portraits and backgrounds; pixel-art maps and font drawn in code |
+
+Every chapter follows the same loop: a **story scene**, then **camp** (prepare the army), then the **battle**, then a short ending scene. Progress saves automatically before each battle and at the start of every turn.
+
+## Story
+
+For 300 years the **Dawn Flame** kept the kingdom of Emberfall safe. When it goes out, the young heir **Kael** leads a small army from his border march against two enemies: King Morvaine's Ashen Legion, and the ancient winter king Vaelith that the Flame was holding back.
+
+- **Act I, The Burning March (Ch 1-6).** The Ashen Legion invades. Kael defends villages, frees prisoners and gathers allies, but his home, Ashford Keep, burns.
+- **Act II, The Frost Border (Ch 7-12).** In the mountains, the monk Aldous learns the Flame was a seal, not a symbol. The exiled Dawnhold militia joins; the army breaks the Ashen Wall and holds the Burning Bridge.
+- **Act III, The Ashen Throne (Ch 13-18).** Kael retakes the capital, crosses the Glass Sea desert with the nomad Sand Riders and defeats Morvaine. Twist: Morvaine put out the Flame himself, and unsealed something worse. Snow falls on the desert; Morvaine's knight Leofric changes sides.
+- **Act IV, The Pale Sovereign (Ch 19-24).** Vaelith wakes. Kael recovers the Ember Heart from a frozen vault, crosses the sea, frees the fallen knight Ysolde, defeats Vaelith and relights the Dawn Flame.
+
+The ending gives every survivor an epilogue line; who lives, who falls and which bonds form depend on how you play. Fallen heroes (permadeath) no longer speak in later scenes.
+
+| Ch | Title | Map | Goal | Joins / notes |
+| --- | --- | --- | --- | --- |
+| 1 | The Ashford Crossing | Small | Defeat Varga | Hand-made map |
+| 2 | Ember Woods | Small | Rout | Holt joins; talk to Dain |
+| 3 | Hollowmere Must Stand | Small | Survive 6 turns | Sera, Garrett join; green militia |
+| 4 | Saltmarsh Keep | Small | Seize | Pip joins; talk to Ilse |
+| 5 | The Drowned Road | Medium | Defeat Oskar | Fog; Wren joins |
+| 6 | Ashford Burns | Medium | Survive 6 turns | Green Ashford Guard; end of Act I |
+| 7 | Ironpeak Pass | Small | Defeat Thorne | Maeve, Skye join |
+| 8 | The Frozen Vigil | Medium | Seize | Aldous joins |
+| 9 | Dawnhold's Banner | Medium | Defeat Draven | Captain Marta and militia (green) |
+| 10 | The Ashen Wall | Large | Rout | Bram joins |
+| 11 | Harvest of Crows | Medium | Rout | Autumn orchards |
+| 12 | The Burning Bridge | Large | Survive 7 turns | Talk to Corvin; end of Act II |
+| 13 | Siege of Dawnhold | Extra Large | Defeat Kreth | Talk to Rhea |
+| 14 | The Glass Sea | Large | Defeat Sandmaw | Khadra and Sand Riders (green) |
+| 15 | Oasis of Knives | Medium | Seize | Talk to Nadira |
+| 16 | The Ashen Gate | Large | Defeat Malek | |
+| 17 | Throne of Ash | Medium | Defeat Morvaine | The twist |
+| 18 | Cinder Exodus | Large | Survive 7 turns | Leofric joins; end of Act III |
+| 19 | The Frostmarch | Large | Survive 8 turns | Fog; Toma joins |
+| 20 | Vault of Embers | Medium | Seize | Talk to Seren |
+| 21 | The Shattered Coast | Extra Large | Rout | Fog |
+| 22 | The Last Lighthouse | Medium | Defeat Sken | Talk to Halvard; Ashen Knights (green) |
+| 23 | The Hollow Bastion | Large | Defeat Ysolde | |
+| 24 | Heart of Winter | Extra Large | Defeat Vaelith | Final battle |
+
+Map sizes: Small 16x12, Medium 22x15, Large 28x18, Extra Large 34x22 tiles. Each chapter also has a side quest (visit every village, win within N turns, or lose no one) with a reward.
+
+## Characters
+
+23 heroes can join Kael: 5 start with him, 11 join during the story and 7 are recruited by having Kael **Talk** to them while they fight on the enemy side. 9 of them have a personal skill.
+
+**Spotting a Talk recruit:** the enemy unit has a small **green square** on its corner, and its info panel shows "(Talk?)" after the class. Each of these chapters also opens with a hint ("Kael can talk to ..."). Move Kael next to it and pick **Talk**; it joins on the spot. Don't defeat it first, or it is lost for that playthrough.
+
+| Name | Class | Joins | How | Skill |
+| --- | --- | --- | --- | --- |
+| Kael | Lord (leader) | 1 | Start | Charisma: allies within 2 tiles +10 Hit, +5 Avoid |
+| Brenna | Lancer | 1 | Start | |
+| Tamsin | Archer | 1 | Start | Steady Aim: +15 Hit |
+| Orrin | Mage | 1 | Start | |
+| Liese | Cleric | 1 | Start | Mercy: staves heal +5 HP |
+| Holt | Fighter (axe) | 2 | Joins | |
+| Dain | Mercenary (sword) | 2 | Talk | |
+| Sera | Knight | 3 | Joins | Bulwark: takes 3 less damage |
+| Garrett | Cavalier (horse) | 3 | Joins | |
+| Pip | Thief | 4 | Joins | Lucky: +10 Avoid, foes -10 Crit |
+| Ilse | Mage | 4 | Talk | |
+| Wren | Cleric | 5 | Joins | |
+| Maeve | Lancer | 7 | Joins | |
+| Skye | Pegasus Knight (flies) | 7 | Joins | Swift: +15 Avoid |
+| Aldous | Bishop | 8 | Joins | |
+| Bram | General | 10 | Joins | |
+| Corvin | Sniper | 12 | Talk | Deadeye: +15 Crit |
+| Rhea | Hero | 13 | Talk | Duelist: +10 Hit, +2 Might |
+| Nadira | Falcon Knight (flies) | 15 | Talk | |
+| Leofric | Paladin (horse) | 18 | Joins | |
+| Toma | Warrior (axe) | 19 | Joins | Berserk: +4 Might below half HP |
+| Seren | Sage | 20 | Talk | |
+| Halvard | Warrior (axe) | 22 | Talk | |
+
+**Allied leaders** (green, computer-controlled, never join the army): Captain Marta of the Dawnhold militia (Ch 9, 12) and Khadra, chief of the Sand Riders (Ch 14, 15). Allied troops also fight in Ch 3, 6, 18 and 22.
+
+**Villains:** one boss per chapter except the survive chapters: Varga, Grell, Hask, Oskar, Thorne, Vorn, Draven, Vex, Corva, Kreth, Sandmaw, Ushar, Malek, **Morvaine** (the Ashen King), Grimhal, Captain Hrolf, Sken, Ysolde and **Vaelith** (the Pale Sovereign, final boss).
+
+**Mercenaries:** from Chapter 8 the Hire tab offers 3 per camp, scaled to the army's level, for 1,750 gold and up. About 1 in 5 (20%) have a skill (Steady Aim, Bulwark, Lucky, Swift, Berserk or Deadeye) and cost 600 more.
+
+### Skills
+
+A skill is a permanent passive bonus that always works; nobody can learn a second one. There are 9 skills of 3 types.
+
+| Skill | Type | Effect | Who has it |
+| --- | --- | --- | --- |
+| Charisma | Support | Allies within 2 tiles get +10 Hit and +5 Avoid | Kael |
+| Mercy | Support | Staves heal 5 more HP | Liese |
+| Steady Aim | Attack | +15 Hit | Tamsin; mercenaries |
+| Deadeye | Attack | +15 Crit | Corvin; mercenaries |
+| Duelist | Attack | +10 Hit and +2 Might | Rhea |
+| Berserk | Attack | +4 Might while below half HP | Toma; mercenaries |
+| Bulwark | Defence | Takes 3 less damage from every attack | Sera; mercenaries |
+| Lucky | Defence | +10 Avoid; enemies get -10 Crit against this unit | Pip; mercenaries |
+| Swift | Defence | +15 Avoid | Skye; mercenaries |
+
+The other 14 heroes have no skill. A hired mercenary has a 20% chance of rolling one of the six mercenary skills (+600 gold). Skills show in the unit's Status and Profile screens.
+
+**Classes:** 13 base classes (Lord, Mercenary, Lancer, Soldier, Fighter, Brigand, Knight, Archer, Mage, Cleric, Cavalier, Pegasus Knight, Thief) and 11 promoted ones. At level 10 a Master Seal promotes a unit, e.g. Lord to Highlord, Archer to Sniper, Cleric to Bishop.
+
+### Status screen
+
+Tap any unit (yours, green or enemy), then tap its info panel, or hold the unit for half a second, to open its Status screen. At camp, Profiles opens the same screen.
+
+| Panel | Shows |
+| --- | --- |
+| Left | Portrait, name, class, level, EXP, HP and Move; for your units, a career record (kills, battles, MVP) |
+| Middle | Six stats with bars and growth rates; under them a 2-4 line description of the character |
+| Right | Items (equipped marked E, each weapon's required rank in brackets, uses left); Weapon Ranks; Skill (only if the unit has one); Class: what it can use, its Move and its special abilities; Bonds when there is room |
+
+Class lines by class:
+
+| Class | Special lines |
+| --- | --- |
+| Lord (Kael) | Leader: Talks and Seizes. If Kael falls, the battle is lost. |
+| Fighter, Brigand, Warrior, Warlord | Climbs mountains easily. |
+| Knight, General | High Defence, weak to magic. |
+| Archer | Can't counter adjacent foes. |
+| Cleric, Bishop, Sage | Heals allies with staves. |
+| Cavalier, Paladin | Mounted: can Rescue. Slow in forests, no mountains. |
+| Pegasus Knight, Falcon Knight | Flies over water and mountains. Can Rescue. Weak to bows. |
+| Thief, Rogue | Steals items. Opens doors and chests. |
+
+Item descriptions in the shop and menus include the rank too, e.g. "Lance (Rank E) Mt 6 Hit 65".
+
+## Limits
+
+The army holds up to 50 characters and 100 items in the convoy; 8 to 14 of them fight in each battle.
+
+| Limit | Value | Notes |
+| --- | --- | --- |
+| Characters in the army | 50 | 23 heroes + hired mercenaries |
+| Characters per battle | 8 / 10 / 12 / 14 | Small / Medium / Large / Extra Large map |
+| Items per character | 5 | Weapons, staves, potions, keys and seals all count |
+| Convoy (shared storage) | 100 | Full bags send purchases and rewards here |
+| Total item storage | up to 350 | 50 x 5 in bags + 100 in the convoy |
+| Level cap | 20 | Per class; promotion resets to level 1 |
+| Promotion | Level 10+ | Needs a Master Seal |
+| Stat caps | HP 60, others 30 | |
+| Weapon ranks | E, D, C, B, A, S | Silver weapons need rank C |
+| Forge | +5 per weapon | Each level +1 Might, +5 Hit, +3 Crit |
+| Support bonds | C, B, A | 3, 8 and 14 points; bonus within 3 tiles |
+| Skirmishes | 1 per camp | Resets after the next chapter |
+| Weapon uses | Per weapon (e.g. Iron Sword 46) | A weapon breaks at 0 |
+
+### Who fights (Deploy)
+
+At camp, **Deploy X/N** opens a card grid: tap a character to add or remove them, up to the chapter's limit. **Auto** picks the strongest; **Clear** keeps only required units. The choice is saved for the next chapter.
+
+Required units (gold frame, can't be removed):
+
+- **Kael** in every chapter: if he falls, the battle is lost.
+- Anyone who **joins** in that chapter.
+- Anyone who **speaks** in that chapter's opening or ending scene, so the story makes sense.
+
+No chapter requires more than 5, so there is always room to choose.
+
+### When space runs out
+
+1. A full bag sends a purchase or battle reward to the convoy.
+2. If the convoy is full too, the reward is sold for half its price.
+3. Items can be moved at camp with **Convoy** (store / take) and **Trade** (character to character); in battle, Trade with an adjacent ally doesn't use up the turn.
+
+## Items and weapons
+
+The game has 32 items: 27 weapons and staves (4 of them enemy or story only) and 5 tools. Better tiers reach the shop as the story goes on.
+
+**Weapon triangle:** Sword beats Axe, Axe beats Lance, Lance beats Sword. The winner gets +1 damage and +15 Hit; the loser the opposite. Bows do triple might against fliers.
+
+### Weapon types
+
+| Type | What it is | Used by |
+| --- | --- | --- |
+| Sword | Accurate and light, with modest might. Beats axes, loses to lances. | Lord, Mercenary, Thief, Cavalier; Highlord, Hero, Halberdier, Sniper, Paladin, Falcon Knight, Rogue |
+| Lance | Balanced reach and power; Javelin throws 1-2 tiles. Beats swords, loses to axes. | Lancer, Soldier, Knight, Cavalier, Pegasus Knight; Highlord, Halberdier, General, Paladin, Falcon Knight |
+| Axe | Heaviest hits but the least accurate; Hand Axe throws 1-2 tiles. Beats lances, loses to swords. | Fighter, Brigand; Hero, Warrior, General, Paladin |
+| Bow | Attacks only from 2 tiles away (Longbow 2-3), so it can't counter up close. Triple might against fliers. | Archer; Sniper, Warrior |
+| Tome (magic) | Spells hit 1-2 tiles and target Resistance instead of Defence; outside the triangle. Two schools: Fire and Thunder (see Tome schools). | Mage; Sage, Bishop |
+| Staff | Heals an adjacent ally instead of attacking; healing grows with Magic. | Cleric; Bishop, Sage |
+
+### Classes and their weapons
+
+Promotion at level 10 (Master Seal) adds a second weapon type and more movement.
+
+| Class | Weapons | Move | Promotes to | Promoted weapons | Promoted move |
+| --- | --- | --- | --- | --- | --- |
+| Lord | Sword | 5 | Highlord | Sword, Lance | 6 |
+| Mercenary | Sword | 5 | Hero | Sword, Axe | 6 |
+| Lancer | Lance | 5 | Halberdier | Lance, Sword | 6 |
+| Soldier | Lance | 5 | Halberdier | Lance, Sword | 6 |
+| Fighter | Axe | 5, climbs mountains | Warrior | Axe, Bow | 6 |
+| Brigand | Axe | 5, climbs mountains | Warrior | Axe, Bow | 6 |
+| Knight | Lance | 4 | General | Lance, Axe | 5 |
+| Archer | Bow | 5 | Sniper | Bow, Sword | 6 |
+| Mage | Tome | 5 | Sage | Tome, Staff | 6 |
+| Cleric | Staff | 5 | Bishop | Staff, Tome | 6 |
+| Cavalier | Sword, Lance | 7, horse | Paladin | Sword, Lance, Axe | 8 |
+| Pegasus Knight | Lance | 7, flies | Falcon Knight | Lance, Sword | 8 |
+| Thief | Sword | 6 | Rogue | Sword | 7 |
+
+Boss-only classes: Warlord (Axe, Sword) and Sorcerer (Tome).
+
+### Tome schools
+
+All tomes use the same Tome rank and range 1-2; each school plays differently.
+
+| School | Style | Tomes (Might / Hit / Crit) | In shop from |
+| --- | --- | --- | --- |
+| Fire | Balanced all-rounder | Ember 5/90/0, Blaze 8/80/5, Inferno 13/70/10 | Ch 1 / 3 / 14 |
+| Thunder | Lower hit, frequent critical hits | Spark 4/80/15, Thunderbolt 7/70/25, Stormcall 11/65/35 | Ch 3 / 8 / 14 |
+
+Inferno and Stormcall need Tome rank C. Ilse starts with Spark; desert sages and Corva also cast thunder. Enemy-only Dark tomes: Gloom and Umbra.
+
+### Item list
+
+
+| Item | Type | Might | Hit | Crit | Range | Uses | Price (G) | In shop from |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Iron Sword | Sword | 5 | 90 | 0 | 1 | 46 | 460 | Ch 1 |
+| Steel Sword | Sword | 8 | 75 | 0 | 1 | 30 | 600 | Ch 3 |
+| Silver Sword | Sword (rank C) | 13 | 80 | 0 | 1 | 20 | 1,500 | Ch 8 |
+| Keen Sword | Sword (rank C) | 4 | 80 | 25 | 1 | 20 | 1,300 | Ch 14 |
+| Oathblade | Sword, Kael only | 6 | 95 | 10 | 1 | 60 | not sold | Story |
+| Iron Lance | Lance | 7 | 80 | 0 | 1 | 45 | 360 | Ch 1 |
+| Javelin | Lance | 6 | 65 | 0 | 1-2 | 20 | 400 | Ch 1 |
+| Steel Lance | Lance | 10 | 70 | 0 | 1 | 30 | 480 | Ch 3 |
+| Silver Lance | Lance (rank C) | 14 | 75 | 0 | 1 | 20 | 1,200 | Ch 8 |
+| Iron Axe | Axe | 8 | 75 | 0 | 1 | 45 | 270 | Ch 1 |
+| Hand Axe | Axe | 7 | 60 | 0 | 1-2 | 20 | 300 | Ch 1 |
+| Steel Axe | Axe | 11 | 65 | 0 | 1 | 30 | 360 | Ch 3 |
+| Silver Axe | Axe (rank C) | 15 | 70 | 0 | 1 | 20 | 1,000 | Ch 8 |
+| Short Bow | Bow | 6 | 85 | 0 | 2 | 45 | 400 | Ch 1 |
+| Steel Bow | Bow | 9 | 75 | 0 | 2 | 30 | 560 | Ch 3 |
+| Longbow | Bow (rank C) | 7 | 65 | 0 | 2-3 | 20 | 900 | Ch 8 |
+| Ember | Tome | 5 | 90 | 0 | 1-2 | 40 | 500 | Ch 1 |
+| Blaze | Tome | 8 | 80 | 5 | 1-2 | 30 | 800 | Ch 3 |
+| Inferno | Tome (rank C) | 13 | 70 | 10 | 1-2 | 20 | 1,800 | Ch 14 |
+| Spark | Thunder tome | 4 | 80 | 15 | 1-2 | 40 | 500 | Ch 3 |
+| Thunderbolt | Thunder tome | 7 | 70 | 25 | 1-2 | 30 | 850 | Ch 8 |
+| Stormcall | Thunder tome (rank C) | 11 | 65 | 35 | 1-2 | 20 | 1,800 | Ch 14 |
+| Mend Staff | Staff | heals 10 + Mag | | | 1 | 30 | 600 | Ch 1 |
+| Renew Staff | Staff (rank C) | heals 20 + Mag | | | 1 | 15 | 1,200 | Ch 8 |
+| Vulnerary | Potion | heals 10 HP | | | | 3 | 300 | Ch 1 |
+| Elixir | Potion | full heal | | | | 1 | 900 | Ch 3 |
+| Door Key | Key | opens a door | | | | 1 | 300 | Ch 3 |
+| Chest Key | Key | opens a chest | | | | 1 | 400 | Ch 3 |
+| Master Seal | Promotion | level 10+ | | | | 1 | 10,000 | Ch 16 (after clearing Ch 15) |
+
+Enemy-only weapons: Cleaver (axe), Gloom and Umbra (dark tomes).
+
+### Where to find Master Seals
+
+The shop sells Master Seals for 10,000 G once Chapter 15 is cleared (they sell back for 5,000 G). The main story also holds 16. Side-quest seals go to the convoy.
+
+| Chapter | Where |
+| --- | --- |
+| 4 Saltmarsh Keep | Village; side quest (win within 7 turns) |
+| 8 The Frozen Vigil | Village |
+| 9 Dawnhold's Banner | Village; side quest (visit every village) |
+| 11 Harvest of Crows | Village |
+| 12 The Burning Bridge | Side quest (visit every village) |
+| 13 Siege of Dawnhold | Village |
+| 14 The Glass Sea | Side quest (win within 11 turns) |
+| 15 Oasis of Knives | Chest |
+| 16 The Ashen Gate | Village |
+| 19 The Frostmarch | Village; side quest (visit every village) |
+| 20 Vault of Embers | Chest |
+| 21 The Shattered Coast | Village |
+
+Each village gives its reward once, to the first of your units to visit it. A Thief opens chests without a key.
+
+**Selling:** half the shop price, scaled by uses left (e.g. a new Iron Sword sells for 230 G, a Master Seal for 5,000 G). Rewards that don't fit anywhere are sold the same way. Story weapons can't be sold. **Forge** (from Ch 7): up to +5, cost = half the price (at least 300) + 250 per level.
+
+**Gold** comes from clearing chapters (1,200 to 6,000), villages, chests, skirmishes, side quests and arena bets.
+
+## Battle rules
+
+Battles are turn-based on a square grid: you move every unit, then green allies act, then the enemy.
+
+**Turn order:** Player Phase, Ally Phase (when green allies are present), Enemy Phase. Each unit moves once and takes one action: Attack, Heal, Talk, Steal, Rescue / Drop, Seize, Unlock, Open, Visit, Items, Trade, Status or Wait.
+
+**Winning and losing:** each chapter's goal is Defeat the boss, Rout (defeat every enemy), Seize the throne, or Survive N turns. If Kael falls, the battle is lost.
+
+### Combat
+
+- **Damage** = Strength (or Magic) + weapon Might + triangle bonus - foe's Defence (or Resistance) - terrain defence.
+- **Hit chance** = weapon Hit + 2 x Skill + Luck / 2 + triangle + 2 per weapon rank, minus foe's Avoid (2 x Speed + Luck + terrain).
+- **Double attack** when 4 or more Speed faster than the foe.
+- **Critical hit** = 3x damage. Crit chance = weapon Crit + Skill / 2 - foe's Luck.
+- The foe counter-attacks if its weapon reaches. The **forecast** shows HP after, damage, hit and crit before you commit.
+- Weapon ranks A and S add +1 and +2 Might.
+
+### Terrain
+
+| Terrain | Defence | Avoid | Heals / turn | Move cost (foot / horse) |
+| --- | --- | --- | --- | --- |
+| Plains, Bridge, Floor | 0 | 0 | | 1 / 1 |
+| Village | 0 | +10 | | 1 / 1 (visit: a reward and 10 HP) |
+| Forest | +1 | +20 | | 2 / 3 |
+| Mountain | +2 | +30 | | 3 / impassable (axe users 2) |
+| Fort | +2 | +20 | 20% | 2 / 2 |
+| Throne | +3 | +30 | 20% | 1 / 1 |
+| Gate | +3 | +20 | 10% | 1 / 1 |
+| Water, Wall, Door | | | | impassable (fliers cross water) |
+
+Fliers move 1 per tile anywhere except walls and doors, ignore terrain bonuses, and take triple damage from bows.
+
+### Special rules
+
+- **Green allies:** computer-controlled, fight the enemy, never join the army; your units can walk through them.
+- **Fog of war** (Ch 5, 19, 21): you see only near your units; thieves and fliers see further.
+- **Thieves** steal unequipped items and open doors and chests without keys.
+- **Rescue:** a mounted or flying unit carries an adjacent foot ally (-15 Hit and Avoid while carrying) and Drops them on a free tile.
+- **Supports:** pairs that fight side by side build C, B and A bonds: bonus Hit, Avoid and Crit within 3 tiles.
+- **Villages:** visiting heals 10 HP and gives a reward; a village smith (four chapters) restores the visitor's weapons to full uses.
+- **Side quests:** each chapter has one, with a reward.
+- **Ranks:** each win is rated S, A, B, C or D on turns and losses; your best rank per chapter is kept.
+- **Last words:** a hero who falls says a farewell (permadeath) or a retreat line (no permadeath).
+
+## Camp and progression
+
+Between chapters the army rests at camp: units heal fully, and new facilities open as the story goes on.
+
+| Facility | Opens at | What it does |
+| --- | --- | --- |
+| Deploy | Ch 1 | Pick who fights (see Limits) |
+| Army & Items | Ch 1 | Equip, trade, use Master Seals, reorder |
+| Shop | Ch 1 | Buy and sell; tabs for Weapons, Items, Staves |
+| Convoy | Ch 1 | Shared storage, 100 items |
+| Supports | Ch 1 | Read bond conversations as they unlock |
+| Talks | Ch 2 | 12 short camp conversations; each strengthens that pair's bond |
+| Profiles | Ch 1 | Stats, growth rates, weapon ranks, skill and bonds of every unit |
+| Skirmish | Ch 3 | One optional battle per camp for EXP and gold |
+| Arena | Ch 5 | Bet gold on a duel (300 + 40 per level); win doubles it, losing costs only the bet |
+| Forge | Ch 7 | Upgrade a weapon up to +5 |
+| Hire | Ch 8 | 3 mercenaries per camp |
+
+### Difficulty and permadeath
+
+- **Easy:** weaker enemies. **Normal:** the intended challenge. **Hard:** tougher, deadlier enemies.
+- **Permadeath on:** a fallen hero is gone for good, and their later story lines are skipped. **Off:** they retreat and return next chapter.
+
+### New Game+
+
+After the final chapter, New Game+ unlocks on the title screen.
+
+- **Carries over:** the whole army (levels, classes, ranks, skills), gold, items, convoy, bonds and hired mercenaries.
+- **Harder:** every enemy is 3 levels higher with extra stats; it stacks each cycle (NG+2 = +6).
+- **Open from Chapter 1:** Skirmish, Arena, Forge and Hire.
+
+### Endings and achievements
+
+The ending shows an epilogue line for every surviving hero, mentioning their A-rank bond partner. There are 16 achievements, viewable from the title screen.
+
+## Settings, saving and platforms
+
+The game saves on its own, and on Android it resumes a battle exactly where you left it.
+
+| Setting | Options |
+| --- | --- |
+| Music / Sound Effects | On, Off |
+| Game Speed | Normal, Fast (about 1.8x) |
+| Enemy Fight Scenes | On, Off (skip close-ups on the enemy's turn) |
+| Large Text | On, Off (about 18% bigger) |
+| Vibration | On, Off (Android: buzzes on hits, crits, level-ups) |
+| Auto End Turn | On (the turn ends once every unit has acted), Off (wait for End Turn) |
+| Battle Scenes | On, Off (at camp) |
+
+- **Saving:** before every battle and at the start of every player turn. The last 3 chapters are kept as backups; a damaged save loads the newest one. If the phone closes the app, **Continue (in battle)** on the title screen resumes that turn.
+- **Tips:** the Chapter 1 tutorial and camp tips each show once, ever.
+- **Android:** 18 MB APK, Android 5.0 or newer, installed by sideloading (not on Google Play yet). The phone's volume buttons set the game's music and sound volume.
+- **Web:** runs in a browser; saves don't persist there.
+- **Desktop:** Mac, Windows and Linux builds from the same code.

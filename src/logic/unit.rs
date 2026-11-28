@@ -58,11 +58,33 @@ impl WeaponKind {
     }
 }
 
+/// Element of a tome (other weapons are `None`): fire is balanced, thunder
+/// trades accuracy for frequent critical hits; dark tomes are enemy-only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Element {
+    None,
+    Fire,
+    Thunder,
+    Dark,
+}
+
+impl Element {
+    pub fn name(self) -> &'static str {
+        match self {
+            Element::None => "",
+            Element::Fire => "Fire",
+            Element::Thunder => "Thunder",
+            Element::Dark => "Dark",
+        }
+    }
+}
+
 /// Static weapon stats (built from the item catalogue).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Weapon {
     pub name: &'static str,
     pub kind: WeaponKind,
+    pub element: Element,
     pub might: i32,
     pub hit: i32,
     pub crit: i32,
@@ -316,10 +338,22 @@ pub struct Unit {
     /// Personal skill, if any.
     #[serde(default)]
     pub skill: Option<super::skills::Skill>,
+    /// Career record: kills, battles fought, times named MVP.
+    #[serde(default)]
+    pub record: Record,
     pub talk: bool,
     /// Has acted this phase.
     pub done: bool,
     pub alive: bool,
+}
+
+/// A unit's career record, shown on the Status screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Record {
+    pub kills: u32,
+    pub battles: u32,
+    /// Battles where this unit defeated the most enemies.
+    pub mvp: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -353,6 +387,7 @@ impl Unit {
             wexp: [0; 6],
             carrying: None,
             carried: false,
+            record: Record::default(),
         }
     }
 
@@ -434,6 +469,49 @@ impl Unit {
     }
 
     /// Player units need the item's weapon rank; enemies and allies always qualify.
+    /// What makes this unit's class special, kept to the essentials, for the Status screen.
+    pub fn class_notes(&self) -> Vec<String> {
+        use super::terrain::MoveType;
+        let c = self.class;
+        let info = c.info();
+        let mut v = Vec::new();
+        let kinds: Vec<&str> = info.kinds.iter().map(|k| k.name()).collect();
+        if self.mov() == 0 {
+            v.push(format!("Can use: {}. Holds this position (does not move).", kinds.join(", ")));
+        } else {
+            v.push(format!("Can use: {}. Move {}.", kinds.join(", "), info.mov));
+        }
+        if self.is_lord {
+            v.push(format!("Leader: Talks and Seizes. If {} falls, the battle is lost.", self.name));
+        }
+        match info.move_type {
+            MoveType::Flying => v.push("Flies over water and mountains. Can Rescue. Weak to bows.".into()),
+            MoveType::Mounted => v.push("Mounted: can Rescue. Slow in forests, no mountains.".into()),
+            MoveType::Mountaineer => v.push("Climbs mountains easily.".into()),
+            _ => {}
+        }
+        if c.is_thief() {
+            v.push("Steals items. Opens doors and chests.".into());
+        }
+        if info.kinds.contains(&WeaponKind::Staff) {
+            v.push("Heals allies with staves.".into());
+        }
+        if info.kinds == [WeaponKind::Bow] {
+            v.push("Can't counter adjacent foes.".into());
+        }
+        if matches!(c, Class::Knight | Class::General) {
+            v.push("High Defence, weak to magic.".into());
+        }
+        v
+    }
+
+    /// Restores every weapon and staff this unit carries to full uses.
+    pub fn repair_weapons(&mut self) {
+        for it in self.items.iter_mut().filter(|it| it.weapon().is_some()) {
+            it.uses = it.id.info().uses;
+        }
+    }
+
     pub fn meets_rank(&self, id: ItemId) -> bool {
         match id.weapon() {
             Some(w) if self.team == Team::Player => self.rank(w.kind) >= super::items::rank_needed(id),
@@ -699,6 +777,24 @@ pub mod tests {
         assert_eq!(u.spend(0), Some("Iron Lance"));
         assert!(u.items.is_empty());
         assert!(u.weapon().is_none());
+    }
+
+    #[test]
+    fn class_notes_cover_every_class() {
+        for c in Class::all() {
+            let u = Unit::generic("x", c, Team::Player, 1, &[], Pos::new(0, 0));
+            let notes = u.class_notes();
+            assert!(notes[0].starts_with("Can use:"), "{:?}", c);
+            if std::env::var("PRINT_CLASS_NOTES").is_ok() {
+                println!("\n## {}", c.name());
+                for n in &notes {
+                    println!("- {}", n);
+                }
+            }
+        }
+        let mut lord = Unit::generic("K", Class::Lord, Team::Player, 1, &[], Pos::new(0, 0));
+        lord.is_lord = true;
+        assert!(lord.class_notes().iter().any(|n| n.starts_with("Leader")));
     }
 
     #[test]

@@ -183,6 +183,57 @@ pub fn base_talks() -> Vec<BaseTalk> {
     ]
 }
 
+/// A short description of a named character for the Status screen (2-4 lines).
+pub fn bio(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "Kael" => "Young heir of the Ashford March. When the Dawn Flame went out he took up his father's oath, and now leads the army from the front.",
+        "Brenna" => "Lancer of the March guard and Kael's sworn shield. Blunt, steady, and the first to tell him when he needs sleep.",
+        "Tamsin" => "Sharp-eyed archer of the March. Quick with a joke and quicker with an arrow; she claims she never misses.",
+        "Orrin" => "Fire mage and scholar of the Dawn College, where he studied with Ilse. Calm, curious, and fond of old star charts.",
+        "Liese" => "Young cleric who tends soldiers and refugees alike. She gives away her own rations without a second thought.",
+        "Holt" => "Hill-country miller. The Ember Woods brigands burned his mill, and he means to return the favour with his axe.",
+        "Dain" => "Sellsword from the coast, once hired by Grell's gang. Kael talked him round in the Ember Woods, and he has fought for a cause ever since.",
+        "Sera" => "Knight of Hollowmere who holds the line where others break. At Ashford she stood alone in the gate for an hour.",
+        "Garrett" => "Cavalier of the March who rides the enemy's flanks while the knights hold. He trusts his horses as much as his friends.",
+        "Pip" => "Quick-fingered thief who joined at Saltmarsh Keep. Pip insists every theft is only keeping things safe.",
+        "Ilse" => "Mage of the Dawn College, pressed into the Legion's service at Saltmarsh Keep. Orrin's old classmate; she writes everything down.",
+        "Wren" => "Cleric of the Dawn Chapel who joined on the Drowned Road. She does everything at a run, healing included.",
+        "Maeve" => "Lancer who guided caravans through the Ironpeak passes for ten years. She knows every trail on the Frost Border.",
+        "Skye" => "Pegasus knight of the Frost Border. From above, the Legion's camps look like ant hills to her.",
+        "Aldous" => "Old monk of the Frozen Vigil and keeper of its chronicle. He was the first to suspect the Dawn Flame was a seal.",
+        "Bram" => "Veteran general of Dawnhold, heavy in armour and in years. He served beside Malek long before the war.",
+        "Corvin" => "Crossbow sniper from Hollowmere who left home to sell his aim. Kael talked him back to the March's side at the Burning Bridge.",
+        "Rhea" => "Captain of the old Dawnhold city guard. Kreth held her children hostage until Kael gave her a reason to change sides.",
+        "Nadira" => "Sky rider of the Sand Riders and Khadra's niece. She reads the desert wind like a map.",
+        "Leofric" => "Captain of the Ember Throne knights who served Morvaine. When snow fell on the desert he changed sides, and means to pay his debts.",
+        "Toma" => "Warrior of the moor clans who joined on the Frostmarch. The more he bleeds, the harder he fights.",
+        "Seren" => "Keeper of the Vault of Embers. In the long winters she has heard something breathing beneath it.",
+        "Halvard" => "Fisherman taken by the Pale Fleet and held in the cold for years. He remembered his own name only when Kael spoke it.",
+        "Captain Marta" => "Captain of the exiled Dawnhold militia. Tough and dry-humoured, she fights to win her city back.",
+        "Khadra" => "Chief of the Sand Riders and Nadira's aunt. A proud nomad who knows every dune of the Glass Sea.",
+        "Varga" => "Scarred raider chief leading the Legion's vanguard over the Ashford bridges.",
+        "Grell" => "Bandit leader who has ruled the Ember Woods since the Flame went out.",
+        "Hask" => "Commander of Saltmarsh Keep. Thick armour, thick head, as Dain puts it.",
+        "Oskar" => "Slaver who preys on the refugees of the Drowned Road.",
+        "Thorne" => "Warlord who holds Ironpeak Pass for the Legion.",
+        "Vorn" => "Grim lance captain occupying the Frozen Vigil.",
+        "Draven" => "Mounted Legion officer sent to crush the Dawnhold militia.",
+        "Vex" => "Arrogant golden knight in command of the Ashen Wall.",
+        "Corva" => "Cruel sorceress whose crows haunt the autumn orchards.",
+        "Kreth" => "Marshal of Dawnhold. He hanged the city council from the gatehouse.",
+        "Sandmaw" => "Desert brute who holds the Glass Sea for the Legion.",
+        "Ushar" => "Legion governor of the Oasis of Knives and its precious water.",
+        "Malek" => "Veteran keeper of the Ashen Gate, and Bram's old comrade-in-arms.",
+        "Morvaine" => "The Ashen King. He put out the Dawn Flame himself, and woke something worse than his Legion.",
+        "Grimhal" => "Pale-armoured brute set to guard the Vault of Embers.",
+        "Captain Hrolf" => "Ice-crusted captain of the Pale Fleet on the Shattered Coast.",
+        "Sken" => "Pale lancer who holds the Last Lighthouse for the Sovereign.",
+        "Ysolde" => "A fallen knight bound by the frost, waiting in the Hollow Bastion.",
+        "Vaelith" => "The Pale Sovereign: the ancient winter king the Dawn Flame kept asleep for 300 years.",
+        _ => return None,
+    })
+}
+
 /// One line about where each hero went after the war.
 pub fn ending(name: &str) -> &'static str {
     match name {

@@ -5,7 +5,6 @@ use macroquad::prelude::*;
 
 use super::gfx::{self, rgb, UnitLook};
 use super::widgets::*;
-use crate::logic::terrain::MoveType;
 use crate::logic::unit::{Team, Unit, STAT_CAPS, STAT_NAMES};
 
 pub enum ProfileExit {
@@ -15,27 +14,17 @@ pub enum ProfileExit {
     Close,
 }
 
-/// A short line describing what makes the class special.
-fn trait_line(un: &Unit) -> &'static str {
-    let c = un.class;
-    if c.is_flying() {
-        return "Flies over water and mountains. Weak to bows.";
+/// The character's description: written for named characters, generic for the rest.
+fn character_bio(un: &Unit) -> String {
+    if let Some(b) = crate::logic::stories::bio(&un.name) {
+        return b.to_string();
     }
-    if c.is_thief() {
-        return "Steals items, opens doors and chests.";
-    }
-    match c.move_type() {
-        MoveType::Mounted => "Rides fast over open ground. Slowed by forests.",
-        MoveType::Mountaineer => "Climbs mountains with ease.",
-        _ => {
-            if c.info().kinds.contains(&crate::logic::unit::WeaponKind::Staff) {
-                "Heals allies with staves."
-            } else if un.is_lord {
-                "The army's leader. If they fall, the battle is lost."
-            } else {
-                "Steady foot soldier."
-            }
-        }
+    let class = un.class.name().to_lowercase();
+    let a = if class.starts_with(['a', 'e', 'i', 'o', 'u']) { "An" } else { "A" };
+    match un.team {
+        Team::Player => format!("A hired {} who fights for pay and a share of the spoils. Loyal so long as the gold holds.", class),
+        Team::Ally => format!("An allied {} fighting beside the March. Not under your command, but on your side.", class),
+        Team::Enemy => format!("{} {} of the enemy forces.", a, class),
     }
 }
 
@@ -81,6 +70,11 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
     y += u * 1.6;
     text(&format!("HP {}/{}", un.hp, un.stats.hp), lx, y, u * 0.9, INK);
     text_right(&format!("Mov {}", un.mov()), lr, y, u * 0.9, INK);
+    if un.team == Team::Player {
+        let r = un.record;
+        y += u * 1.15;
+        text(&format!("Kills {}   Battles {}   MVP {}", r.kills, r.battles, r.mvp), lx, y, u * 0.72, rgb(190, 214, 255));
+    }
 
     // Middle: stats with bars.
     let mx = left.x + left.w + m;
@@ -106,23 +100,14 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
         }
         y += row;
     }
-    let lines = wrap(trait_line(un), mid.w - u * 2.4, u * 0.72);
-    if let Some(sk) = un.skill {
-        // Personal skill plate above the class trait.
-        let desc = wrap(sk.description(), mid.w - u * 3.0, u * 0.72);
-        let ph = u * 1.9 + desc.len() as f32 * u * 0.9;
-        let plate = Rect::new(mid.x + u * 1.0, mid.y + mid.h - u * 1.4 - lines.len() as f32 * u * 0.9 - ph, mid.w - u * 2.0, ph);
-        gradient(plate, Color::new(0.5, 0.36, 0.12, 0.9), Color::new(0.3, 0.2, 0.06, 0.9));
-        draw_rectangle_lines(plate.x, plate.y, plate.w, plate.h, 2.0, Color::new(0.96, 0.82, 0.42, 1.0));
-        text(&format!("Skill: {}", sk.name()), plate.x + u * 0.6, plate.y + u * 1.2, u * 0.85, ACCENT);
-        for (k, d) in desc.iter().enumerate() {
-            text(d, plate.x + u * 0.6, plate.y + u * 2.1 + k as f32 * u * 0.9, u * 0.72, INK);
-        }
-    }
-    let mut ty = mid.y + mid.h - u * 0.9 - (lines.len() as f32 - 1.0) * u * 0.9;
+    // Under the stats: who this character is.
+    let bio = character_bio(un);
+    let lines = wrap(&bio, mid.w - u * 2.4, u * 0.74);
+    let mut ty = mid.y + mid.h - u * 0.9 - (lines.len() as f32 - 1.0) * u * 0.95;
+    draw_line(mid.x + u * 1.2, ty - u * 1.15, mid.x + mid.w - u * 1.2, ty - u * 1.15, 1.0, rgb(90, 110, 170));
     for l in lines {
-        text(&l, mid.x + u * 1.2, ty, u * 0.72, rgb(190, 214, 255));
-        ty += u * 0.9;
+        text(&l, mid.x + u * 1.2, ty, u * 0.74, rgb(200, 218, 255));
+        ty += u * 0.95;
     }
 
     // Right: items and bonds.
@@ -134,12 +119,17 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
     let eq = un.weapon_index();
     for (i, it) in un.items.iter().enumerate() {
         let c = if Some(i) == eq { ACCENT } else if un.can_use(it.id) { INK } else { DIM };
-        let mark = if Some(i) == eq { "E " } else { "  " };
+        let mark = if Some(i) == eq { "* " } else { "  " };
         let label = format!("{}{}", mark, it.name());
         let size = (u * 0.85).min(u * 0.85 * (right.w - u * 7.6) / text_w(&label, u * 0.85).max(1.0));
         gfx::draw_item_icon(it.id, right.x + u * 1.0, y - u * 1.0, u * 1.25);
         text(&label, right.x + u * 2.6, y, size, c);
         text_right(&format!("{}/{}", it.uses, it.id.info().uses), right.x + right.w - u * 1.2, y, u * 0.8, c);
+        if it.weapon().is_some() {
+            // The weapon rank this item needs.
+            let need = crate::logic::unit::RANK_NAMES[crate::logic::items::rank_needed(it.id)];
+            text_right(&format!("({})", need), right.x + right.w - u * 4.4, y, u * 0.8, if c == DIM { DIM } else { rgb(150, 170, 230) });
+        }
         y += u * 1.25;
     }
     if un.items.is_empty() {
@@ -162,7 +152,43 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
         }
         y += u * 0.95;
     }
-    if !bonds.is_empty() {
+    let bottom = right.y + right.h - u * 0.5;
+    let sz = u * 0.68;
+    let lh = u * 0.82;
+    let tw = right.w - u * 2.4;
+    // Personal skill.
+    y += u * 0.5;
+    match un.skill {
+        Some(sk) => {
+            text(&format!("Skill: {}", sk.name()), right.x + u * 1.2, y, u * 0.85, ACCENT);
+            y += u * 1.0;
+            for l in wrap(sk.description(), tw, sz) {
+                if y < bottom {
+                    text(&l, right.x + u * 1.2, y, sz, INK);
+                }
+                y += lh;
+            }
+        }
+        None => y -= u * 0.5, // no skill: nothing shown
+    }
+    // Class: weapons it can use and what is special about it.
+    y += u * 0.5;
+    if y < bottom {
+        text(&format!("Class: {}", un.class.name()), right.x + u * 1.2, y, u * 0.85, ACCENT);
+    }
+    y += u * 1.0;
+    for note in un.class_notes() {
+        for (k, l) in wrap(&note, tw - u * 0.6, sz).into_iter().enumerate() {
+            if y < bottom {
+                if k == 0 {
+                    draw_rectangle(right.x + u * 1.2, y - u * 0.4, u * 0.25, u * 0.25, rgb(150, 170, 230));
+                }
+                text(&l, right.x + u * 1.8, y, sz, INK);
+            }
+            y += lh;
+        }
+    }
+    if !bonds.is_empty() && y + u * 1.6 < bottom {
         y += u * 0.5;
         text("Bonds", right.x + u * 1.2, y, u * 0.85, ACCENT);
         y += u * 1.1;

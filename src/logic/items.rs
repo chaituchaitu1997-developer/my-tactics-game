@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::unit::{Weapon, WeaponKind};
+use super::unit::{Element, Weapon, WeaponKind};
 
 pub const MAX_ITEMS: usize = 5;
 
@@ -28,6 +28,9 @@ pub enum ItemId {
     Ember,
     Blaze,
     Inferno,
+    Spark,
+    Thunderbolt,
+    Stormcall,
     Gloom,
     Umbra,
     Mend,
@@ -68,7 +71,12 @@ pub struct ItemInfo {
 }
 
 const fn w(name: &'static str, kind: WeaponKind, might: i32, hit: i32, crit: i32, min_range: i32, max_range: i32) -> Weapon {
-    Weapon { name, kind, might, hit, crit, min_range, max_range }
+    Weapon { name, kind, element: Element::None, might, hit, crit, min_range, max_range }
+}
+
+/// A tome of the given element (range 1-2).
+const fn t(name: &'static str, element: Element, might: i32, hit: i32, crit: i32) -> Weapon {
+    Weapon { name, kind: WeaponKind::Magic, element, might, hit, crit, min_range: 1, max_range: 2 }
 }
 
 impl ItemId {
@@ -93,11 +101,14 @@ impl ItemId {
             ShortBow => ("Short Bow", 45, 400, ItemKind::Weapon(w("Short Bow", Bow, 6, 85, 0, 2, 2))),
             SteelBow => ("Steel Bow", 30, 560, ItemKind::Weapon(w("Steel Bow", Bow, 9, 75, 0, 2, 2))),
             Longbow => ("Longbow", 20, 900, ItemKind::Weapon(w("Longbow", Bow, 7, 65, 0, 2, 3))),
-            Ember => ("Ember", 40, 500, ItemKind::Weapon(w("Ember", Magic, 5, 90, 0, 1, 2))),
-            Blaze => ("Blaze", 30, 800, ItemKind::Weapon(w("Blaze", Magic, 8, 80, 5, 1, 2))),
-            Inferno => ("Inferno", 20, 1800, ItemKind::Weapon(w("Inferno", Magic, 13, 70, 10, 1, 2))),
-            Gloom => ("Gloom", 40, 0, ItemKind::Weapon(w("Gloom", Magic, 6, 80, 5, 1, 2))),
-            Umbra => ("Umbra", 60, 0, ItemKind::Weapon(w("Umbra", Magic, 14, 85, 10, 1, 2))),
+            Ember => ("Ember", 40, 500, ItemKind::Weapon(t("Ember", Element::Fire, 5, 90, 0))),
+            Blaze => ("Blaze", 30, 800, ItemKind::Weapon(t("Blaze", Element::Fire, 8, 80, 5))),
+            Inferno => ("Inferno", 20, 1800, ItemKind::Weapon(t("Inferno", Element::Fire, 13, 70, 10))),
+            Spark => ("Spark", 40, 500, ItemKind::Weapon(t("Spark", Element::Thunder, 4, 80, 15))),
+            Thunderbolt => ("Thunderbolt", 30, 850, ItemKind::Weapon(t("Thunderbolt", Element::Thunder, 7, 70, 25))),
+            Stormcall => ("Stormcall", 20, 1800, ItemKind::Weapon(t("Stormcall", Element::Thunder, 11, 65, 35))),
+            Gloom => ("Gloom", 40, 0, ItemKind::Weapon(t("Gloom", Element::Dark, 6, 80, 5))),
+            Umbra => ("Umbra", 60, 0, ItemKind::Weapon(t("Umbra", Element::Dark, 14, 85, 10))),
             Mend => ("Mend Staff", 30, 600, ItemKind::Weapon(w("Mend Staff", Staff, 10, 100, 0, 1, 1))),
             Renew => ("Renew Staff", 15, 1200, ItemKind::Weapon(w("Renew Staff", Staff, 20, 100, 0, 1, 1))),
             Vulnerary => ("Vulnerary", 3, 300, ItemKind::Heal(10)),
@@ -123,7 +134,11 @@ impl ItemId {
     pub fn description(self) -> String {
         match self.info().kind {
             ItemKind::Weapon(w) if w.kind == WeaponKind::Staff => format!("Heals Mag+{} HP. Rng {}", w.might, w.range_label()),
-            ItemKind::Weapon(w) => format!("{} Mt {} Hit {} Crt {} Rng {}", w.kind.name(), w.might, w.hit, w.crit, w.range_label()),
+            ItemKind::Weapon(w) => {
+                let kind = if w.element != Element::None { format!("{} tome", w.element.name()) } else { w.kind.name().to_string() };
+                let rank = super::unit::RANK_NAMES[rank_needed(self)];
+                format!("{} (Rank {}) Mt {} Hit {} Crt {} Rng {}", kind, rank, w.might, w.hit, w.crit, w.range_label())
+            }
             ItemKind::Heal(99) => "Fully restores HP.".into(),
             ItemKind::Heal(n) => format!("Restores {} HP.", n),
             ItemKind::Seal => "Promotes a unit of Lv 10+.".into(),
@@ -138,24 +153,46 @@ impl ItemId {
 pub fn rank_needed(id: ItemId) -> usize {
     use ItemId::*;
     match id {
-        SilverSword | SilverLance | SilverAxe | Longbow | KeenSword | Inferno | Renew => 2,
+        SilverSword | SilverLance | SilverAxe | Longbow | KeenSword | Inferno | Stormcall | Renew => 2,
         _ => 0,
     }
 }
 
+/// What the shop charges. Master Seals cost far more to buy than they sell for,
+/// so seals found in villages can't be turned into a fortune.
+pub fn shop_price(id: ItemId) -> i32 {
+    match id {
+        ItemId::MasterSeal => 10_000,
+        _ => id.info().price,
+    }
+}
+
+/// What an item sells for: half the shop price, scaled by the uses it has left.
+/// Story weapons (price 0, e.g. the Oathblade) can't be sold.
+pub fn sell_price(it: &Item) -> i32 {
+    let info = it.id.info();
+    if info.price == 0 {
+        return 0;
+    }
+    (shop_price(it.id) / 2 * it.uses / info.uses.max(1)).max(1)
+}
+
 /// Armory stock, unlocked in tiers as the story goes on (`chapter` is 0-based:
-/// the camp before chapter `chapter + 1`). Master Seals are never sold.
+/// the camp before chapter `chapter + 1`). Master Seals are sold once Chapter 15 is cleared.
 pub fn shop_for(chapter: usize) -> Vec<ItemId> {
     use ItemId::*;
     let mut v = vec![Vulnerary, IronSword, IronLance, Javelin, IronAxe, HandAxe, ShortBow, Ember, Mend];
     if chapter >= 2 {
-        v.extend([Elixir, SteelSword, SteelLance, SteelAxe, SteelBow, Blaze, DoorKey, ChestKey]);
+        v.extend([Elixir, SteelSword, SteelLance, SteelAxe, SteelBow, Blaze, Spark, DoorKey, ChestKey]);
     }
     if chapter >= 7 {
-        v.extend([SilverSword, SilverLance, SilverAxe, Longbow, Renew]);
+        v.extend([SilverSword, SilverLance, SilverAxe, Longbow, Thunderbolt, Renew]);
     }
     if chapter >= 13 {
-        v.extend([KeenSword, Inferno]);
+        v.extend([KeenSword, Inferno, Stormcall]);
+    }
+    if chapter >= 15 {
+        v.push(MasterSeal);
     }
     v
 }
@@ -206,5 +243,31 @@ impl Item {
     pub fn forge_cost(&self) -> i32 {
         let base = self.id.info().price.max(600);
         base / 2 + 250 * (self.forge as i32 + 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_schools_of_tomes() {
+        use crate::logic::unit::Element;
+        let shop = shop_for(13);
+        for el in [Element::Fire, Element::Thunder] {
+            let n = shop.iter().filter(|i| i.weapon().is_some_and(|w| w.element == el)).count();
+            assert_eq!(n, 3, "{:?}: three tiers on sale", el);
+        }
+        assert!(!shop_for(14).contains(&ItemId::MasterSeal) && shop_for(15).contains(&ItemId::MasterSeal));
+        assert_eq!(shop_price(ItemId::MasterSeal), 10_000);
+        assert_eq!(sell_price(&Item::new(ItemId::MasterSeal)), 5_000);
+        assert_eq!(sell_price(&Item::new(ItemId::IronSword)), 230);
+        assert_eq!(sell_price(&Item::new(ItemId::Oathblade)), 0);
+        assert_eq!(shop_price(ItemId::IronSword), ItemId::IronSword.info().price);
+        assert!(ItemId::Spark.description().starts_with("Thunder tome (Rank E)"));
+        assert!(ItemId::Javelin.description().starts_with("Lance (Rank E)"));
+        let thunder = ItemId::Stormcall.weapon().unwrap();
+        let fire = ItemId::Inferno.weapon().unwrap();
+        assert!(thunder.crit > fire.crit && fire.hit > thunder.hit);
     }
 }

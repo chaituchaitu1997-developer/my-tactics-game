@@ -101,5 +101,5 @@ pub fn hero_skill(name: &str) -> Option<Skill> {
 pub const MERC_SKILLS: [Skill; 6] = [Skill::SteadyAim, Skill::Bulwark, Skill::Lucky, Skill::Swift, Skill::Berserk, Skill::Deadeye];
 
 /// Chance (percent) that a mercenary has a skill, and what it adds to the price.
-pub const MERC_SKILL_CHANCE: u64 = 35;
+pub const MERC_SKILL_CHANCE: u64 = 20;
 pub const MERC_SKILL_PRICE: i32 = 600;

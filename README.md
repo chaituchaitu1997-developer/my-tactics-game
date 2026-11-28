@@ -38,7 +38,7 @@ Map size follows the story. **Green** units are computer-controlled allies who f
 | 24 | Heart of Winter | Extra Large | Defeat Vaelith | Final battle |
 
 **Personal skills:** Kael (Charisma), Tamsin (Steady Aim), Liese (Mercy), Sera (Bulwark), Pip (Lucky),
-Skye (Swift), Corvin (Deadeye), Rhea (Duelist) and Toma (Berserk). Other heroes have none. About a third of
+Skye (Swift), Corvin (Deadeye), Rhea (Duelist) and Toma (Berserk). Other heroes have none. About 1 in 5 (20%) of
 hired mercenaries come with a skill and cost more.
 
 Map sizes: Small 16×12, Medium 22×15, Large 28×18, Extra Large 34×22. Enemy numbers scale with the map, from about 8 to about 30. Chapters 5–16 use a deterministic map generator (`logic/mapgen.rs`). Each chapter describes a theme and its features (river and bridges, castle with gates/rooms/throne, forests, mountains, marsh, ruins, villages, forts) and always produces the same map. Tests check that every map can be played through.
@@ -68,12 +68,12 @@ Map sizes: Small 16×12, Medium 22×15, Large 28×18, Extra Large 34×22. Enemy 
   | Skirmish | Chapter 3 | One optional generated battle per camp, for EXP and gold. Losing costs nothing. |
   | Arena | Chapter 5 | Bet gold on a one-on-one duel. A win doubles the bet and gives EXP. |
   | Forge | Chapter 7 | Pay gold to raise a weapon up to +5 (+1 Mt, +5 Hit, +3 Crit per level). |
-  | Hire | Chapter 8 | Three mercenaries per camp, scaled to the army's level. The army holds up to 20. |
+  | Hire | Chapter 8 | Three mercenaries per camp, scaled to the army's level. The army holds up to 50. |
 
 - **Armory tiers:** iron weapons and Vulneraries at first, then steel, Elixirs and keys from chapter 3,
   silver from chapter 6, Keen Sword and Inferno from chapter 10. Master Seals are never sold.
 - **Items:** each unit carries 5. **Trade** with an adjacent ally in battle (it doesn't end the turn) or
-  between any two units at camp. The **Convoy** stores up to 60 more; shop purchases and battle rewards
+  between any two units at camp. The **Convoy** stores up to 100 more; shop purchases and battle rewards
   go there when a bag is full.
 - **Gold** comes from clearing chapters, villages, chests, skirmishes and the arena.
 - **Achievements:** 16 to earn (viewable from the title screen), with pop-ups when unlocked.
@@ -81,7 +81,7 @@ Map sizes: Small 16×12, Medium 22×15, Large 28×18, Extra Large 34×22. Enemy 
 
 **Art:** map sprites, terrain, icons and the font are pixel art drawn in code. Hero portraits are hand-made images (`assets/portraits/`, 256×256); characters without one use a portrait drawn in code. See [`docs/ART_TRACKER.md`](docs/ART_TRACKER.md) for which portraits are done.
 
-Between chapters you get a **story scene** and a **preparations screen**: army and inventories (equip, discard, trade, store in the convoy, use Master Seals, reorder who deploys) and an **armory** that sells weapons, staves and consumables. Progress **auto-saves** before each battle. Choose **Continue** on the title screen to resume.
+Between chapters you get a **story scene** and a **preparations screen**: army and inventories (equip, discard, trade, store in the convoy, use Master Seals), and a **Deploy** screen to pick who fights (the lord and story-required units are locked in) and an **armory** that sells weapons, staves and consumables. Progress **auto-saves** before each battle. Choose **Continue** on the title screen to resume.
 
 ## Rules at a glance
 

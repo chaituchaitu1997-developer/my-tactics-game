@@ -39,7 +39,12 @@ pub enum Objective {
 pub enum Reward {
     Gold(i32),
     Item(ItemId),
+    /// A village smith restores the visitor's weapons to full uses.
+    Repair,
 }
+
+/// HP a village visit restores (the villagers tend the visitor's wounds).
+pub const VILLAGE_HEAL: i32 = 10;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Village {
@@ -415,8 +420,14 @@ impl Battle {
         if outcome.defender_hp == 0 {
             self.kill(def);
             deaths.push(def);
+            if self.units[att].team == Team::Player {
+                self.units[att].record.kills += 1;
+            }
         }
         if outcome.attacker_hp == 0 {
+            if self.units[def].team == Team::Player {
+                self.units[def].record.kills += 1;
+            }
             self.kill(att);
             deaths.push(att);
         }
@@ -492,6 +503,8 @@ impl Battle {
         let v = self.villages.iter_mut().find(|v| v.pos == pos && !v.visited)?;
         v.visited = true;
         let reward = v.reward;
+        let u = &mut self.units[id];
+        u.hp = (u.hp + VILLAGE_HEAL).min(u.stats.hp);
         match reward {
             Reward::Gold(g) => self.gold += g,
             Reward::Item(item) => {
@@ -499,6 +512,7 @@ impl Battle {
                     self.overflow.push(super::items::Item::new(item));
                 }
             }
+            Reward::Repair => self.units[id].repair_weapons(),
         }
         Some(reward)
     }
@@ -542,6 +556,7 @@ impl Battle {
                     self.overflow.push(super::items::Item::new(item));
                 }
             }
+            Reward::Repair => self.units[id].repair_weapons(),
         }
     }
 
@@ -1077,6 +1092,35 @@ mod tests {
         assert!(b.rescue(0, 2));
         b.kill(0);
         assert!(!b.units[2].carried && b.units[2].pos.manhattan(Pos::new(1, 1)) <= 1);
+    }
+
+    #[test]
+    fn villages_heal_and_smiths_repair() {
+        let mut u = Unit::generic("K", Class::Lord, Team::Player, 1, &[ItemId::IronSword], Pos::new(1, 1));
+        u.items[0].uses = 3;
+        u.hp = 5;
+        let mut b = Battle::new(plains(4, 4), vec![u], 1, true);
+        b.villages.push(Village { pos: Pos::new(1, 1), reward: Reward::Repair, visited: false });
+        assert_eq!(b.visit(0), Some(Reward::Repair));
+        assert_eq!(b.units[0].items[0].uses, ItemId::IronSword.info().uses);
+        assert_eq!(b.units[0].hp, (5 + VILLAGE_HEAL).min(b.units[0].stats.hp));
+    }
+
+    #[test]
+    fn kills_are_recorded() {
+        let mut b = Battle::new(plains(4, 1), vec![], 1, true);
+        let hero = unit(Class::Mercenary, Team::Player, Pos::new(0, 0), 30, 30, 20, ItemId::IronSword);
+        let foe = unit(Class::Fighter, Team::Enemy, Pos::new(1, 0), 1, 1, 1, ItemId::IronAxe);
+        b.units = vec![hero, foe];
+        for _ in 0..50 {
+            if !b.units[1].alive {
+                break;
+            }
+            b.units[0].done = false;
+            b.attack(0, 1);
+        }
+        assert!(!b.units[1].alive);
+        assert_eq!(b.units[0].record.kills, 1);
     }
 
     #[test]

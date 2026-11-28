@@ -8,6 +8,8 @@ use super::gfx::rgb;
 /// movement for panning. The first widget that claims the tap consumes it.
 pub struct Input {
     tap: Option<Vec2>,
+    /// A press held still for half a second (fires once; its release is not a tap).
+    pub long: Option<Vec2>,
     /// (where the drag started, movement this frame)
     pub drag: Option<(Vec2, Vec2)>,
 }
@@ -18,7 +20,13 @@ struct Pointer {
     start: Vec2,
     last: Vec2,
     dragging: bool,
+    /// When the press began (seconds) and whether it already counted as a long press.
+    since: f64,
+    long_fired: bool,
 }
+
+/// How long a press must be held to count as a long press.
+const LONG_PRESS: f64 = 0.5;
 
 thread_local! {
     static LAST_TAP: std::cell::Cell<Option<Vec2>> = const { std::cell::Cell::new(None) };
@@ -41,10 +49,10 @@ pub fn inject_tap(p: Vec2) {
 impl Input {
     pub fn poll() -> Input {
         if let Some(p) = INJECTED.with(|c| c.take()) {
-            return Input { tap: Some(p), drag: None };
+            return Input { tap: Some(p), long: None, drag: None };
         }
         if SCRIPTED.with(|c| c.get()) {
-            return Input { tap: None, drag: None };
+            return Input { tap: None, long: None, drag: None };
         }
         let (pressed, held, released, pos) = match touches().first() {
             Some(t) => (
@@ -66,9 +74,9 @@ impl Input {
         let threshold = screen_width().min(screen_height()) * 0.025;
         POINTER.with(|ptr| {
             let mut ptr = ptr.borrow_mut();
-            let mut out = Input { tap: None, drag: None };
+            let mut out = Input { tap: None, long: None, drag: None };
             if pressed {
-                *ptr = Pointer { down: true, start: pos, last: pos, dragging: false };
+                *ptr = Pointer { down: true, start: pos, last: pos, dragging: false, since: get_time(), long_fired: false };
             }
             if ptr.down && (held || pressed) {
                 if (pos - ptr.start).length() > threshold {
@@ -76,11 +84,14 @@ impl Input {
                 }
                 if ptr.dragging {
                     out.drag = Some((ptr.start, pos - ptr.last));
+                } else if !ptr.long_fired && get_time() - ptr.since >= LONG_PRESS {
+                    ptr.long_fired = true;
+                    out.long = Some(ptr.start);
                 }
                 ptr.last = pos;
             }
             if released && ptr.down {
-                if !ptr.dragging {
+                if !ptr.dragging && !ptr.long_fired {
                     out.tap = Some(ptr.start);
                 }
                 ptr.down = false;
