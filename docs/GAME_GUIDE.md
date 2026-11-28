@@ -121,7 +121,7 @@ Tap any unit (yours, green or enemy), then tap its info panel, or hold the unit 
 | Panel | Shows |
 | --- | --- |
 | Left | Portrait, name, class, level, EXP, HP and Move; for your units, a career record (kills, battles, MVP) |
-| Middle | Six stats with bars and growth rates; under them a 2-4 line description of the character |
+| Middle | Six stats with bars and growth rates; battle numbers with the equipped weapon (Atk, Hit, Avo, Crit); a 2-4 line description of the character |
 | Right | Items (equipped marked E, each weapon's required rank in brackets, uses left); Weapon Ranks; Skill (only if the unit has one); Class: what it can use, its Move and its special abilities; Bonds when there is room |
 
 Class lines by class:
@@ -287,7 +287,7 @@ Each village gives its reward once, to the first of your units to visit it. A Th
 
 **Selling:** half the shop price, scaled by uses left (e.g. a new Iron Sword sells for 230 G, a Master Seal for 5,000 G). Rewards that don't fit anywhere are sold the same way. Story weapons can't be sold. **Forge** (from Ch 7): up to +5, cost = half the price (at least 300) + 250 per level.
 
-**Gold** comes from clearing chapters (1,200 to 6,000), villages, chests, skirmishes, side quests and arena bets.
+**Gold** comes from clearing chapters (1,800 G for Chapter 1 up to 5,000 G late in the game), villages, chests, skirmishes, side quests and arena bets.
 
 ## Battle rules
 
@@ -341,19 +341,20 @@ Between chapters the army rests at camp: units heal fully, and new facilities op
 | --- | --- | --- |
 | Deploy | Ch 1 | Pick who fights (see Limits) |
 | Army & Items | Ch 1 | Equip, trade, use Master Seals, reorder |
-| Shop | Ch 1 | Buy and sell; tabs for Weapons, Items, Staves |
-| Convoy | Ch 1 | Shared storage, 100 items |
+| Shop | Ch 1 | Buy and sell; tabs for Weapons, Items, Staves; shows how a weapon changes Atk, Hit and Crit for the chosen unit, who can use it, and a Usable only filter |
+| Convoy | Ch 1 | Shared storage, 100 items; Usable only filter and Sort by type |
 | Supports | Ch 1 | Read bond conversations as they unlock |
 | Talks | Ch 2 | 12 short camp conversations; each strengthens that pair's bond |
 | Profiles | Ch 1 | Stats, growth rates, weapon ranks, skill and bonds of every unit |
 | Skirmish | Ch 3 | One optional battle per camp for EXP and gold |
+| Daily Challenge | Ch 3 | A tougher skirmish, the same map for everyone that day; winning pays 1,000 G + 150 per army level and an Elixir, once a day (retry freely if lost) |
 | Arena | Ch 5 | Bet gold on a duel (300 + 40 per level); win doubles it, losing costs only the bet |
 | Forge | Ch 7 | Upgrade a weapon up to +5 |
 | Hire | Ch 8 | 3 mercenaries per camp |
 
 ### Difficulty and permadeath
 
-- **Easy:** weaker enemies. **Normal:** the intended challenge. **Hard:** tougher, deadlier enemies.
+- **Easy:** clearly weaker enemies (75% HP, weaker hits). **Normal:** the intended challenge. **Hard:** tougher, deadlier enemies, building up in three steps (Chapters 1-3, 4-6, then 7 on). Full numbers: docs/BALANCE_REPORT.md.
 - **Permadeath on:** a fallen hero is gone for good, and their later story lines are skipped. **Off:** they retreat and return next chapter.
 
 ### New Game+
@@ -382,7 +383,9 @@ The game saves on its own, and on Android it resumes a battle exactly where you 
 | Auto End Turn | On (the turn ends once every unit has acted), Off (wait for End Turn) |
 | Battle Scenes | On, Off (at camp) |
 
-- **Saving:** before every battle and at the start of every player turn. The last 3 chapters are kept as backups; a damaged save loads the newest one. If the phone closes the app, **Continue (in battle)** on the title screen resumes that turn.
+- **Save / Load:** three manual save slots, from **Save / Load** at camp (which also has Quit to Title), from **Menu > Save / Load** in battle, and **Load Game** on the title screen. A mid-battle save keeps the exact turn. Each slot shows the chapter, camp or battle turn, and when it was saved (local time); tap a used slot twice to overwrite it or load it.
+- **Battle buttons:** End Turn, **Next Unit** (jumps to the next unit still to act) and **Menu** sit top right; Menu opens Range, Save / Load, zoom and the minimap. Drag the map a few tiles past any edge to uncover tiles under the buttons (a dimmed, blurred map shows beyond the edge).
+- **Autosave:** before every battle and at the start of every player turn. The last 3 chapters are kept as backups; a damaged save loads the newest one. If the phone closes the app, **Continue (in battle)** on the title screen resumes that turn.
 - **Tips:** the Chapter 1 tutorial and camp tips each show once, ever.
 - **Android:** 18 MB APK, Android 5.0 or newer, installed by sideloading (not on Google Play yet). The phone's volume buttons set the game's music and sound volume.
 - **Web:** runs in a browser; saves don't persist there.

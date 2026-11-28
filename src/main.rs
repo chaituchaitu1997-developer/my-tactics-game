@@ -40,6 +40,11 @@ async fn main() {
         return;
     }
     #[cfg(not(target_os = "android"))]
+    if let Ok(dir) = std::env::var("EMBERFALL_SPRITE_DIR") {
+        debug_script::render_sprite_files(&dir).await;
+        return;
+    }
+    #[cfg(not(target_os = "android"))]
     if let Ok(dir) = std::env::var("EMBERFALL_MAPS") {
         debug_script::render_all_maps(&dir).await;
         return;

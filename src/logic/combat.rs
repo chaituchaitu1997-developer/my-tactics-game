@@ -122,6 +122,23 @@ pub fn accuracy(u: &Unit, w: &Weapon, foe_w: Option<&Weapon>) -> i32 {
     w.hit + u.stats.skl * 2 + u.stats.lck / 2 + TRIANGLE_HIT * triangle(w, foe_w) + 2 * u.rank(w.kind) as i32
 }
 
+/// Battle numbers for the Status screen, with the equipped weapon on open ground
+/// against no particular foe: (attack, hit, avoid, crit). Attack, hit and crit are
+/// None without a usable weapon. Includes the unit's own skill (not allies' auras).
+pub fn sheet(u: &Unit) -> (Option<i32>, Option<i32>, i32, Option<i32>) {
+    let b = u.skill.map(|s| s.bonus(u.hp, u.stats.hp)).unwrap_or_default();
+    let avo = avoid(u, Terrain::Plains) + b.avoid;
+    match u.weapon() {
+        Some(w) => (
+            Some(attack_power(u, &w, None) + b.might),
+            Some(accuracy(u, &w, None) + b.hit),
+            avo,
+            Some((w.crit + u.stats.skl / 2 + b.crit).max(0)),
+        ),
+        None => (None, None, avo, None),
+    }
+}
+
 pub fn avoid(u: &Unit, terrain: Terrain) -> i32 {
     u.stats.spd * 2 + u.stats.lck + terrain.avoid()
 }
@@ -473,5 +490,16 @@ mod tests {
         assert_eq!(combat_xp(1, 5, true, true, true), 11 + 32 + 40);
         assert!(combat_xp(15, 1, true, true, false) >= 6);
         assert!(combat_xp(1, 30, true, true, true) <= 100);
+    }
+
+    #[test]
+    fn status_sheet_numbers() {
+        let m = dummy(Class::Mercenary, Team::Player, stats(5, 6, 7, 0, 3, 0), ItemId::IronSword);
+        let (atk, hit, avo, crit) = sheet(&m);
+        let w = ItemId::IronSword.weapon().unwrap();
+        assert_eq!(atk, Some(m.stats.pow + w.might));
+        assert_eq!(hit, Some(w.hit + m.stats.skl * 2 + m.stats.lck / 2));
+        assert_eq!(avo, m.stats.spd * 2 + m.stats.lck);
+        assert_eq!(crit, Some(w.crit + m.stats.skl / 2));
     }
 }

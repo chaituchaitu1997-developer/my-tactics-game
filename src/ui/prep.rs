@@ -30,6 +30,10 @@ pub enum PrepExit {
     Begin,
     Skirmish,
     Title,
+    /// Open a game loaded from a save slot.
+    Load(Box<Campaign>),
+    /// Start today's Daily Challenge.
+    Daily,
 }
 
 #[derive(PartialEq)]
@@ -73,12 +77,18 @@ pub struct PrepScreen {
     backdrop: Option<(usize, crate::logic::map::Map)>,
     /// This camp's tip (picked once per visit) and whether one has been picked.
     tip: Option<&'static str>,
+    /// When the camp tip started fading out (any touch starts it).
+    tip_fade: Option<f32>,
+    /// The Save / Load screen, when open.
+    saves: Option<super::saves::SaveMenu>,
+    /// Shop and convoy show only what the selected unit can use.
+    usable_only: bool,
     tip_picked: bool,
 }
 
 impl PrepScreen {
     pub fn new() -> PrepScreen {
-        PrepScreen { tab: Tab::Main, unit: 0, item: None, shop_item: 0, shop_tab: 0, selling: false, msg: None, time: 0.0, info: None, convo: None, arena_log: Vec::new(), partner: 1, page: 0, offer: 0, backdrop: None, tip: None, tip_picked: false }
+        PrepScreen { tab: Tab::Main, unit: 0, item: None, shop_item: 0, shop_tab: 0, selling: false, msg: None, time: 0.0, info: None, convo: None, arena_log: Vec::new(), partner: 1, page: 0, offer: 0, backdrop: None, tip: None, tip_fade: None, saves: None, usable_only: false, tip_picked: false }
     }
 
     fn say(&mut self, s: impl Into<String>) {
@@ -105,6 +115,15 @@ impl PrepScreen {
         let (w, h) = (screen_width(), screen_height());
         let u = ui_unit();
         let mut input = Input::poll();
+        if input.touched() && self.tip.is_some() && self.tip_fade.is_none() {
+            self.tip_fade = Some(self.time);
+        }
+        if let Some(t0) = self.tip_fade {
+            if self.time - t0 > 0.35 {
+                self.tip = None;
+                self.tip_fade = None;
+            }
+        }
         if self.backdrop.as_ref().is_none_or(|b| b.0 != c.chapter) {
             self.backdrop = Some((c.chapter, crate::logic::campaign::setup(c.chapter).map));
         }
@@ -135,6 +154,26 @@ impl PrepScreen {
             self.info = Some((c.chapter, slots, b.objective_text(), size));
         }
         let (_, slots, objective, size) = self.info.clone().unwrap();
+
+        if let Some(menu) = self.saves.as_mut() {
+            use super::saves::SaveResult;
+            // Camp saves are the campaign as it stands (no battle in progress).
+            let mut snap = c.clone();
+            snap.suspended = None;
+            match menu.draw(&mut input, Some(&snap)) {
+                SaveResult::Close => self.saves = None,
+                SaveResult::Quit => {
+                    self.saves = None;
+                    return PrepExit::Title;
+                }
+                SaveResult::Load(loaded) => {
+                    self.saves = None;
+                    return PrepExit::Load(loaded);
+                }
+                SaveResult::SaveTo(_) | SaveResult::Stay => {}
+            }
+            return PrepExit::Stay;
+        }
 
         if let Some((lines, idx, t)) = &mut self.convo {
             *t += dt;
@@ -297,8 +336,8 @@ impl PrepScreen {
         if button(input, col.next(), "Profiles", ButtonStyle::Normal, u) {
             self.tab = Tab::Profiles;
         }
-        if button(input, col.next(), "Save & Quit", ButtonStyle::Normal, u) {
-            exit = PrepExit::Title;
+        if button(input, col.next(), "Save / Load", ButtonStyle::Normal, u) {
+            self.saves = Some(super::saves::SaveMenu::new(super::saves::SaveMode::Save, true, true));
         }
         let scenes = if c.battle_scenes { "Scenes: On" } else { "Scenes: Off" };
         if button(input, col.next(), scenes, ButtonStyle::Normal, u) {
@@ -314,6 +353,15 @@ impl PrepScreen {
         }
         if self.feature_button(c, input, col.next(), Feature::Skirmish, u) {
             exit = PrepExit::Skirmish;
+        }
+        if c.unlocked(Feature::Skirmish) {
+            let open = c.daily_open(super::storage::today());
+            let (label, st) = if open { ("Daily Challenge", ButtonStyle::Primary) } else { ("Daily (done)", ButtonStyle::Disabled) };
+            if button(input, col.next(), label, st, u) && open {
+                exit = PrepExit::Daily;
+            }
+        } else {
+            button(input, col.next(), &format!("Daily (Ch {})", Feature::Skirmish.opens_at() + 1), ButtonStyle::Disabled, u);
         }
         if self.feature_button(c, input, col.next(), Feature::Arena, u) {
             self.tab = Tab::Arena;
@@ -340,20 +388,25 @@ impl PrepScreen {
         if button(input, col.next(), &format!("Deploy {}/{}", picked, slots.min(c.army.len())), ButtonStyle::Normal, u) {
             self.tab = Tab::Deploy;
         }
-        if button(input, col.next(), "Begin Battle", ButtonStyle::Primary, u) {
+        // Begin Battle sits alone on the top row: give it the full width.
+        let mut begin = col.next();
+        begin.x = right.x;
+        begin.w = right.w;
+        if button(input, begin, "Begin Battle", ButtonStyle::Primary, u) {
             exit = PrepExit::Begin;
         }
         let top = col.top();
         // One camp tip, never repeated (chosen when the camp opens).
         if let Some(tip) = self.tip {
+            let a = self.tip_fade.map_or(1.0, |t0| (1.0 - (self.time - t0) / 0.35).clamp(0.0, 1.0));
             let mut ny = right.y + u * 1.5;
-            text("Tip", right.x, ny, u * 0.8, ACCENT);
+            text("Tip", right.x, ny, u * 0.8, Color::new(ACCENT.r, ACCENT.g, ACCENT.b, a));
             ny += u * 1.1;
             for line in wrap(tip, right.w, u * 0.75) {
                 if ny > top - u {
                     break;
                 }
-                text(&line, right.x, ny, u * 0.75, INK);
+                text(&line, right.x, ny, u * 0.75, Color::new(INK.r, INK.g, INK.b, a));
                 ny += u * 1.0;
             }
         }
@@ -519,11 +572,13 @@ impl PrepScreen {
                 self.say(format!("Stored {}", it.name()));
             }
         }
-        // Convoy, paged.
-        let pages = c.convoy.len().div_ceil(rows).max(1);
+        // Convoy, paged (optionally only what this unit can use).
+        let viewer = c.army[self.unit].clone();
+        let all: Vec<(usize, crate::logic::items::Item)> = c.convoy.iter().copied().enumerate().filter(|(_, it)| !self.usable_only || viewer.can_use(it.id)).collect();
+        let pages = all.len().div_ceil(rows).max(1);
         self.page = self.page.min(pages - 1);
         let start = self.page * rows;
-        let shown: Vec<(usize, crate::logic::items::Item)> = c.convoy.iter().copied().enumerate().skip(start).take(rows).collect();
+        let shown: Vec<(usize, crate::logic::items::Item)> = all.into_iter().skip(start).take(rows).collect();
         for (k, (ci, it)) in shown.into_iter().enumerate() {
             let r = Rect::new(x + half + u * 0.5, y + k as f32 * (ih + u * 0.2), half, ih);
             let room = c.army[self.unit].items.len() < MAX_ITEMS;
@@ -541,6 +596,15 @@ impl PrepScreen {
         }
         if pages > 1 && button(input, col.next(), &format!("Page {}/{} >", self.page + 1, pages), ButtonStyle::Normal, u) {
             self.page = (self.page + 1) % pages;
+        }
+        let label = if self.usable_only { "Usable only: On" } else { "Usable only: Off" };
+        if button(input, col.next(), label, ButtonStyle::Normal, u * 0.85) {
+            self.usable_only = !self.usable_only;
+            self.page = 0;
+        }
+        if button(input, col.next(), "Sort", ButtonStyle::Normal, u) {
+            c.sort_convoy();
+            self.say("Convoy sorted by type.");
         }
     }
 
@@ -1011,6 +1075,12 @@ impl PrepScreen {
                 self.shop_item = 0;
             }
             by += bh + u * 0.5;
+            let label = if self.usable_only { "Usable only: On" } else { "Usable only: Off" };
+            if button(input, Rect::new(col.x + u, by, bw, bh), label, ButtonStyle::Normal, u * 0.8) {
+                self.usable_only = !self.usable_only;
+                self.shop_item = 0;
+            }
+            by += bh + u * 0.5;
             let buyer = &c.army[self.unit];
             text(&format!("Bag {}/{}", buyer.items.len(), MAX_ITEMS), col.x + u, by + u * 0.4, u * 0.75, INK);
             by += u * 1.0;
@@ -1062,7 +1132,8 @@ impl PrepScreen {
             ItemKind::Weapon(_) => tab == 0,
             _ => tab == 1,
         };
-        let stock: Vec<ItemId> = shop_for(c.chapter).into_iter().filter(|id| in_tab(*id, self.shop_tab)).collect();
+        let usable = |id: &ItemId| !self.usable_only || c.army.get(self.unit).is_none_or(|un| un.can_use(*id));
+        let stock: Vec<ItemId> = shop_for(c.chapter).into_iter().filter(|id| in_tab(*id, self.shop_tab) && usable(id)).collect();
         let entries: Vec<(String, String, i32)> = if self.selling {
             c.army.get(self.unit).map(|un| un.items.iter().map(|it| (it.name(), format!("{}/{}", it.uses, it.id.info().uses), sell_price(it))).collect()).unwrap_or_default()
         } else {
@@ -1137,7 +1208,32 @@ impl PrepScreen {
             }
             if let (false, Some(id), Some(un)) = (self.selling, stock.get(self.shop_item), c.army.get(self.unit)) {
                 let ok = un.can_use(*id);
-                text(if ok { "Can use" } else { "Can't use" }, tx, info.y + info.h - u * 0.7, u * 0.65, if ok { GOOD } else { BAD });
+                let by = info.y + info.h - u * 0.7;
+                text(if ok { "Can use" } else { "Can't use" }, tx, by, u * 0.65, if ok { GOOD } else { BAD });
+                let mut x = tx + text_w("Can't use", u * 0.65) + u * 0.8;
+                if ok && id.weapon().is_some_and(|w| w.can_attack()) {
+                    // How this weapon compares with what the unit fights with now.
+                    let (a0, h0, _, c0) = crate::logic::combat::sheet(un);
+                    let mut trial = un.clone();
+                    trial.items.insert(0, crate::logic::items::Item::new(*id));
+                    let (a1, h1, _, c1) = crate::logic::combat::sheet(&trial);
+                    for (name, before, after) in [("Atk", a0, a1), ("Hit", h0, h1), ("Crit", c0, c1)] {
+                        let d = after.unwrap_or(0) - before.unwrap_or(0);
+                        let (s, col) = match d {
+                            0 => (format!("{} =", name), DIM),
+                            d if d > 0 => (format!("{} +{}", name, d), GOOD),
+                            d => (format!("{} {}", name, d), BAD),
+                        };
+                        text(&s, x, by, u * 0.65, col);
+                        x += text_w(&s, u * 0.65) + u * 0.7;
+                    }
+                } else if !ok {
+                    // Who in the army could use it instead.
+                    let who: Vec<&str> = c.army.iter().filter(|a| a.can_use(*id)).map(|a| a.name.as_str()).take(3).collect();
+                    if !who.is_empty() {
+                        text(&format!("For: {}", who.join(", ")), x, by, u * 0.65, DIM);
+                    }
+                }
             }
             let label = if self.selling { "Sell" } else { "Buy" };
             let cb = Rect::new(info.x + info.w - u * 8.6, info.y + u * 0.9, u * 7.6, info.h - u * 1.8);

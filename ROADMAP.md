@@ -138,3 +138,24 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 - [ ] Iron Man mode (one save, no restarts)
 - [ ] Replay any chapter after finishing the game
 - [ ] Haptic tick when dragging over tiles
+
+## Added 28 Nov 2026 (night)
+- [x] Save / Load: 3 manual slots from camp, battle (Menu) and the title screen (Load Game)
+- [x] Battle corner: End Turn + Menu (Range, Save / Load, zoom, minimap); drag a few tiles past any map edge; blurred map shown beyond the edge
+- [x] Tips fade out on any touch (battle and camp)
+- [x] Balance: Chapters 2-5 eased; Easy clearly easier; Hard builds up in three steps; full Easy/Normal/Hard report in docs/BALANCE_REPORT.md
+- [x] Gold: early chapter rewards up (Ch 1-4), late ones down (Ch 13-23)
+- [x] Exports: docs/maps_terrain (maps without units), docs/sprites (78 class sprites)
+
+## Still open from today
+- [ ] Build the web version and APK with the night changes (waiting for the owner's go-ahead)
+- [ ] Test Save / Load on the phone: loading a slot, Load Game on the title screen, a mid-battle save
+- [x] Save times show local time (UTC on the web)
+- [ ] Chapter 24's chest (7,250 G) and side quest (5,600 G) pay out after the last battle; turn them into something useful
+- [ ] Title screen: walking sprites pass behind the Back button
+- [x] Battle start: camera may run past the edge so corner units clear the info panels
+- [ ] Watch for a crash on the very first launch after install (seen once on the emulator)
+- [x] Next Unit button; Battle stats (Atk / Hit / Avo / Crit) on the Status screen
+- [x] Shop weapon comparison, who-can-use, Usable only filter; convoy filter and Sort
+- [x] Daily Challenge at camp (from Ch 3)
+- [x] Greyed-out buttons no longer pass taps to the map; full zoom-out map can slide clear of the corner buttons

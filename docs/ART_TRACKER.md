@@ -101,3 +101,9 @@ Also optional: promoted versions of heroes (e.g. Kael as a Highlord). The game s
 
 - Generic soldiers and ally troops (Hollowmere Militia, Sand Riders, Ashen Knights, ...).
 - Hired mercenaries (random names each playthrough).
+
+## Exported game graphics (generated in code)
+
+- `docs/maps` — every chapter map with its starting units; `docs/maps_terrain` — the same 24 maps without characters.
+- `docs/sprites` — every map sprite drawn by the game: 26 classes x 3 teams (player blue, enemy red, ally green), 78 transparent PNGs named `<class>_<team>.png`.
+- Re-export: `EMBERFALL_MAPS=docs/maps_terrain EMBERFALL_MAP_UNITS=0 cargo run --release`, and `EMBERFALL_SPRITE_DIR=docs/sprites cargo run --release` then `python3 scripts/key-sprites.py docs/sprites`.

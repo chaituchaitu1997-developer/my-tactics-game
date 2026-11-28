@@ -100,6 +100,24 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
         }
         y += row;
     }
+    // Battle numbers with the equipped weapon (open ground, no foe).
+    {
+        let (atk, hit, avo, crit) = crate::logic::combat::sheet(un);
+        let f = |v: Option<i32>| v.map_or("-".to_string(), |n| n.to_string());
+        let cells = [("Atk", f(atk)), ("Hit", f(hit)), ("Avo", avo.to_string()), ("Crit", f(crit))];
+        // Spread the four cells over the width, but never let one run into the next.
+        let widths: Vec<f32> = cells.iter().map(|(n, v)| text_w(n, u * 0.75) + u * 0.35 + text_w(v, u * 0.85)).collect();
+        let room = mid.w - u * 2.4;
+        let gap = ((room - widths.iter().sum::<f32>()) / 3.0).max(u * 0.6);
+        let by = y + u * 0.2;
+        let mut cx = mid.x + u * 1.2;
+        for ((name, v), wdt) in cells.iter().zip(&widths) {
+            text(name, cx, by, u * 0.75, DIM);
+            text(v, cx + text_w(name, u * 0.75) + u * 0.35, by, u * 0.85, ACCENT);
+            cx += wdt + gap;
+        }
+    }
+
     // Under the stats: who this character is.
     let bio = character_bio(un);
     let lines = wrap(&bio, mid.w - u * 2.4, u * 0.74);

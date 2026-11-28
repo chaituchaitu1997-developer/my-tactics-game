@@ -531,7 +531,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                 l("Kael", "Then we close them. We make for the Ember Woods and the free villages beyond."),
             ],
             talks: vec![],
-            reward_gold: 1200,
+            reward_gold: 1800,
         },
         1 => ChapterDef {
             title: "Ember Woods",
@@ -552,17 +552,18 @@ fn chapter_base(n: usize) -> ChapterDef {
             ],
             starts: vec![p(1, 5), p(0, 5), p(1, 6), p(0, 6), p(1, 4), p(0, 4), p(1, 7), p(0, 7)],
             enemies: vec![
-                e("Brigand", Brigand, 3, &[IronAxe], 5, 3),
-                e("Brigand", Brigand, 3, &[IronAxe], 6, 7),
-                e("Brigand", Brigand, 4, &[HandAxe], 9, 4),
-                e("Archer", Archer, 3, &[ShortBow], 8, 6),
-                Unit::new("Dain", Mercenary, Team::Enemy, 5, s(23, 7, 11, 10, 4, 5, 1), s(80, 40, 55, 55, 30, 25, 15), &[SteelSword], p(7, 5)).talkable(),
-                e("Brigand", Brigand, 4, &[IronAxe], 12, 6),
-                e("Brigand", Brigand, 3, &[IronAxe], 13, 3),
-                e("Hexer", Mage, 3, &[Gloom], 14, 2),
-                Unit::generic("Grell", Fighter, Team::Enemy, 7, &[SteelAxe, HandAxe], p(14, 7)).boss(),
+                // Eased after playtesting: fewer, weaker brigands; no Hexer; one late reinforcement.
+                e("Brigand", Brigand, 2, &[IronAxe], 5, 3),
+                e("Brigand", Brigand, 2, &[IronAxe], 6, 7),
+                e("Brigand", Brigand, 3, &[HandAxe], 9, 4),
+                e("Archer", Archer, 2, &[ShortBow], 8, 6),
+                // Dain is a reluctant hire: he holds his ground instead of hunting Kael.
+                Unit::new("Dain", Mercenary, Team::Enemy, 5, s(23, 7, 11, 10, 4, 5, 1), s(80, 40, 55, 55, 30, 25, 15), &[SteelSword], p(8, 5)).talkable().with_ai(AiMode::Guard),
+                e("Brigand", Brigand, 3, &[IronAxe], 12, 6),
+                e("Brigand", Brigand, 2, &[IronAxe], 13, 3),
+                Unit::generic("Grell", Fighter, Team::Enemy, 6, &[SteelAxe, HandAxe], p(14, 7)).boss(),
             ],
-            reinforcements: vec![(4, e("Brigand", Brigand, 4, &[IronAxe], 15, 10)), (4, e("Brigand", Brigand, 4, &[IronAxe], 15, 0))],
+            reinforcements: vec![(5, e("Brigand", Brigand, 3, &[IronAxe], 15, 10))],
             villages: vec![(p(6, 2), Reward::Item(Elixir)), (p(13, 8), Reward::Gold(1000))],
             },
             goal: Goal::Rout,
@@ -590,7 +591,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                     l("Dain", "...Ha. Fair enough. My sword is yours, Ashford."),
                 ],
             )],
-            reward_gold: 1500,
+            reward_gold: 2200,
         },
         2 => ChapterDef {
             title: "Hollowmere Must Stand",
@@ -612,24 +613,22 @@ fn chapter_base(n: usize) -> ChapterDef {
             starts: vec![p(7, 7), p(8, 7), p(6, 7), p(9, 7), p(7, 8), p(8, 8), p(6, 8), p(9, 8), p(7, 9), p(8, 9)],
             enemies: vec![
                 e("Brigand", Brigand, 4, &[IronAxe], 2, 1),
-                e("Brigand", Brigand, 4, &[SteelAxe], 13, 1),
+                e("Brigand", Brigand, 4, &[IronAxe], 13, 1),
                 e("Fighter", Fighter, 3, &[IronAxe], 7, 1),
                 e("Soldier", Soldier, 4, &[IronLance], 4, 0),
                 e("Soldier", Soldier, 4, &[Javelin], 11, 0),
                 e("Archer", Archer, 3, &[ShortBow], 1, 2),
                 e("Archer", Archer, 3, &[ShortBow], 14, 2),
-                e("Knight", Knight, 4, &[IronLance], 8, 2),
-                Unit::generic("Sable", Mercenary, Team::Enemy, 6, &[SteelSword], p(8, 0)),
+                e("Knight", Knight, 3, &[IronLance], 8, 2),
+                Unit::generic("Sable", Mercenary, Team::Enemy, 5, &[IronSword], p(8, 0)),
             ],
+            // Eased after playtesting: 5 reinforcements instead of 8, and only one from behind.
             reinforcements: vec![
                 (2, e("Brigand", Brigand, 3, &[IronAxe], 0, 5)),
-                (2, e("Brigand", Brigand, 3, &[IronAxe], 15, 5)),
-                (3, e("Soldier", Soldier, 4, &[IronLance], 0, 9)),
-                (3, e("Soldier", Soldier, 4, &[IronLance], 15, 9)),
-                (4, e("Fighter", Fighter, 4, &[HandAxe], 7, 11)),
-                (4, e("Mage", Mage, 4, &[Ember], 8, 11)),
-                (5, e("Mercenary", Mercenary, 5, &[IronSword], 0, 2)),
-                (5, e("Mercenary", Mercenary, 5, &[IronSword], 15, 2)),
+                (3, e("Soldier", Soldier, 3, &[IronLance], 15, 9)),
+                (4, e("Brigand", Brigand, 3, &[IronAxe], 15, 5)),
+                (5, e("Fighter", Fighter, 3, &[HandAxe], 7, 11)),
+                (5, e("Mercenary", Mercenary, 4, &[IronSword], 0, 2)),
             ],
             villages: vec![
                 (p(4, 3), Reward::Item(Vulnerary)),
@@ -655,7 +654,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                 l("Kael", "If we take Saltmarsh, we cut their supply line to the south. We march at dawn."),
             ],
             talks: vec![],
-            reward_gold: 2000,
+            reward_gold: 2600,
         },
         3 => ChapterDef {
             title: "Saltmarsh Keep",
@@ -676,22 +675,22 @@ fn chapter_base(n: usize) -> ChapterDef {
             ],
             starts: vec![p(4, 10), p(5, 10), p(4, 11), p(5, 11), p(3, 10), p(6, 10), p(3, 9), p(2, 9), p(7, 10), p(6, 11)],
             enemies: vec![
-                e("Soldier", Soldier, 5, &[SteelLance], 12, 3),
-                e("Soldier", Soldier, 5, &[IronLance], 13, 4),
-                e("Mage", Mage, 5, &[Ember], 12, 1),
-                e("Archer", Archer, 5, &[SteelBow], 13, 2),
-                e("Fighter", Fighter, 5, &[SteelAxe], 8, 4),
-                e("Brigand", Brigand, 5, &[HandAxe], 5, 3),
-                e("Mercenary", Mercenary, 5, &[IronSword], 9, 7),
-                e("Mercenary", Mercenary, 4, &[IronSword], 10, 7),
-                e("Archer", Archer, 5, &[ShortBow], 12, 8),
-                Unit::new("Ilse", Mage, Team::Enemy, 6, s(20, 9, 8, 8, 4, 3, 8), s(55, 60, 50, 50, 35, 15, 50), &[Spark, Ember], p(10, 2)).talkable(),
-                Unit::generic("Hask", Knight, Team::Enemy, 8, &[SteelLance, Javelin], p(14, 1)).boss(),
+                // Eased after playtesting: lower levels, fewer steel weapons, one archer less.
+                e("Soldier", Soldier, 4, &[IronLance], 12, 3),
+                e("Soldier", Soldier, 4, &[IronLance], 13, 4),
+                e("Mage", Mage, 4, &[Ember], 12, 1),
+                e("Archer", Archer, 4, &[ShortBow], 13, 2),
+                e("Fighter", Fighter, 4, &[SteelAxe], 8, 4),
+                e("Brigand", Brigand, 4, &[HandAxe], 5, 3),
+                e("Mercenary", Mercenary, 4, &[IronSword], 9, 7),
+                e("Mercenary", Mercenary, 3, &[IronSword], 10, 7),
+                // Ilse serves the Legion unwillingly: she holds her post rather than charge.
+                Unit::new("Ilse", Mage, Team::Enemy, 6, s(20, 9, 8, 8, 4, 3, 8), s(55, 60, 50, 50, 35, 15, 50), &[Spark, Ember], p(10, 2)).talkable().with_ai(AiMode::Guard),
+                Unit::generic("Hask", Knight, Team::Enemy, 7, &[SteelLance, Javelin], p(14, 1)).boss(),
             ],
             reinforcements: vec![
-                (5, e("Soldier", Soldier, 5, &[IronLance], 15, 6)),
-                (5, e("Soldier", Soldier, 5, &[IronLance], 15, 7)),
-                (7, e("Knight", Knight, 5, &[IronLance], 15, 6)),
+                (6, e("Soldier", Soldier, 4, &[IronLance], 15, 6)),
+                (8, e("Knight", Knight, 4, &[IronLance], 15, 6)),
             ],
             villages: vec![(p(8, 10), Reward::Item(MasterSeal))],
             },
@@ -720,7 +719,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                     l("Ilse", "...Words are cheap. But yours sound true. Fine. I'm with you."),
                 ],
             )],
-            reward_gold: 2500,
+            reward_gold: 3000,
         },
         4 => ChapterDef {
             title: "The Drowned Road",
@@ -728,15 +727,17 @@ fn chapter_base(n: usize) -> ChapterDef {
             goal: Goal::Boss,
             field: Field::Generated {
                 spec: spec(Tier::Medium, 501, Theme::Marsh, Layout::March, false, false, 3, 2),
+                // Eased after testing (fog makes every enemy a surprise): 9 instead of 13,
+                // and one late pair of reinforcements instead of two.
                 squads: vec![
-                    sq("Brigand", Brigand, 5, &[IronAxe], 4, Front),
-                    sq("Soldier", Soldier, 5, &[IronLance], 3, Mid),
+                    sq("Brigand", Brigand, 5, &[IronAxe], 3, Front),
+                    sq("Soldier", Soldier, 5, &[IronLance], 2, Mid),
                     sq("Archer", Archer, 5, &[ShortBow], 2, Mid),
-                    guard("Mage", Mage, 5, &[Ember], 2, Rear),
-                    guard("Fighter", Fighter, 6, &[SteelAxe], 2, Rear),
+                    guard("Mage", Mage, 5, &[Ember], 1, Rear),
+                    guard("Fighter", Fighter, 6, &[SteelAxe], 1, Rear),
                 ],
-                named: vec![(boss("Oskar", Fighter, 9, &[SteelAxe, HandAxe]), Rear)],
-                reinforcements: vec![(4, sq("Brigand", Brigand, 5, &[IronAxe], 2, Edge)), (6, sq("Brigand", Brigand, 6, &[HandAxe], 2, Edge))],
+                named: vec![(boss("Oskar", Fighter, 8, &[SteelAxe, HandAxe]), Rear)],
+                reinforcements: vec![(6, sq("Brigand", Brigand, 5, &[IronAxe], 2, Edge))],
                 rewards: vec![Reward::Item(Vulnerary), Reward::Gold(1500), Reward::Item(SteelSword)],
             },
             joins: vec![ally("Wren", Cleric, 5, s(19, 7, 6, 10, 8, 3, 9), s(55, 50, 35, 60, 55, 15, 50), &[Mend, Vulnerary])],
@@ -959,7 +960,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                     l("Rhea", "...Then my blade belongs to the March. Let's take back Dawnhold."),
                 ],
             )],
-            reward_gold: 4500,
+            reward_gold: 4000,
         },
         10 => ChapterDef {
             title: "Throne of Ash",
@@ -997,7 +998,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                 l("", "END OF ACT I"),
             ],
             talks: vec![],
-            reward_gold: 6000,
+            reward_gold: 5000,
         },
         11 => ChapterDef {
             title: "The Frostmarch",
@@ -1037,7 +1038,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                 l("", "The storm breaks. Beyond the moor, half buried in ice, the Vault of Embers waits."),
             ],
             talks: vec![],
-            reward_gold: 5000,
+            reward_gold: 4500,
         },
         12 => ChapterDef {
             title: "Vault of Embers",
@@ -1082,7 +1083,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                     l("Seren", "Very well. The keeper goes wherever the Heart goes."),
                 ],
             )],
-            reward_gold: 5000,
+            reward_gold: 4500,
         },
         13 => ChapterDef {
             title: "The Shattered Coast",
@@ -1114,7 +1115,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                 l("Kael", "Vaelith's citadel. The Hollow Bastion. One more wall."),
             ],
             talks: vec![],
-            reward_gold: 6000,
+            reward_gold: 5000,
         },
         14 => ChapterDef {
             title: "The Hollow Bastion",
@@ -1146,7 +1147,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                 l("Seren", "The Heart is burning hotter. Vaelith's throne lies just beyond these halls."),
             ],
             talks: vec![],
-            reward_gold: 6000,
+            reward_gold: 5000,
         },
         _ => ChapterDef {
             title: "Heart of Winter",
@@ -1218,6 +1219,12 @@ pub struct Campaign {
     /// Shared item storage at camp.
     #[serde(default)]
     pub convoy: Vec<Item>,
+    /// Day number (days since 1970) whose Daily Challenge was won.
+    #[serde(default)]
+    pub daily_done: Option<u64>,
+    /// The battle in progress is that day's Daily Challenge.
+    #[serde(default)]
+    pub daily_pending: Option<u64>,
     /// A skirmish was already fought during this camp (one per chapter break).
     #[serde(default)]
     pub skirmish_used: bool,
@@ -1281,6 +1288,9 @@ impl Feature {
 }
 
 pub const CONVOY_MAX: usize = 100;
+/// Daily Challenge bonus: this much gold plus 150 per army level, and an Elixir.
+pub const DAILY_GOLD_BASE: i32 = 1000;
+
 pub const ARMY_MAX: usize = 50;
 
 /// A mercenary for hire at camp.
@@ -1325,22 +1335,35 @@ impl Difficulty {
     }
 }
 
-/// Adjusts an enemy for difficulty and New Game+ cycles.
-pub fn toughen(u: &mut Unit, d: Difficulty, ng: u32) {
+/// Adjusts an enemy for difficulty and New Game+ cycles. Hard builds up in three
+/// steps (Chapters 1-3, 4-6, then 7 onward) so the army has time to grow.
+pub fn toughen(u: &mut Unit, d: Difficulty, ng: u32, chapter: usize) {
     let mut st = u.stats.to_array();
     match d {
         Difficulty::Easy => {
-            st[0] = st[0] * 85 / 100;
-            for v in st.iter_mut().skip(1).take(3) {
-                *v = (*v - 1).max(0);
-            }
+            // Clearly gentler than Normal: less HP, weaker and less accurate hits.
+            st[0] = st[0] * 75 / 100;
+            st[1] = (st[1] - 2).max(0);
+            st[2] = (st[2] - 2).max(0);
+            st[3] = (st[3] - 1).max(0);
+            st[5] = (st[5] - 1).max(0);
         }
         Difficulty::Normal => {}
+        Difficulty::Hard if chapter < 3 => {
+            st[0] = st[0] * 105 / 100;
+            st[1] += 1;
+        }
+        Difficulty::Hard if chapter < 6 => {
+            st[0] = st[0] * 110 / 100;
+            st[1] += 1;
+            st[2] += 1;
+            st[3] += 1;
+        }
         Difficulty::Hard => {
-            st[0] = st[0] * 115 / 100;
+            st[0] = st[0] * 120 / 100;
             st[1] += 2;
             st[2] += 2;
-            st[3] += 1;
+            st[3] += 2;
             st[5] += 1;
         }
     }
@@ -1383,6 +1406,8 @@ impl Campaign {
             ng_plus: 0,
             convoy: Vec::new(),
             skirmish_used: false,
+            daily_done: None,
+            daily_pending: None,
             hired: Vec::new(),
             suspended: None,
             ratings: Vec::new(),
@@ -1455,6 +1480,7 @@ impl Campaign {
             return None;
         }
         self.skirmish_used = true;
+        self.daily_pending = None;
         Some(self.skirmish(seed))
     }
 
@@ -1553,6 +1579,23 @@ impl Campaign {
         offers
     }
 
+    /// Orders the convoy: weapons by type (swords, lances, axes, bows, tomes, staves),
+    /// then healing items, seals and keys; same items together, fullest first.
+    pub fn sort_convoy(&mut self) {
+        use crate::logic::items::ItemKind;
+        let rank = |it: &Item| -> (u8, u8, usize, i32) {
+            let info = it.id.info();
+            let (group, sub) = match info.kind {
+                ItemKind::Weapon(w) => (0, w.kind as u8),
+                ItemKind::Heal(_) => (1, 0),
+                ItemKind::Seal => (2, 0),
+                ItemKind::Key(_) => (3, 0),
+            };
+            (group, sub, it.id as usize, -it.uses)
+        };
+        self.convoy.sort_by_key(rank);
+    }
+
     /// Hires offer `i` from `hire_offers`.
     pub fn hire(&mut self, i: usize) -> Result<String, &'static str> {
         let offer = self.hire_offers().into_iter().nth(i).ok_or("No such mercenary.")?;
@@ -1573,7 +1616,7 @@ impl Campaign {
     }
 
     fn harden(&self, u: &mut Unit) {
-        toughen(u, self.difficulty, self.ng_plus);
+        toughen(u, self.difficulty, self.ng_plus, self.chapter);
         if self.ng_plus > 0 {
             u.level = (u.level + 3 * self.ng_plus as i32).min(super::unit::MAX_LEVEL);
         }
@@ -1643,6 +1686,42 @@ impl Campaign {
     pub fn finish_skirmish(&mut self, b: &Battle) {
         self.merge_units(b);
         self.gold += b.gold + 400 + 60 * self.army_level();
+        // A won Daily Challenge pays its bonus once for that day.
+        if let Some(day) = self.daily_pending.take() {
+            if self.daily_done != Some(day) {
+                self.daily_done = Some(day);
+                self.gold += DAILY_GOLD_BASE + 150 * self.army_level();
+                let elixir = Item::new(ItemId::Elixir);
+                if self.convoy.len() < CONVOY_MAX {
+                    self.convoy.push(elixir);
+                } else {
+                    self.gold += super::items::sell_price(&elixir);
+                }
+            }
+        }
+    }
+
+    /// Whether today's Daily Challenge can still pay its bonus.
+    pub fn daily_open(&self, day: u64) -> bool {
+        self.unlocked(Feature::Skirmish) && self.daily_done != Some(day)
+    }
+
+    /// Today's Daily Challenge: the same map for everyone on `day`, with enemies two
+    /// levels stronger than a normal skirmish. Losing it may be retried the same day.
+    pub fn start_daily(&mut self, day: u64) -> Option<Battle> {
+        if !self.daily_open(day) {
+            return None;
+        }
+        self.daily_pending = Some(day);
+        let mut b = self.skirmish(0xDA17_0000 ^ day.wrapping_mul(2_654_435_761));
+        let mut rng = Rng::new(day);
+        for u in b.units.iter_mut().filter(|u| u.team == Team::Enemy) {
+            for _ in 0..2 {
+                u.level_up(&mut rng);
+            }
+            u.hp = u.stats.hp;
+        }
+        Some(b)
     }
 
     /// Gold staked on an arena bout for army unit `idx`.
@@ -1970,6 +2049,33 @@ mod tests {
     use super::*;
     use crate::logic::battle::Outcome;
     use std::collections::HashSet;
+
+    #[test]
+    fn daily_challenge_pays_once_per_day() {
+        let mut c = Campaign::new(false);
+        c.chapter = 3;
+        c.begin_chapter();
+        let day = 20_000;
+        assert!(c.daily_open(day));
+        let a = c.start_daily(day).unwrap();
+        let b = c.start_daily(day).unwrap();
+        assert_eq!(a.map.width, b.map.width, "same map all day");
+        let gold = c.gold;
+        c.finish_skirmish(&a);
+        assert!(c.gold > gold + DAILY_GOLD_BASE, "bonus paid");
+        assert!(c.convoy.iter().any(|i| i.id == ItemId::Elixir));
+        assert!(!c.daily_open(day) && c.start_daily(day).is_none(), "once per day");
+        assert!(c.daily_open(day + 1), "a new challenge tomorrow");
+    }
+
+    #[test]
+    fn convoy_sorts_by_type() {
+        let mut c = Campaign::new(false);
+        c.convoy = vec![Item::new(ItemId::Vulnerary), Item::new(ItemId::IronAxe), Item::new(ItemId::IronSword), Item::new(ItemId::MasterSeal), Item::new(ItemId::IronLance)];
+        c.sort_convoy();
+        let ids: Vec<ItemId> = c.convoy.iter().map(|i| i.id).collect();
+        assert_eq!(ids, vec![ItemId::IronSword, ItemId::IronLance, ItemId::IronAxe, ItemId::Vulnerary, ItemId::MasterSeal]);
+    }
 
     #[test]
     fn village_smiths_appear_in_several_chapters() {
@@ -2342,7 +2448,7 @@ mod tests {
         assert_eq!(c.army[0].hp, c.army[0].stats.hp, "healed between chapters");
         assert!(!c.army.iter().any(|u| u.name == "Tamsin"), "permadeath");
         assert_eq!(c.fallen, vec!["Tamsin".to_string()]);
-        assert_eq!(c.gold, 100 + 1200);
+        assert_eq!(c.gold, 100 + chapter(0).reward_gold);
         c.begin_chapter();
         c.begin_chapter();
         assert_eq!(c.army.iter().filter(|u| u.name == "Holt").count(), 1, "joins applied once");
@@ -2617,7 +2723,24 @@ mod sim {
                             continue;
                         }
                     }
-                    match decide(&b, id) {
+                    let action = decide(&b, id);
+                    // Seize maps: once the army has had two turns to clear the way,
+                    // the lord heads for the throne whenever he is not attacking.
+                    if let (Objective::Seize(throne), true, false) = (b.objective, b.units[id].is_lord && team == Team::Player && b.turn >= 3, matches!(action, AiAction::Attack { .. })) {
+                        let dist = crate::logic::pathfinding::distance_field(&b.map, &[throne], b.units[id].class.move_type());
+                        let reach = b.reach(id);
+                        if let Some(&dest) = reach.stoppable.iter().min_by_key(|p| dist.get(p).copied().unwrap_or(i32::MAX)) {
+                            b.move_unit(id, dest);
+                        }
+                        if b.can_seize(id) {
+                            b.seize(id);
+                        }
+                        if b.outcome() != Outcome::Ongoing {
+                            return (b.outcome(), b.turn, b.fallen.len());
+                        }
+                        continue;
+                    }
+                    match action {
                         AiAction::Attack { dest, target } => {
                             b.move_unit(id, dest);
                             b.attack(id, target);
@@ -2651,8 +2774,18 @@ mod sim {
     #[test]
     #[ignore]
     fn auto_battle_every_chapter() {
+        // EMBERFALL_SIM=2,5 limits the run to those chapters (1-based).
+        let only: Vec<usize> = std::env::var("EMBERFALL_SIM").map(|v| v.split(',').filter_map(|x| x.trim().parse::<usize>().ok()).collect()).unwrap_or_default();
         for n in 0..CHAPTER_COUNT {
-            let mut c = Campaign::new(false);
+            if !only.is_empty() && !only.contains(&(n + 1)) {
+                continue;
+            }
+            let diff = match std::env::var("EMBERFALL_SIM_DIFF").as_deref() {
+                Ok("easy") => Difficulty::Easy,
+                Ok("hard") => Difficulty::Hard,
+                _ => Difficulty::Normal,
+            };
+            let mut c = Campaign::new_with(false, diff);
             c.chapter = n;
             c.begin_chapter();
             // Give later chapters a plausibly-levelled army.
@@ -2679,15 +2812,32 @@ mod sim {
                 }
             }
             let mut wins = 0;
+            let (mut defeats, mut lost, mut turns) = (0, 0, 0);
             let mut summary = Vec::new();
-            for seed in 0..10 {
+            let runs: u64 = std::env::var("EMBERFALL_SIM_RUNS").ok().and_then(|v| v.parse().ok()).unwrap_or(10);
+            for seed in 0..runs {
                 let (o, t, f) = run(&c, seed);
                 if o == Outcome::Victory {
                     wins += 1;
+                    turns += t;
                 }
+                if o == Outcome::Defeat {
+                    defeats += 1;
+                }
+                lost += f;
                 summary.push(format!("{:?}@{}({}lost)", o, t, f));
             }
-            println!("chapter {}: {} wins/10  {}", n + 1, wins, summary.join(" "));
+            println!("chapter {}: {} wins/{}  {}", n + 1, wins, runs, summary.join(" "));
+            // Machine-readable: CSV,chapter,wins,defeats,unfinished,avg units lost,avg turns to win
+            println!(
+                "CSV,{},{},{},{},{:.1},{}",
+                n + 1,
+                wins,
+                defeats,
+                runs as usize - wins - defeats,
+                lost as f32 / runs as f32,
+                if wins > 0 { format!("{:.1}", turns as f32 / wins as f32) } else { "-".into() }
+            );
         }
     }
 }
@@ -2929,7 +3079,7 @@ fn new_chapter(n: usize) -> ChapterDef {
                 l("", "She points south, to a green smudge on the horizon: the Oasis of Kesh, where the Legion holds the only water for a hundred miles."),
             ],
             talks: vec![],
-            reward_gold: 4500,
+            reward_gold: 4000,
         },
         14 => ChapterDef {
             title: "Oasis of Knives",
@@ -2975,7 +3125,7 @@ fn new_chapter(n: usize) -> ChapterDef {
                     l("Nadira", "...Very well. If you lie, I'll know from the sky."),
                 ],
             )],
-            reward_gold: 4800,
+            reward_gold: 4200,
         },
         15 => ChapterDef {
             title: "The Ashen Gate",
@@ -3007,7 +3157,7 @@ fn new_chapter(n: usize) -> ChapterDef {
                 l("", "The gate falls. Beyond it, the road climbs to the Ember Throne, where the Dawn Flame's brazier stands cold."),
             ],
             talks: vec![],
-            reward_gold: 5200,
+            reward_gold: 4500,
         },
         17 => ChapterDef {
             title: "Cinder Exodus",
@@ -3048,7 +3198,7 @@ fn new_chapter(n: usize) -> ChapterDef {
                 l("", "END OF ACT III"),
             ],
             talks: vec![],
-            reward_gold: 5000,
+            reward_gold: 4500,
         },
         21 => ChapterDef {
             title: "The Last Lighthouse",
@@ -3094,7 +3244,7 @@ fn new_chapter(n: usize) -> ChapterDef {
                     l("Halvard", "...I'll follow the warm light. Lead on."),
                 ],
             )],
-            reward_gold: 6000,
+            reward_gold: 5000,
         },
         _ => unreachable!("chapter {} is reused from the original campaign", n),
     }

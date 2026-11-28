@@ -72,7 +72,9 @@ impl Script {
 
 /// `EMBERFALL_MAPS=<dir>`: renders every chapter's map with its starting units to
 /// `<dir>/chapter_NN.png` (the army as it stands at that point in the story), then exits.
+/// With `EMBERFALL_MAP_UNITS=0` the maps are drawn empty (terrain only).
 pub async fn render_all_maps(dir: &str) {
+    let units = std::env::var("EMBERFALL_MAP_UNITS").map_or(true, |v| v != "0");
     use crate::logic::campaign::{Campaign, CHAPTER_COUNT};
     use crate::ui::gfx::{self, UnitLook};
     let mut c = Campaign::new_with(false, crate::logic::campaign::Difficulty::Normal);
@@ -87,7 +89,7 @@ pub async fn render_all_maps(dir: &str) {
         for _ in 0..3 {
             clear_background(Color::from_rgba(16, 16, 30, 255));
             gfx::draw_terrain_map(mw, mh, (0, 0, mw - 1, mh - 1), |x, y| b.map.at(crate::logic::Pos::new(x, y)), |x, y| Rect::new(ox + x as f32 * tile, oy + y as f32 * tile, tile, tile), |_, _| false, 0.0);
-            for u in b.units.iter().filter(|u| u.alive) {
+            for u in b.units.iter().filter(|u| u.alive && units) {
                 let (x, y) = (ox + u.pos.x as f32 * tile, oy + u.pos.y as f32 * tile);
                 gfx::draw_unit(UnitLook::of(u), x, y, tile, false, 1.0, false);
                 if u.is_boss {
@@ -99,7 +101,7 @@ pub async fn render_all_maps(dir: &str) {
         // Draw once more and grab it before presenting.
         clear_background(Color::from_rgba(16, 16, 30, 255));
         gfx::draw_terrain_map(mw, mh, (0, 0, mw - 1, mh - 1), |x, y| b.map.at(crate::logic::Pos::new(x, y)), |x, y| Rect::new(ox + x as f32 * tile, oy + y as f32 * tile, tile, tile), |_, _| false, 0.0);
-        for u in b.units.iter().filter(|u| u.alive) {
+        for u in b.units.iter().filter(|u| u.alive && units) {
             let (x, y) = (ox + u.pos.x as f32 * tile, oy + u.pos.y as f32 * tile);
             gfx::draw_unit(UnitLook::of(u), x, y, tile, false, 1.0, false);
             if u.is_boss {
@@ -148,4 +150,60 @@ pub async fn render_sprite_sheet(path: &str) {
     }
     draw();
     get_screen_data().export_png(path);
+}
+
+/// `EMBERFALL_SPRITE_DIR=<dir>`: saves every class's map sprite for each team
+/// (blue player, red enemy, green ally) as `<dir>/<class>_<team>.png` on a magenta
+/// key colour (made transparent afterwards by scripts/key-sprites.py), then exits.
+pub async fn render_sprite_files(dir: &str) {
+    use crate::logic::items::ItemId;
+    use crate::logic::unit::{Class, Team, WeaponKind};
+    use crate::ui::gfx::{self, UnitLook};
+    let classes = Class::all();
+    let teams = [(Team::Player, "player"), (Team::Enemy, "enemy"), (Team::Ally, "ally")];
+    let s = (screen_height() / (teams.len() as f32 + 0.5)).min(screen_width() / 9.0).floor().min(160.0);
+    let per_row = (screen_width() / s).floor() as usize;
+    // Draw in batches that fit the window; grab each cell from the screenshot.
+    let mut k0 = 0;
+    while k0 < classes.len() {
+        let batch: Vec<Class> = classes.iter().copied().skip(k0).take(per_row).collect();
+        let draw = || {
+            clear_background(Color::from_rgba(255, 0, 255, 255));
+            for (i, c) in batch.iter().enumerate() {
+                for (row, (team, _)) in teams.iter().enumerate() {
+                    let item = match c.info().kinds.first() {
+                        Some(WeaponKind::Lance) => ItemId::IronLance,
+                        Some(WeaponKind::Axe) => ItemId::IronAxe,
+                        Some(WeaponKind::Bow) => ItemId::ShortBow,
+                        Some(WeaponKind::Magic) => ItemId::Ember,
+                        Some(WeaponKind::Staff) => ItemId::Mend,
+                        _ => ItemId::IronSword,
+                    };
+                    let u = crate::logic::unit::Unit::generic(c.name(), *c, *team, 5, &[item], crate::logic::Pos::new(0, 0));
+                    gfx::draw_unit(UnitLook::of(&u), i as f32 * s, row as f32 * s, s, false, 1.0, false);
+                }
+            }
+        };
+        for _ in 0..3 {
+            draw();
+            next_frame().await;
+        }
+        draw();
+        let shot = get_screen_data();
+        let (sw, sh) = (shot.width as f32, shot.height as f32);
+        // The screenshot may be at a different scale than logical pixels (HiDPI).
+        let scale = sw / screen_width();
+        for (i, c) in batch.iter().enumerate() {
+            for (row, (_, tname)) in teams.iter().enumerate() {
+                let x = (i as f32 * s * scale).round();
+                // Screen data rows run bottom-up.
+                let y = (sh - (row as f32 + 1.0) * s * scale).round();
+                let cell = shot.sub_image(Rect::new(x, y.max(0.0), (s * scale).round(), (s * scale).round()));
+                let name = c.name().to_lowercase().replace(' ', "_");
+                cell.export_png(&format!("{}/{}_{}.png", dir, name, tname));
+            }
+        }
+        next_frame().await;
+        k0 += per_row;
+    }
 }

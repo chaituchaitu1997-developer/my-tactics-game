@@ -25,6 +25,10 @@ use crate::logic::Pos;
 
 pub enum BattleExit {
     Stay,
+    /// Save the battle in progress to this slot (the App builds the snapshot).
+    SaveTo(usize),
+    /// Load a saved game.
+    Load(Box<crate::logic::campaign::Campaign>),
     Victory,
     Retry,
     Title,
@@ -175,6 +179,12 @@ pub struct BattleScreen {
     show_danger: bool,
     /// End Turn was tapped (needed when Auto End Turn is off).
     end_requested: bool,
+    /// The top-right Menu (Range, zoom, minimap) is unfolded.
+    tools_open: bool,
+    /// Last unit picked by the Next Unit button (cycles through those still to act).
+    next_pick: Option<usize>,
+    /// The Save / Load screen, when open.
+    saves: Option<super::saves::SaveMenu>,
     /// Where the trading unit started its move (Cancel returns there).
     trade_origin: Option<Pos>,
     /// First-battle tutorial step (0 = off, 1..=5 active, 6 = finished).
@@ -184,6 +194,11 @@ pub struct BattleScreen {
     pub tips_new: Vec<String>,
     /// Steps shown during this battle (kept, unlike the tips_new outbox).
     shown_here: Vec<String>,
+    /// Tutorial tips the player tapped away, and the one fading out (id, start time).
+    tips_dismissed: Vec<String>,
+    tip_fade: Option<(String, f32)>,
+    /// The tip on screen and when it first appeared.
+    tip_since: Option<(String, f32)>,
     /// Set when a new player phase begins (the app saves the battle then).
     checkpoint: bool,
     /// Minimap shown on large maps (toggle).
@@ -278,6 +293,9 @@ impl BattleScreen {
             inspect_range: None,
             show_danger: false,
             end_requested: false,
+            tools_open: false,
+            next_pick: None,
+            saves: None,
             trade_origin: None,
             show_minimap: true,
             checkpoint: true,
@@ -285,6 +303,9 @@ impl BattleScreen {
             tips_seen: Vec::new(),
             tips_new: Vec::new(),
             shown_here: Vec::new(),
+            tips_dismissed: Vec::new(),
+            tip_fade: None,
+            tip_since: None,
             menu_t: 0.0,
             menu_kind: 0,
             danger: None,
@@ -301,7 +322,7 @@ impl BattleScreen {
         };
         if let Some(lord) = s.b.units.iter().find(|u| u.is_lord) {
             let l = Layout::compute(s.b.map.width, s.b.map.height, s.zoom, Vec2::ZERO);
-            s.cam = l.centred_on(pv(lord.pos));
+            s.cam = l.centred_loose(pv(lord.pos));
         }
         s.sync_vis();
         for a in s.vis_alpha.iter_mut() {
@@ -330,7 +351,7 @@ impl BattleScreen {
     }
 
     /// Shows the current tutorial hint and advances when the player does what it asks.
-    fn tutorial_hint(&mut self, lay: &Layout) {
+    fn tutorial_hint(&mut self, lay: &Layout, touched: bool) {
         if self.tutorial == 0 || self.tutorial >= 6 || !self.fx.is_empty() {
             return;
         }
@@ -362,26 +383,64 @@ impl BattleScreen {
             5 if matches!(self.mode, Mode::Idle) => ("Tip: tap an enemy to see how far it can move and attack. Keep Kael out of trouble: if he falls, the battle is lost.", None),
             _ => return,
         };
+        if self.tips_dismissed.contains(&id) && self.tip_fade.as_ref().is_none_or(|(f, _)| *f != id) {
+            return; // tapped away
+        }
         if !self.shown_here.contains(&id) {
             self.shown_here.push(id.clone());
-            self.tips_new.push(id);
+            self.tips_new.push(id.clone());
         }
+        // Any touch fades the tip out (the touch still does its normal job).
+        const FADE: f32 = 0.35;
+        if self.tip_since.as_ref().is_none_or(|(s, _)| *s != id) {
+            self.tip_since = Some((id.clone(), self.time));
+        }
+        // The touch that brings a new step up must not dismiss it at once.
+        let settled = self.tip_since.as_ref().is_some_and(|(_, t)| self.time - t > 0.25);
+        if touched && settled && !self.tips_dismissed.contains(&id) {
+            self.tips_dismissed.push(id.clone());
+            self.tip_fade = Some((id.clone(), self.time));
+        }
+        let alpha = match &self.tip_fade {
+            Some((f, t0)) if *f == id => {
+                let k = 1.0 - (self.time - t0) / FADE;
+                if k <= 0.0 {
+                    self.tip_fade = None;
+                    return;
+                }
+                k
+            }
+            _ => 1.0,
+        };
         let w = (screen_width() * 0.5).max(u * 20.0).min(screen_width() - u * 2.0);
         let lines = wrap(text_s, w - u * 2.4, u * 0.85);
         let h = u * 1.4 + lines.len() as f32 * u * 1.05;
         let r = Rect::new((screen_width() - w) / 2.0, screen_height() * 0.16, w, h);
         let pulse = (self.time * 4.0).sin() * 0.5 + 0.5;
-        window(r, 0.96);
-        draw_rectangle_lines(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, 3.0, Color::new(1.0, 0.85, 0.35, 0.5 + pulse * 0.5));
+        window(r, 0.96 * alpha);
+        draw_rectangle_lines(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, 3.0, Color::new(1.0, 0.85, 0.35, (0.5 + pulse * 0.5) * alpha));
+        let ink = Color::new(INK.r, INK.g, INK.b, alpha);
         for (k, l) in lines.iter().enumerate() {
-            text(l, r.x + u * 1.2, r.y + u * 1.4 + k as f32 * u * 1.05, u * 0.85, INK);
+            text(l, r.x + u * 1.2, r.y + u * 1.4 + k as f32 * u * 1.05, u * 0.85, ink);
         }
         if let Some(tp) = target {
             // Bouncing arrow pointing at the target.
             let bounce = pulse * u * 0.6;
             let (ax, ay) = (tp.x, tp.y - u * 2.4 - bounce);
-            draw_triangle(vec2(ax - u * 0.8, ay - u * 0.9), vec2(ax + u * 0.8, ay - u * 0.9), vec2(ax, ay), Color::new(0.2, 0.1, 0.0, 1.0));
-            draw_triangle(vec2(ax - u * 0.6, ay - u * 0.8), vec2(ax + u * 0.6, ay - u * 0.8), vec2(ax, ay - u * 0.1), ACCENT);
+            draw_triangle(vec2(ax - u * 0.8, ay - u * 0.9), vec2(ax + u * 0.8, ay - u * 0.9), vec2(ax, ay), Color::new(0.2, 0.1, 0.0, alpha));
+            draw_triangle(vec2(ax - u * 0.6, ay - u * 0.8), vec2(ax + u * 0.6, ay - u * 0.8), vec2(ax, ay - u * 0.1), Color::new(ACCENT.r, ACCENT.g, ACCENT.b, alpha));
+        }
+    }
+
+    fn open_saves(&mut self) {
+        self.tools_open = false;
+        self.saves = Some(super::saves::SaveMenu::new(super::saves::SaveMode::Save, true, false));
+    }
+
+    /// Result of a Save requested from the Save / Load screen.
+    pub fn save_done(&mut self, n: usize, ok: bool) {
+        if let Some(m) = self.saves.as_mut() {
+            m.report(n, ok);
         }
     }
 
@@ -439,6 +498,7 @@ impl BattleScreen {
         self.sync_vis();
         self.update_music();
         let mut input = Input::poll();
+        let touched = input.touched();
         let mut lay = Layout::compute(self.b.map.width, self.b.map.height, self.zoom, self.cam);
 
         // Camera: drag to pan, otherwise glide towards the follow target.
@@ -475,6 +535,16 @@ impl BattleScreen {
         }
 
         self.draw_map(&lay);
+        if let Some(menu) = self.saves.as_mut() {
+            use super::saves::SaveResult;
+            match menu.draw(&mut input, None) {
+                SaveResult::Close | SaveResult::Quit => self.saves = None,
+                SaveResult::SaveTo(n) => return BattleExit::SaveTo(n),
+                SaveResult::Load(c) => return BattleExit::Load(c),
+                SaveResult::Stay => {}
+            }
+            return BattleExit::Stay;
+        }
         let mut exit = BattleExit::Stay;
         if let Mode::Status { unit, back } = self.mode {
             self.status_screen(unit, back, &mut input);
@@ -531,7 +601,7 @@ impl BattleScreen {
             self.handle_map_tap(&lay, &mut input);
         }
         self.draw_overlays(&lay);
-        self.tutorial_hint(&lay);
+        self.tutorial_hint(&lay, touched);
         if let Mode::Over { victory } = self.mode {
             if self.fx.is_empty() {
                 exit = self.over_screen(&lay, &mut input, victory);
@@ -593,7 +663,7 @@ impl BattleScreen {
         }
         if changed {
             let l = Layout::compute(self.b.map.width, self.b.map.height, self.zoom, Vec2::ZERO);
-            self.cam = centre - l.view_tiles() / 2.0;
+            self.cam = l.inside(centre - l.view_tiles() / 2.0);
             self.cam_target = None;
         }
     }
@@ -917,6 +987,7 @@ impl BattleScreen {
             return;
         }
         let Some(tap) = input.take() else { return };
+        self.tools_open = false;
         let Some((x, y)) = lay.tile_at(tap) else { return };
         let p = Pos::new(x, y);
         let mode = std::mem::replace(&mut self.mode, Mode::Idle);
@@ -1206,21 +1277,51 @@ impl BattleScreen {
                 self.end_requested = true;
                 self.inspect = None;
             }
+            // Jump to the next unit that hasn't acted yet.
             y += bh + u * 0.35;
-            let label = if self.show_danger { "Range: On" } else { "Range: Off" };
-            if button(input, Rect::new(x, y, bw, bh), label, ButtonStyle::Normal, u * 0.9) {
-                self.show_danger = !self.show_danger;
-                self.danger = None;
+            let waiting: Vec<usize> = self.b.living(Team::Player).filter(|&i| !self.b.units[i].done && !self.b.units[i].carried).collect();
+            let st = if waiting.is_empty() { ButtonStyle::Disabled } else { ButtonStyle::Normal };
+            if button(input, Rect::new(x, y, bw, bh), "Next Unit", st, u * 0.9) && !waiting.is_empty() {
+                let id = match self.next_pick {
+                    Some(last) => waiting.iter().copied().find(|&i| i > last).unwrap_or(waiting[0]),
+                    None => waiting[0],
+                };
+                self.next_pick = Some(id);
+                let p = self.b.units[id].pos;
+                self.cam_target = Some(lay.centred_on(pv(p)));
+                self.tools_open = false;
+                self.inspect = Some(p);
+                self.mode = self.tap_idle(p);
             }
+            // Everything else folds into one Menu button, so the corner stays clear.
             y += bh + u * 0.35;
-            self.zoom_buttons(lay, input, x + bw, y, bw);
-            if lay.scrollable() {
-                y += (u * 1.9).floor() + u * 0.35;
-                let label = if self.show_minimap { "Map: On" } else { "Map: Off" };
+            let label = if self.tools_open { "Menu  -" } else { "Menu  +" };
+            if button(input, Rect::new(x, y, bw, bh), label, ButtonStyle::Normal, u * 0.9) {
+                self.tools_open = !self.tools_open;
+            }
+            if self.tools_open {
+                y += bh + u * 0.35;
+                let label = if self.show_danger { "Range: On" } else { "Range: Off" };
                 if button(input, Rect::new(x, y, bw, bh), label, ButtonStyle::Normal, u * 0.9) {
-                    self.show_minimap = !self.show_minimap;
+                    self.show_danger = !self.show_danger;
+                    self.danger = None;
+                }
+                y += bh + u * 0.35;
+                if button(input, Rect::new(x, y, bw, bh), "Save / Load", ButtonStyle::Normal, u * 0.9) {
+                    self.open_saves();
+                }
+                y += bh + u * 0.35;
+                self.zoom_buttons(lay, input, x + bw, y, bw);
+                if lay.scrollable() {
+                    y += (u * 1.9).floor() + u * 0.35;
+                    let label = if self.show_minimap { "Map: On" } else { "Map: Off" };
+                    if button(input, Rect::new(x, y, bw, bh), label, ButtonStyle::Normal, u * 0.9) {
+                        self.show_minimap = !self.show_minimap;
+                    }
                 }
             }
+        } else {
+            self.tools_open = false;
         }
 
         // Selecting a unit: its windows and a Cancel button.
@@ -1292,29 +1393,7 @@ impl BattleScreen {
         for y in 0..self.b.map.height {
             for x in 0..self.b.map.width {
                 let p = Pos::new(x, y);
-                let c = match self.b.map.at(p) {
-                    Terrain::Plains | Terrain::Village => match self.b.biome {
-                        crate::logic::terrain::Biome::Snow => rgb(220, 228, 240),
-                        crate::logic::terrain::Biome::Desert => rgb(222, 190, 120),
-                        crate::logic::terrain::Biome::Ash => rgb(106, 96, 94),
-                        crate::logic::terrain::Biome::Autumn => rgb(146, 156, 74),
-                        crate::logic::terrain::Biome::Marsh => rgb(96, 128, 74),
-                        crate::logic::terrain::Biome::Meadow => rgb(96, 156, 70),
-                    },
-                    Terrain::Forest => match self.b.biome {
-                        crate::logic::terrain::Biome::Autumn => rgb(196, 100, 44),
-                        crate::logic::terrain::Biome::Ash => rgb(62, 54, 54),
-                        _ => rgb(40, 104, 52),
-                    },
-                    Terrain::Mountain => rgb(150, 124, 92),
-                    Terrain::Water => rgb(52, 98, 190),
-                    Terrain::Bridge => rgb(150, 110, 70),
-                    Terrain::Fort => rgb(170, 170, 176),
-                    Terrain::Wall | Terrain::Pillar => rgb(70, 70, 84),
-                    Terrain::Floor | Terrain::Gate | Terrain::Chest => rgb(128, 132, 146),
-                    Terrain::Door => rgb(110, 76, 44),
-                    Terrain::Throne => rgb(200, 160, 60),
-                };
+                let c = mini_color(self.b.map.at(p), self.b.biome);
                 let fogged = seen.as_ref().is_some_and(|v| !v.contains(&p));
                 let c = if fogged { Color::new(c.r * 0.45, c.g * 0.45, c.b * 0.55, 1.0) } else { c };
                 draw_rectangle(ox + x as f32 * cell, oy + y as f32 * cell, cell, cell, c);
@@ -1519,6 +1598,9 @@ impl BattleScreen {
                 if button(input, col.next(), label, ButtonStyle::Normal, u) {
                     self.show_danger = !self.show_danger;
                     self.danger = None;
+                }
+                if button(input, col.next(), "Save / Load", ButtonStyle::Normal, u) {
+                    self.open_saves();
                 }
                 if button(input, col.next(), "End Turn", ButtonStyle::Danger, u) {
                     for i in self.b.living(Team::Player).collect::<Vec<_>>() {
@@ -1855,8 +1937,30 @@ impl BattleScreen {
     }
 
 
+    /// Behind the map: the whole map stretched over the view, softened and darkened,
+    /// so dragging past an edge shows a blurred map instead of black.
+    fn draw_backdrop(&self, lay: &Layout) {
+        let m = &self.b.map;
+        let v = lay.view();
+        let (cw, ch) = (v.w / m.width as f32, v.h / m.height as f32);
+        // Three offset passes blend the blocks into each other (a cheap blur).
+        for (pass, (dx, dy, a)) in [(0.0, 0.0, 1.0), (0.5, 0.35, 0.45), (-0.4, -0.5, 0.35)].into_iter().enumerate() {
+            let grow = if pass == 0 { 1.0 } else { 1.6 };
+            for y in 0..m.height {
+                for x in 0..m.width {
+                    let c = mini_color(m.at(Pos::new(x, y)), self.b.biome);
+                    let rx = v.x + (x as f32 + dx - (grow - 1.0) / 2.0) * cw;
+                    let ry = v.y + (y as f32 + dy - (grow - 1.0) / 2.0) * ch;
+                    draw_rectangle(rx, ry, cw * grow + 1.0, ch * grow + 1.0, Color::new(c.r, c.g, c.b, a));
+                }
+            }
+        }
+        draw_rectangle(v.x, v.y, v.w, v.h, Color::new(0.03, 0.04, 0.1, 0.55));
+    }
+
     fn draw_map(&self, lay: &Layout) {
         gfx::set_biome(self.b.biome);
+        self.draw_backdrop(lay);
         let m = &self.b.map;
         let (vx0, vy0, vx1, vy1) = lay.visible();
         gfx::draw_terrain_map(
@@ -2723,5 +2827,32 @@ fn spell_colors(el: Element) -> (Color, Color) {
         Element::Thunder => (Color::new(1.0, 0.9, 0.2, 0.35), rgb(255, 250, 170)),
         Element::Dark => (Color::new(0.6, 0.2, 0.9, 0.35), rgb(220, 160, 255)),
         _ => (Color::new(1.0, 0.5, 0.1, 0.35), rgb(255, 210, 120)),
+    }
+}
+
+/// Flat colour of a terrain tile (minimap and the blurred backdrop past the map edge).
+fn mini_color(t: Terrain, biome: crate::logic::terrain::Biome) -> Color {
+    match t {
+        Terrain::Plains | Terrain::Village => match biome {
+            crate::logic::terrain::Biome::Snow => rgb(220, 228, 240),
+            crate::logic::terrain::Biome::Desert => rgb(222, 190, 120),
+            crate::logic::terrain::Biome::Ash => rgb(106, 96, 94),
+            crate::logic::terrain::Biome::Autumn => rgb(146, 156, 74),
+            crate::logic::terrain::Biome::Marsh => rgb(96, 128, 74),
+            crate::logic::terrain::Biome::Meadow => rgb(96, 156, 70),
+        },
+        Terrain::Forest => match biome {
+            crate::logic::terrain::Biome::Autumn => rgb(196, 100, 44),
+            crate::logic::terrain::Biome::Ash => rgb(62, 54, 54),
+            _ => rgb(40, 104, 52),
+        },
+        Terrain::Mountain => rgb(150, 124, 92),
+        Terrain::Water => rgb(52, 98, 190),
+        Terrain::Bridge => rgb(150, 110, 70),
+        Terrain::Fort => rgb(170, 170, 176),
+        Terrain::Wall | Terrain::Pillar => rgb(70, 70, 84),
+        Terrain::Floor | Terrain::Gate | Terrain::Chest => rgb(128, 132, 146),
+        Terrain::Door => rgb(110, 76, 44),
+        Terrain::Throne => rgb(200, 160, 60),
     }
 }

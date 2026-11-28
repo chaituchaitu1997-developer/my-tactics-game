@@ -7,6 +7,7 @@ pub mod gfx;
 pub mod portraits;
 pub mod profile;
 pub mod prep;
+pub mod saves;
 pub mod storage;
 pub mod story;
 pub mod widgets;
@@ -62,6 +63,12 @@ pub struct App {
     fade: f32,
     /// Page of the ending (0 = epilogue, then character endings).
     ending_page: usize,
+    /// A saved game chosen on a Save / Load screen, opened after this frame.
+    pending_load: Option<Box<Campaign>>,
+    /// The title screen's Load Game list, when open.
+    title_saves: Option<saves::SaveMenu>,
+    /// (when last checked, whether any save slot is used).
+    slots_checked: (f32, bool),
 }
 
 fn seed() -> u64 {
@@ -97,6 +104,9 @@ impl App {
             toasts: Vec::new(),
             fade: 1.0,
             ending_page: 0,
+            pending_load: None,
+            title_saves: None,
+            slots_checked: (0.0, false),
             time: 0.0,
         };
         app.apply_settings();
@@ -122,6 +132,20 @@ impl App {
             vibration: self.profile.vibration,
             auto_end: self.profile.auto_end,
         });
+    }
+
+    /// Opens a loaded game where it was saved (camp, or the battle in progress),
+    /// and makes it the automatic save too.
+    fn open_campaign(&mut self, mut c: Campaign) -> Screen {
+        c.begin_chapter();
+        let screen = match c.suspended.clone() {
+            Some(sv) => Screen::Battle(Box::new(BattleScreen::resume(sv.battle, sv.chapter, c.battle_scenes))),
+            None => Screen::Prep(Box::new(PrepScreen::new())),
+        };
+        storage::save(&c);
+        self.saved = Some(c.clone());
+        self.campaign = Some(c);
+        screen
     }
 
     fn start_battle(c: &Campaign) -> Screen {
@@ -182,6 +206,17 @@ impl App {
                         }
                         None => None,
                     },
+                    PrepExit::Daily => match c.start_daily(storage::today()) {
+                        Some(b) => {
+                            storage::save(c);
+                            Some(Screen::Battle(Box::new(BattleScreen::new(b, None, c.battle_scenes))))
+                        }
+                        None => None,
+                    },
+                    PrepExit::Load(loaded) => {
+                        self.pending_load = Some(loaded);
+                        None
+                    }
                     PrepExit::Title => {
                         storage::save(c);
                         self.saved = Some(c.clone());
@@ -214,6 +249,19 @@ impl App {
                     }
                     None
                 }
+                BattleExit::SaveTo(n) => {
+                    if let Some(c) = self.campaign.as_mut() {
+                        let mut snap = c.clone();
+                        snap.suspended = Some(crate::logic::campaign::Suspended { battle: b.battle().clone(), chapter: if b.is_skirmish() { None } else { Some(b.chapter()) } });
+                        let ok = storage::save_slot(n, &snap);
+                        b.save_done(n, ok);
+                    }
+                    None
+                }
+                BattleExit::Load(c) => {
+                    self.pending_load = Some(c);
+                    None
+                }
                 BattleExit::Title => {
                     if let Some(c) = self.campaign.as_mut() {
                         c.suspended = None;
@@ -225,6 +273,7 @@ impl App {
                 BattleExit::Camp => {
                     if let Some(c) = self.campaign.as_mut() {
                         c.suspended = None;
+                        c.daily_pending = None;
                         storage::save(c);
                     }
                     Some(Screen::Prep(Box::new(PrepScreen::new())))
@@ -270,6 +319,10 @@ impl App {
                 }
             },
             Screen::Ending => self.ending(),
+        };
+        let next = match self.pending_load.take() {
+            Some(c) => Some(self.open_campaign(*c)),
+            None => next,
         };
         if let Some(s) = next {
             self.screen = s;
@@ -643,6 +696,17 @@ impl App {
             TitleView::Main => {}
         }
 
+        if let Some(menu) = self.title_saves.as_mut() {
+            match menu.draw(&mut input, None) {
+                saves::SaveResult::Load(c) => {
+                    self.title_saves = None;
+                    self.pending_load = Some(c);
+                }
+                saves::SaveResult::Close | saves::SaveResult::Quit => self.title_saves = None,
+                _ => {}
+            }
+            return None;
+        }
         let mut next = None;
         if let Some(saved) = &self.saved {
             let ng = if saved.ng_plus > 0 { format!(" (NG+{})", saved.ng_plus) } else { String::new() };
@@ -700,8 +764,17 @@ impl App {
             self.view = TitleView::Settings;
         }
         y += bh + gap;
-        if button(&mut input, Rect::new(bx, y, full, bh), "How to Play", ButtonStyle::Normal, u) {
+        if button(&mut input, Rect::new(bx, y, half, bh), "How to Play", ButtonStyle::Normal, u) {
             self.view = TitleView::Help;
+        }
+        // Checked now and then, not every frame (it reads the slot files).
+        if self.time - self.slots_checked.0 > 2.0 || self.slots_checked.0 == 0.0 {
+            self.slots_checked = (self.time.max(0.001), (0..storage::SLOTS).any(|n| storage::slot_info(n).is_some()));
+        }
+        let any_slot = self.slots_checked.1;
+        let ls = if any_slot { ButtonStyle::Normal } else { ButtonStyle::Disabled };
+        if button(&mut input, Rect::new(bx + half + gap, y, half, bh), "Load Game", ls, u) && any_slot {
+            self.title_saves = Some(saves::SaveMenu::new(saves::SaveMode::Load, false, false));
         }
         next
     }

@@ -123,6 +123,11 @@ impl Input {
         }
     }
 
+    /// A tap (or long press) happened this frame, claimed or not.
+    pub fn touched(&self) -> bool {
+        self.tap.is_some() || self.long.is_some()
+    }
+
     pub fn take(&mut self) -> Option<Vec2> {
         self.tap.take()
     }
@@ -168,13 +173,29 @@ impl Layout {
         let vis_rows = [mh, 11.0, 8.0][zoom.min(ZOOM_LEVELS - 1)];
         // Zoomed in, small maps fill the width too (no empty side bars on wide phones).
         let tile = if zoom == 0 { fit } else { (area.h / vis_rows).max((area.w / mw).min(area.h / 7.0)).max(fit).floor() };
-        let map_w = (mw * tile).min(area.w);
-        let map_h = (mh * tile).min(area.h);
-        let ox = area.x + (area.w - map_w) / 2.0;
-        let oy = if landscape { area.y + (area.h - map_h) / 2.0 } else { area.y };
-        let max_cam = vec2((mw - map_w / tile).max(0.0), (mh - map_h / tile).max(0.0));
+        // The viewport is the whole play area. The camera may run a few tiles past each
+        // map edge, so tiles under the floating buttons and info boxes can always be
+        // dragged into the open (e.g. a boss in a corner).
+        let (map_w, map_h) = (area.w, area.h);
+        let (ox, oy) = (area.x, area.y);
+        let view = vec2(map_w / tile, map_h / tile);
+        let pad = vec2(u * 4.25 / tile, u * 3.5 / tile);
+        // When the whole map fits, it may slide far enough to clear the corner buttons
+        // and info boxes (which are about 8 units wide and 7 tall).
+        let fit_pad = vec2(u * 8.5 / tile, u * 7.0 / tile);
+        let range = |size: f32, v: f32, pad: f32, fit: f32| {
+            if size <= v {
+                // Smaller than the screen: centred, free to slide by `fit`.
+                let c = (size - v) / 2.0;
+                (c - fit.max(pad), c + fit.max(pad))
+            } else {
+                (-pad, size - v + pad)
+            }
+        };
+        let (x0, x1) = range(mw, view.x, pad.x, fit_pad.x);
+        let (y0, y1) = range(mh, view.y, pad.y, fit_pad.y);
         // Snap to whole pixels so tile edges land exactly.
-        let cam = (cam.clamp(Vec2::ZERO, max_cam) * tile).round() / tile;
+        let cam = (cam.clamp(vec2(x0, y0), vec2(x1, y1)) * tile).round() / tile;
         let panel = if landscape {
             let pw = (w * 0.3).clamp(u * 13.0, u * 17.0);
             Rect::new(w - pw - m * 2.0, m * 2.0, pw, h - m * 4.0)
@@ -194,6 +215,8 @@ impl Layout {
         vec2(self.map_w / self.tile, self.map_h / self.tile)
     }
 
+    /// The map is bigger than the screen (the camera can also always run a little
+    /// past the edges; see `compute`).
     pub fn scrollable(&self) -> bool {
         self.view_tiles().x + 0.01 < self.cols as f32 || self.view_tiles().y + 0.01 < self.rows as f32
     }
@@ -226,9 +249,23 @@ impl Layout {
     }
 
     /// Camera position that centres tile `p`.
+    /// Camera that centres tile `p`, kept inside the map (only a drag runs past the edges).
     pub fn centred_on(&self, p: Vec2) -> Vec2 {
         let v = self.view_tiles();
-        p + vec2(0.5, 0.5) - v / 2.0
+        self.inside(p + vec2(0.5, 0.5) - v / 2.0)
+    }
+
+    /// Camera centring tile `p`, free to run past the edges (used at the start of a
+    /// battle, so units in a corner don't sit under the info boxes).
+    pub fn centred_loose(&self, p: Vec2) -> Vec2 {
+        p + vec2(0.5, 0.5) - self.view_tiles() / 2.0
+    }
+
+    /// Clamps a camera position so the view stays on the map (centred if the map is smaller).
+    pub fn inside(&self, cam: Vec2) -> Vec2 {
+        let v = self.view_tiles();
+        let axis = |c: f32, size: f32, view: f32| if size <= view { (size - view) / 2.0 } else { c.clamp(0.0, size - view) };
+        vec2(axis(cam.x, self.cols as f32, v.x), axis(cam.y, self.rows as f32, v.y))
     }
 
     /// Whether tile `p` lies inside the viewport, keeping a margin of `m` tiles.
@@ -342,7 +379,9 @@ pub fn button(input: &mut Input, r: Rect, label: &str, style: ButtonStyle, u: f3
     }
     let c = if style == ButtonStyle::Disabled { DIM } else { INK };
     text_centered(label, r.x + r.w / 2.0, r.y + r.h / 2.0 + size * 0.33, size, c);
-    let pressed = style != ButtonStyle::Disabled && input.tapped_in(r);
+    // A greyed-out button still swallows its tap, so it never falls through to the map.
+    let tapped = input.tapped_in(r);
+    let pressed = style != ButtonStyle::Disabled && tapped;
     if pressed {
         super::audio::sfx(super::audio::Sfx::Select);
     }
