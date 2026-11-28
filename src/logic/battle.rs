@@ -6,11 +6,11 @@ use super::items::{ItemId, ItemKind, KeyKind, MAX_ITEMS};
 use super::map::Map;
 use super::pathfinding::{reachable, tiles_in_range, Occupant, Reach};
 use super::rng::Rng;
-use super::terrain::Terrain;
-use super::unit::{AiMode, LevelUp, Promotion, Team, Unit, MAX_LEVEL};
+use super::terrain::{MoveType, Terrain};
+use super::unit::{AiMode, LevelUp, Promotion, Team, Unit, WeaponKind, MAX_LEVEL};
 use super::Pos;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Phase {
     Player,
     Enemy,
@@ -23,7 +23,7 @@ pub enum Outcome {
     Defeat,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Objective {
     /// Defeat every enemy (including reinforcements still to come).
     Rout,
@@ -35,20 +35,20 @@ pub enum Objective {
     Survive(u32),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Reward {
     Gold(i32),
     Item(ItemId),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Village {
     pub pos: Pos,
     pub reward: Reward,
     pub visited: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Chest {
     pub pos: Pos,
     pub reward: Reward,
@@ -56,7 +56,7 @@ pub struct Chest {
 }
 
 /// Things that happened during the battle (for achievements).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct BattleStats {
     pub chests: u32,
     pub steals: u32,
@@ -115,7 +115,7 @@ pub struct PhaseStart {
     pub spawned: Vec<usize>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Battle {
     pub map: Map,
     pub units: Vec<Unit>,
@@ -266,6 +266,11 @@ impl Battle {
     pub fn skill_bonus(&self, id: usize, u: &Unit, at: Pos) -> Bonus {
         use super::skills::{Skill, AURA_RANGE};
         let mut b = u.skill.map(|s| s.bonus(u.hp, u.stats.hp)).unwrap_or_default();
+        if u.carrying.is_some() {
+            // Carrying someone makes you clumsy.
+            b.hit -= 15;
+            b.avoid -= 15;
+        }
         let inspired = self.units.iter().enumerate().any(|(i, o)| {
             i != id && o.alive && o.skill == Some(Skill::Charisma) && !o.team.is_foe(u.team) && o.pos.manhattan(at) <= AURA_RANGE
         });
@@ -362,6 +367,13 @@ impl Battle {
     fn kill(&mut self, id: usize) {
         self.units[id].alive = false;
         self.units[id].hp = 0;
+        // A fallen rescuer sets its passenger down nearby.
+        if let Some(t) = self.units[id].carrying.take() {
+            let at = self.units[id].pos;
+            let spot = self.drop_tiles_for(t, at).into_iter().next().unwrap_or(at);
+            self.units[t].carried = false;
+            self.units[t].pos = spot;
+        }
         if self.units[id].team == Team::Player {
             self.fallen.push(id);
         }
@@ -378,6 +390,15 @@ impl Battle {
         self.units[def].hp = outcome.defender_hp;
 
         let mut broken = Vec::new();
+        // Weapon experience: 2 per fight where the unit swung, 1 more per extra strike.
+        for (id, side) in [(att, Side::Attacker), (def, Side::Defender)] {
+            let n = outcome.strikes_by(side) as u16;
+            if n > 0 {
+                if let Some(w) = self.units[id].weapon() {
+                    self.units[id].gain_wexp(w.kind, 1 + n);
+                }
+            }
+        }
         for (id, side) in [(att, Side::Attacker), (def, Side::Defender)] {
             let n = outcome.strikes_by(side);
             for _ in 0..n {
@@ -423,6 +444,7 @@ impl Battle {
         let healed = amount.min(t.stats.hp - t.hp);
         t.hp += healed;
         let hp_after = t.hp;
+        self.units[healer].gain_wexp(WeaponKind::Staff, 3);
         let broken = self.units[healer].spend(idx);
         let xp = self.award_xp(healer, combat::HEAL_XP);
         HealReport { target, amount: healed, hp_after, xp, broken }
@@ -638,12 +660,69 @@ impl Battle {
         }
     }
 
+    /// Mounted and flying units can carry an adjacent foot ally out of danger.
+    pub fn rescue_targets_from(&self, id: usize, from: Pos) -> Vec<usize> {
+        let u = &self.units[id];
+        let carrier = matches!(u.class.move_type(), MoveType::Mounted | MoveType::Flying);
+        if !carrier || u.carrying.is_some() || u.team != Team::Player {
+            return Vec::new();
+        }
+        self.units
+            .iter()
+            .enumerate()
+            .filter(|(i, t)| {
+                *i != id
+                    && t.alive
+                    && !t.carried
+                    && t.team == Team::Player
+                    && t.carrying.is_none()
+                    && !matches!(t.class.move_type(), MoveType::Mounted | MoveType::Flying)
+                    && from.manhattan(t.pos) == 1
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    pub fn rescue(&mut self, id: usize, target: usize) -> bool {
+        if !self.rescue_targets_from(id, self.units[id].pos).contains(&target) {
+            return false;
+        }
+        self.units[target].carried = true;
+        self.units[target].pos = Pos::new(-100, -100);
+        self.units[id].carrying = Some(target);
+        true
+    }
+
+    /// Free tiles next to `at` where unit `t` can stand.
+    fn drop_tiles_for(&self, t: usize, at: Pos) -> Vec<Pos> {
+        let mt = self.units[t].class.move_type();
+        self.map.neighbors(at).filter(|p| self.unit_at(*p).is_none() && self.map.at(*p).move_cost(mt).is_some()).collect()
+    }
+
+    /// Where the carrier at `from` can set its passenger down.
+    pub fn drop_tiles_from(&self, id: usize, from: Pos) -> Vec<Pos> {
+        match self.units[id].carrying {
+            Some(t) => self.drop_tiles_for(t, from),
+            None => Vec::new(),
+        }
+    }
+
+    pub fn drop_carried(&mut self, id: usize, at: Pos) -> Option<usize> {
+        if !self.drop_tiles_from(id, self.units[id].pos).contains(&at) {
+            return None;
+        }
+        let t = self.units[id].carrying.take()?;
+        self.units[t].carried = false;
+        self.units[t].pos = at;
+        Some(t)
+    }
+
     pub fn finish_action(&mut self, id: usize) {
         self.units[id].done = true;
     }
 
     pub fn player_has_actions(&self) -> bool {
-        self.units.iter().any(|u| u.alive && u.team == Team::Player && !u.done)
+        self.units.iter().any(|u| u.alive && !u.carried && u.team == Team::Player && !u.done)
     }
 
     /// Switches to `phase`: resets action flags, spawns reinforcements (enemy
@@ -952,6 +1031,52 @@ mod tests {
         let plain = combat::heal_amount(&h, &staff);
         h.skill = Some(Skill::Mercy);
         assert_eq!(combat::heal_amount(&h, &staff), plain + 5);
+    }
+
+    #[test]
+    fn weapon_ranks_grow_and_gate_silver_weapons() {
+        use crate::logic::unit::WeaponKind;
+        let mut u = Unit::generic("A", Class::Mercenary, Team::Player, 1, &[ItemId::SilverSword, ItemId::IronSword], Pos::new(0, 0));
+        assert_eq!(u.rank(WeaponKind::Sword), 0, "level 1 starts at E");
+        assert!(!u.can_use(ItemId::SilverSword), "silver needs rank C");
+        assert_eq!(u.weapon().unwrap().name, "Iron Sword", "falls back to a weapon it can use");
+        u.gain_wexp(WeaponKind::Sword, 40);
+        assert_eq!(u.rank(WeaponKind::Sword), 2);
+        assert!(u.can_use(ItemId::SilverSword));
+        // Enemies are never blocked.
+        let e = Unit::generic("E", Class::Mercenary, Team::Enemy, 1, &[ItemId::SilverSword], Pos::new(1, 0));
+        assert!(e.can_use(ItemId::SilverSword));
+        // Fighting earns experience.
+        let a = Unit::generic("A", Class::Mercenary, Team::Player, 5, &[ItemId::IronSword], Pos::new(0, 0));
+        let d = Unit::generic("D", Class::Brigand, Team::Enemy, 1, &[ItemId::IronAxe], Pos::new(1, 0));
+        let mut b = Battle::new(plains(4, 4), vec![a, d], 3, true);
+        b.attack(0, 1);
+        assert!(b.units[0].wexp[WeaponKind::Sword as usize] >= 2);
+    }
+
+    #[test]
+    fn riders_rescue_and_drop_allies() {
+        let rider = Unit::generic("R", Class::Cavalier, Team::Player, 5, &[ItemId::IronLance], Pos::new(1, 1));
+        let mage = Unit::generic("M", Class::Mage, Team::Player, 5, &[ItemId::Ember], Pos::new(2, 1));
+        let knight = Unit::generic("K", Class::Knight, Team::Player, 5, &[ItemId::IronLance], Pos::new(1, 2));
+        let foe = Unit::generic("E", Class::Fighter, Team::Enemy, 5, &[ItemId::IronAxe], Pos::new(4, 4));
+        let mut b = Battle::new(plains(6, 6), vec![rider, mage, knight, foe], 1, true);
+        assert_eq!(b.rescue_targets_from(0, Pos::new(1, 1)), vec![1, 2], "adjacent foot allies");
+        assert!(b.rescue_targets_from(1, Pos::new(2, 1)).is_empty(), "a mage can't carry anyone");
+        let before = b.forecast_from(0, Pos::new(3, 4), 3).attacker.hit;
+        assert!(b.rescue(0, 1));
+        assert!(b.units[1].carried && b.unit_at(Pos::new(2, 1)).is_none(), "the passenger leaves the map");
+        assert!(b.rescue_targets_from(0, Pos::new(1, 1)).is_empty(), "one passenger at a time");
+        let after = b.forecast_from(0, Pos::new(3, 4), 3).attacker.hit;
+        assert_eq!(after, (before - 15).max(0), "carrying costs accuracy");
+        let tiles = b.drop_tiles_from(0, Pos::new(1, 1));
+        assert!(!tiles.contains(&Pos::new(1, 2)), "can't drop onto the knight");
+        assert_eq!(b.drop_carried(0, tiles[0]), Some(1));
+        assert!(!b.units[1].carried && b.units[1].pos == tiles[0]);
+        // A fallen carrier sets the passenger down.
+        assert!(b.rescue(0, 2));
+        b.kill(0);
+        assert!(!b.units[2].carried && b.units[2].pos.manhattan(Pos::new(1, 1)) <= 1);
     }
 
     #[test]

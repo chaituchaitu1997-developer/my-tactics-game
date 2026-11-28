@@ -79,7 +79,7 @@ Map sizes: Small 16×12, Medium 22×15, Large 28×18, Extra Large 34×22. Enemy 
 - **Achievements:** 16 to earn (viewable from the title screen), with pop-ups when unlocked.
 - **New Game+:** after the ending, start again with your levelled army, gold and bonds against tougher enemies.
 
-**Art:** every sprite, portrait and tile is pixel art drawn in code: 32×32 units with outlines and 3-tone shading, varied hair and skin per character, 48×48 face portraits, and detailed terrain. Sprites are cached as textures.
+**Art:** map sprites, terrain, icons and the font are pixel art drawn in code. Hero portraits are hand-made images (`assets/portraits/`, 256×256); characters without one use a portrait drawn in code. See [`docs/ART_TRACKER.md`](docs/ART_TRACKER.md) for which portraits are done.
 
 Between chapters you get a **story scene** and a **preparations screen**: army and inventories (equip, discard, trade, store in the convoy, use Master Seals, reorder who deploys) and an **armory** that sells weapons, staves and consumables. Progress **auto-saves** before each battle. Choose **Continue** on the title screen to resume.
 
@@ -130,7 +130,7 @@ src/ui/           macroquad rendering and input
 
 ```sh
 cargo run --release   # play
-cargo test            # 113 tests: combat, pathfinding, AI, items, maps, supports, campaign, camp, profile, audio
+cargo test            # 121 tests: combat, pathfinding, AI, items, maps, supports, campaign, camp, profile, audio
 cargo test --release -- --ignored --nocapture   # auto-battle all 24 chapters
 ```
 
@@ -191,11 +191,11 @@ Package name: `com.tactics.emberfall`.
 
 The game runs fullscreen in landscape.
 
-**Character portraits:** `assets/portraits/<name>.png` (e.g. `kael.png`), bundled into the app. The
-originals are AI-made "pixel art"; `python3 scripts/clean-portraits.py <folder>` rebuilds them as true
-96×96 pixel art (hard edges, halo removed, outlined). `<name>_alt.png` files are the alternate versions.
-To use one, swap it with `<name>.png`. Characters without a file (currently the villains) use the
-portrait drawn in code. To add one, put the PNG in the folder and add the name to `src/ui/portraits.rs`.
+**Character portraits:** `assets/portraits/<name>.png` (e.g. `kael.png`), bundled into the app.
+To add or replace one, run `python3 scripts/add-portrait.py <image.png> <name>`: it crops the head and
+shoulders, cleans the edge and saves a compact 256×256 PNG.
+A brand-new character also needs its name added to the list in `src/ui/portraits.rs`.
+Progress is tracked in [`docs/ART_TRACKER.md`](docs/ART_TRACKER.md); chapter maps are in `docs/maps/`.
 
 **App icon:** `res/mipmap-*/ic_launcher.png`. Replace those PNGs with your own art (keep the names), or
 regenerate the placeholder with `python3 scripts/make-icon.py`.

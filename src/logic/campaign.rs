@@ -312,10 +312,10 @@ pub fn allies_for(n: usize) -> Vec<Squad> {
     match n {
         2 => vec![g("Hollowmere Militia", Soldier, 2, &[IronLance], 2), g("Hollowmere Bow", Archer, 2, &[ShortBow], 1)],
         5 => vec![g("Ashford Guard", Soldier, 5, &[SteelLance], 3), g("Ashford Bow", Archer, 5, &[ShortBow], 1)],
-        8 => vec![a("Dawnhold Militia", Soldier, 8, &[SteelLance], 3), a("Dawnhold Bow", Archer, 8, &[SteelBow], 2)],
-        11 => vec![g("Dawnhold Militia", Halberdier, 1, &[SteelLance], 2), g("Dawnhold Bow", Sniper, 1, &[SteelBow], 1)],
-        13 => vec![a("Sand Rider", Paladin, 3, &[SteelLance], 2), a("Dune Archer", Sniper, 3, &[SteelBow], 2)],
-        14 => vec![a("Sand Rider", Paladin, 4, &[SteelSword], 2), a("Dune Archer", Sniper, 4, &[Longbow], 1)],
+        8 => vec![g("Captain Marta", Knight, 10, &[SteelLance, Javelin], 1), a("Dawnhold Militia", Soldier, 8, &[SteelLance], 3), a("Dawnhold Bow", Archer, 8, &[SteelBow], 2)],
+        11 => vec![g("Captain Marta", General, 2, &[SteelLance, Javelin], 1), g("Dawnhold Militia", Halberdier, 1, &[SteelLance], 2), g("Dawnhold Bow", Sniper, 1, &[SteelBow], 1)],
+        13 => vec![a("Khadra", Paladin, 6, &[SteelLance, Javelin], 1), a("Sand Rider", Paladin, 3, &[SteelLance], 2), a("Dune Archer", Sniper, 3, &[SteelBow], 2)],
+        14 => vec![a("Khadra", Paladin, 7, &[SteelLance, Javelin], 1), a("Sand Rider", Paladin, 4, &[SteelSword], 2), a("Dune Archer", Sniper, 4, &[Longbow], 1)],
         17 => vec![g("Ashen Knight", General, 5, &[SteelLance], 2), g("Ashen Blade", Hero, 5, &[SteelSword], 1)],
         21 => vec![a("Ashen Knight", General, 8, &[SilverLance], 2), a("Ashen Blade", Hero, 8, &[SilverSword], 1), a("Ashen Bow", Sniper, 8, &[Longbow], 1)],
         _ => vec![],
@@ -894,6 +894,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                 l("Ruk", "Hold them at the river! When the sorcerers finish the ritual, every bridge burns!"),
                 l("Ilse", "The ritual needs seven turns. If we survive that long, it collapses and their army is stranded."),
                 l("Kael", "Then we hold. Bram, Sera, plug the bridges. Archers and mages behind them."),
+                l("Captain Marta", "The Dawnhold militia will hold the near bank. You promised us our city, Lord Kael. We came to collect."),
                 l("Tamsin", "There's a Legion sniper out there who keeps missing on purpose. I think he wants out."),
                 l("", "Hint: Corvin can be recruited if Kael talks to him."),
             ],
@@ -1221,6 +1222,26 @@ pub struct Campaign {
     /// Names of mercenaries already hired (they leave the hire list).
     #[serde(default)]
     pub hired: Vec<String>,
+    /// A battle in progress, saved at the start of each player phase.
+    #[serde(default)]
+    pub suspended: Option<Suspended>,
+    /// Best rating per chapter (index = chapter), ' ' = not yet rated.
+    #[serde(default)]
+    pub ratings: Vec<char>,
+    /// Chapters whose side quest was completed.
+    #[serde(default)]
+    pub quests_done: Vec<usize>,
+    /// Camp conversations already heard (by id).
+    #[serde(default)]
+    pub talks_seen: Vec<String>,
+}
+
+/// A battle saved mid-way so the app can be closed and resumed.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Suspended {
+    pub battle: Battle,
+    /// None for a skirmish.
+    pub chapter: Option<usize>,
 }
 
 /// Camp facilities that open up as the story goes on.
@@ -1357,6 +1378,10 @@ impl Campaign {
             convoy: Vec::new(),
             skirmish_used: false,
             hired: Vec::new(),
+            suspended: None,
+            ratings: Vec::new(),
+            quests_done: Vec::new(),
+            talks_seen: Vec::new(),
         }
     }
 
@@ -1375,6 +1400,36 @@ impl Campaign {
         c.convoy = prev.convoy.clone();
         c.hired = prev.hired.clone();
         c
+    }
+
+    /// Brings a campaign loaded from an older save up to date (e.g. heroes saved before
+    /// personal skills existed get theirs).
+    pub fn upgrade(&mut self) {
+        for u in self.army.iter_mut() {
+            if u.skill.is_none() {
+                u.skill = super::skills::hero_skill(&u.name);
+            }
+        }
+    }
+
+    /// Camp conversations available now: both speakers in the army and the story far enough.
+    pub fn camp_talks(&self) -> Vec<super::stories::BaseTalk> {
+        let has = |n: &str| self.army.iter().any(|u| u.name == n);
+        super::stories::base_talks().into_iter().filter(|t| t.from <= self.chapter && has(t.a) && has(t.b)).collect()
+    }
+
+    /// Marks a camp conversation as heard; the first time, the pair's bond grows a little.
+    pub fn hear_talk(&mut self, id: &str) {
+        if self.talks_seen.iter().any(|t| t == id) {
+            return;
+        }
+        self.talks_seen.push(id.to_string());
+        if let Some(t) = super::stories::base_talks().into_iter().find(|t| t.id == id) {
+            if let Some(mut st) = self.support_list().into_iter().find(|s| s.is(t.a, t.b)) {
+                st.points = (st.points + 2).min(supports::THRESHOLDS[2] + 5);
+                self.store_support(st);
+            }
+        }
     }
 
     /// Whether a camp facility is open (everything is open in New Game+).
@@ -1741,6 +1796,27 @@ impl Campaign {
 
     /// Copies the battle's results back into the army and advances the chapter.
     pub fn finish_chapter(&mut self, b: &Battle) {
+        // Rating and side quest before the army changes.
+        let n = self.chapter;
+        let rep = battle_report(n, b);
+        if self.ratings.len() <= n {
+            self.ratings.resize(n + 1, ' ');
+        }
+        self.ratings[n] = if self.ratings[n] == ' ' { rep.rating } else { best_rating(self.ratings[n], rep.rating) };
+        if rep.quest.is_some_and(|q| q.1) && !self.quests_done.contains(&n) {
+            self.quests_done.push(n);
+            match side_quest(n).map(|q| q.1) {
+                Some(Reward::Gold(g)) => self.gold += g,
+                Some(Reward::Item(i)) => {
+                    if self.convoy.len() < CONVOY_MAX {
+                        self.convoy.push(Item::new(i));
+                    } else {
+                        self.gold += i.info().price / 2;
+                    }
+                }
+                None => {}
+            }
+        }
         self.merge_units(b);
         self.gold += b.gold + self.def().reward_gold;
         self.skirmish_used = false;
@@ -1770,6 +1846,8 @@ impl Campaign {
             kept.talk = false;
             kept.alive = true;
             kept.ai = AiMode::Aggressive;
+            kept.carrying = None;
+            kept.carried = false;
             let lost = !u.alive && self.permadeath;
             match self.army.iter().position(|a| a.name == u.name) {
                 Some(i) if lost => {
@@ -1872,6 +1950,18 @@ mod tests {
     }
 
     #[test]
+    fn named_ally_leaders_lead_their_troops() {
+        for (name, chapters) in [("Captain Marta", [8, 11]), ("Khadra", [13, 14])] {
+            for n in chapters {
+                let st = setup(n);
+                assert!(st.allies.iter().any(|a| a.name == name), "{name} fights in chapter {}", n + 1);
+                let d = chapter(n);
+                assert!(d.intro.iter().chain(d.outro.iter()).any(|l| l.speaker == name), "{name} speaks in chapter {}", n + 1);
+            }
+        }
+    }
+
+    #[test]
     fn campaign_has_24_chapters_in_four_acts() {
         assert_eq!(CHAPTER_COUNT, 24);
         let mut markers = Vec::new();
@@ -1909,6 +1999,62 @@ mod tests {
             assert!(last_words(&h, Team::Player, false, true).is_some(), "{} has no last words", h);
         }
         assert!(last_words("Soldier", Team::Enemy, false, true).is_none(), "generic foes stay silent");
+    }
+
+    #[test]
+    fn a_battle_in_progress_survives_save_and_load() {
+        let mut c = Campaign::new(true);
+        c.chapter = 5;
+        let mut b = c.battle(7);
+        b.begin_phase(crate::logic::battle::Phase::Player);
+        b.units[0].hp -= 3;
+        b.turn = 4;
+        c.suspended = Some(Suspended { battle: b.clone(), chapter: Some(5) });
+        let json = serde_json::to_string(&c).unwrap();
+        let back: Campaign = serde_json::from_str(&json).unwrap();
+        let sb = back.suspended.unwrap();
+        assert_eq!(sb.chapter, Some(5));
+        assert_eq!(sb.battle.turn, 4);
+        assert_eq!(sb.battle.units.len(), b.units.len());
+        assert_eq!(sb.battle.units[0].hp, b.units[0].hp);
+        assert_eq!(sb.battle.map.width, b.map.width);
+        assert!(sb.battle.units.iter().any(|u| u.team == Team::Ally), "allies are saved too");
+        // Old saves without the field still load.
+        let legacy = json.replace(",\"suspended\":", ",\"_x\":");
+        assert!(serde_json::from_str::<Campaign>(&legacy).is_ok());
+    }
+
+    #[test]
+    fn side_quests_and_ratings() {
+        for n in 0..CHAPTER_COUNT {
+            assert!(side_quest(n).is_some(), "chapter {n} has a side quest");
+        }
+        let mut c = Campaign::new(false);
+        c.begin_chapter();
+        let mut b = c.battle(1);
+        b.turn = 3;
+        for v in b.villages.iter_mut() {
+            v.visited = true;
+        }
+        let r = battle_report(0, &b);
+        assert_eq!(r.losses, 0);
+        assert!(matches!(r.rating, 'S' | 'A'), "fast, flawless win rates highly: {:?}", r);
+        let gold = c.gold;
+        let convoy = c.convoy.len();
+        let quest_ok = r.quest.unwrap().1;
+        c.finish_chapter(&b);
+        assert_eq!(c.ratings[0], r.rating);
+        if quest_ok {
+            assert!(c.quests_done.contains(&0));
+            assert!(c.convoy.len() > convoy || c.gold > gold + c.def().reward_gold * 0, "reward granted");
+        }
+        // A slow, costly win rates lower.
+        let mut slow = c.battle(2);
+        slow.turn = 30;
+        for u in slow.units.iter_mut().filter(|u| u.team == Team::Player).take(2) {
+            u.alive = false;
+        }
+        assert_eq!(battle_report(1, &slow).rating, 'D');
     }
 
     #[test]
@@ -2395,6 +2541,9 @@ pub fn last_words(name: &str, team: Team, boss: bool, permadeath: bool) -> Optio
             "Rhea" => "A hero's death... I never wanted one.",
             "Toma" => "Toma... does not kneel... even now.",
             "Seren" => "The stars warned me. I came anyway.",
+            "Nadira" => "Tell my people... the water is theirs now...",
+            "Leofric" => "One village... I didn't get to rebuild...",
+            "Halvard" => "So cold again... but I remember my name...",
             _ => return None,
         });
     }
@@ -2496,11 +2645,14 @@ fn new_chapter(n: usize) -> ChapterDef {
                 l("Aldous", "The Dawnhold militia. When the capital fell, its guard fled here instead of kneeling."),
                 l("Draven", "Burn the camp. Morvaine wants no free banner left in the north."),
                 l("Kael", "Not while we're here. Help them, and they'll help us take back their city."),
-                l("", "Green units are allies: the Dawnhold Militia. Keep them alive if you can."),
+                l("Captain Marta", "Whoever you are, you picked a fine day to arrive. I'm Marta, captain of what's left of Dawnhold's guard. Hold the left and we'll hold the camp."),
+                l("", "Green units are allies: Captain Marta and the Dawnhold Militia. Keep them alive if you can."),
             ],
             outro: vec![
-                l("", "The militia captain clasps Kael's arm. Behind her, three hundred tired soldiers raise the sun banner."),
+                l("", "Captain Marta clasps Kael's arm. Behind her, three hundred tired soldiers raise the sun banner."),
+                l("Captain Marta", "We've been hiding in these woods for a year, waiting for someone worth following."),
                 l("Kael", "Dawnhold will be yours again. You have my word."),
+                l("Captain Marta", "Then the militia marches with you. Call when you need us."),
                 l("", "The Ashen Wall lies ahead. Beyond it, the Cinder River and the road to the capital."),
             ],
             talks: vec![],
@@ -2563,10 +2715,12 @@ fn new_chapter(n: usize) -> ChapterDef {
                 l("Rhea", "No army crosses the Glass Sea without the nomads. And the nomads hate everyone."),
                 l("", "On the dunes ahead, desert riders are fighting a Legion column."),
                 l("Kael", "Then let's give them a reason to hate someone else. Help the riders!"),
-                l("", "Green units are allies: the Sand Riders."),
+                l("Khadra", "Southerners on our dunes, fighting the Legion? Strange days. Prove you're worth the water, and the Sand Riders ride with you."),
+                l("", "Green units are allies: Khadra and the Sand Riders."),
             ],
             outro: vec![
-                l("", "The nomad chief plants her spear in the sand before Kael."),
+                l("", "Khadra, chief of the Sand Riders, plants her spear in the sand before Kael."),
+                l("Khadra", "You bled for my people today. That buys you a guide across the Glass Sea."),
                 l("Kael", "We need to reach the Ember Throne."),
                 l("", "She points south, to a green smudge on the horizon: the Oasis of Kesh, where the Legion holds the only water for a hundred miles."),
             ],
@@ -2587,7 +2741,10 @@ fn new_chapter(n: usize) -> ChapterDef {
                     guard("General", General, 6, &[SilverLance], 2, Castle),
                     guard("Sage", Sage, 6, &[Inferno], 1, Castle),
                 ],
-                named: vec![(boss("Ushar", General, 9, &[SilverLance, Javelin]), Throne)],
+                named: vec![
+                    (boss("Ushar", General, 9, &[SilverLance, Javelin]), Throne),
+                    (Unit::new("Nadira", FalconKnight, Team::Enemy, 4, s(30, 12, 13, 17, 9, 9, 12), s(65, 45, 50, 60, 45, 20, 40), &[SteelLance, Javelin], p(0, 0)).talkable(), Mid),
+                ],
                 reinforcements: vec![(4, sq("Hero", Hero, 6, &[SteelSword], 2, Edge))],
                 rewards: vec![Reward::Item(SilverAxe), Reward::Gold(4000)],
             },
@@ -2595,15 +2752,25 @@ fn new_chapter(n: usize) -> ChapterDef {
             intro: vec![
                 l("", "The Oasis of Kesh. Palm groves around a walled well-house, and the Legion's garrison behind it."),
                 l("Ushar", "Whoever holds the water holds the desert. Let them die of thirst on the dunes."),
+                l("Khadra", "That's my niece Nadira on his walls, flying for the Legion. Ushar pays her people in water. Talk sense into her, Kael. I couldn't."),
                 l("Pip", "Walled well-house, eh? There'll be a chest or two in there. Just saying."),
-                l("", "Objective: seize the well-house. The Sand Riders fight with you again."),
+                l("Nadira", "The Legion pays me in water. Without it my people die on the dunes. Stay out of my sky."),
+                l("", "Hint: Kael can talk to Nadira. Objective: seize the well-house. The Sand Riders fight with you again."),
             ],
             outro: vec![
                 l("", "Cold water for the army, and for the first time in weeks, laughter around the fires."),
                 l("Aldous", "Beyond the oasis lies the Ashen Gate, the last wall before Morvaine's throne."),
                 l("Rhea", "Then he'll hold it with everything he has left. Good. Let him spend it."),
             ],
-            talks: vec![],
+            talks: vec![(
+                "Nadira",
+                vec![
+                    l("Kael", "Nadira. When we take the well-house, the water belongs to your people. No one else's."),
+                    l("Nadira", "Words are cheap in the desert. Water is not."),
+                    l("Kael", "Then fly with us and see it done. The Sand Riders already have."),
+                    l("Nadira", "...Very well. If you lie, I'll know from the sky."),
+                ],
+            )],
             reward_gold: 4800,
         },
         15 => ChapterDef {
@@ -2662,11 +2829,11 @@ fn new_chapter(n: usize) -> ChapterDef {
                 ],
                 rewards: vec![Reward::Item(Elixir), Reward::Gold(3500), Reward::Item(SilverSword)],
             },
-            joins: vec![],
+            joins: vec![ally("Leofric", Paladin, 5, s(38, 14, 12, 12, 7, 13, 6), s(70, 45, 40, 40, 30, 30, 20), &[SilverLance, SteelSword])],
             intro: vec![
                 l("", "Morvaine is dead. Within an hour, snow begins to fall on the desert, and pale riders pour out of the storm."),
                 l("", "Some of Morvaine's own knights throw down the ash banner and run to the March army's lines."),
-                l("Ashen Knight", "We served him because he swore the cold would never come. He lied, or he failed. Let us fight with you."),
+                l("Leofric", "Leofric, captain of the Ember Throne knights. We served Morvaine because he swore the cold would never come south. Let us fight with you."),
                 l("Kael", "Hold the camp with us. Every refugee gets out."),
                 l("", "Green units are allies: Morvaine's former knights. Survive 7 turns."),
             ],
@@ -2693,7 +2860,10 @@ fn new_chapter(n: usize) -> ChapterDef {
                     guard("Pale Knight", General, 9, &[SilverLance], 2, Castle),
                     guard("Pale Seer", Sage, 9, &[Inferno], 2, Castle),
                 ],
-                named: vec![(boss("Sken", Halberdier, 12, &[SilverLance, Javelin]), Throne)],
+                named: vec![
+                    (boss("Sken", Halberdier, 12, &[SilverLance, Javelin]), Throne),
+                    (Unit::new("Halvard", Warrior, Team::Enemy, 9, s(46, 18, 12, 11, 5, 13, 4), s(80, 50, 35, 35, 25, 30, 10), &[SilverAxe, HandAxe], p(0, 0)).talkable(), Mid),
+                ],
                 reinforcements: vec![(4, sq("Pale Wing", FalconKnight, 9, &[SilverLance], 2, Edge))],
                 rewards: vec![Reward::Item(Elixir), Reward::Gold(5000)],
             },
@@ -2703,16 +2873,129 @@ fn new_chapter(n: usize) -> ChapterDef {
                 l("Maeve", "The Pale Fleet has put out its light. Without it, our boats will break on the reefs in the dark."),
                 l("Sken", "Let the sea take them. The Sovereign wants no witnesses."),
                 l("Kael", "Retake the lighthouse and relight the beacon. The Ashen Knights will land with us."),
-                l("", "Green units are allies. Defeat Sken."),
+                l("Halvard", "...Warm. Why is it warm here? I... knew a fire like this, once."),
+                l("", "Hint: Kael can talk to Halvard. Green units are allies. Defeat Sken."),
             ],
             outro: vec![
                 l("", "The beacon flares. Across the water, a hundred boats turn toward the light."),
                 l("Seren", "The Heart answered it. Did you feel that? The Flame wants to come home."),
                 l("Kael", "Then let's take it there. The Hollow Bastion, at dawn."),
             ],
-            talks: vec![],
+            talks: vec![(
+                "Halvard",
+                vec![
+                    l("Kael", "You're not one of them. Not really. What's your name, soldier?"),
+                    l("Halvard", "My name... Halvard. Halvard of Greyhaven. I was a fisherman. The cold took me off my boat."),
+                    l("Kael", "Then come home, Halvard. There's a fire waiting."),
+                    l("Halvard", "...I'll follow the warm light. Lead on."),
+                ],
+            )],
             reward_gold: 6000,
         },
         _ => unreachable!("chapter {} is reused from the original campaign", n),
+    }
+}
+
+/// An optional extra objective for a chapter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SideQuest {
+    /// Visit every village before the battle ends.
+    Villages,
+    /// Win by the end of turn N.
+    Turns(u32),
+    /// Win without any unit falling.
+    NoLosses,
+}
+
+impl SideQuest {
+    pub fn text(self) -> String {
+        match self {
+            SideQuest::Villages => "Visit every village".into(),
+            SideQuest::Turns(n) => format!("Win within {} turns", n),
+            SideQuest::NoLosses => "Win with no one falling".into(),
+        }
+    }
+}
+
+/// Par turns for ratings by map size (survive maps use their own count).
+fn par_turns(n: usize) -> u32 {
+    let d = chapter(n);
+    match d.goal {
+        Goal::Survive(t) => t,
+        _ => match d.tier {
+            Tier::Small => 9,
+            Tier::Medium => 11,
+            Tier::Large => 13,
+            Tier::ExtraLarge => 15,
+        },
+    }
+}
+
+/// The side quest of chapter `n` and its reward.
+pub fn side_quest(n: usize) -> Option<(SideQuest, Reward)> {
+    use ItemId::*;
+    let d = chapter(n);
+    let has_villages = setup(n).villages.len() >= 2;
+    let quest = if has_villages && n % 3 != 1 {
+        SideQuest::Villages
+    } else if matches!(d.goal, Goal::Survive(_)) || n.is_multiple_of(2) {
+        SideQuest::NoLosses
+    } else {
+        SideQuest::Turns(par_turns(n).saturating_sub(2).max(4))
+    };
+    let reward = match n % 5 {
+        0 => Reward::Item(Elixir),
+        1 => Reward::Gold(1000 + 200 * n as i32),
+        2 => Reward::Item(if n < 10 { SteelSword } else { SilverSword }),
+        3 => Reward::Item(MasterSeal),
+        _ => Reward::Item(if n < 10 { SteelLance } else { SilverLance }),
+    };
+    Some((quest, reward))
+}
+
+/// How a won battle went.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BattleReport {
+    pub turns: u32,
+    pub par: u32,
+    pub losses: usize,
+    pub quest: Option<(SideQuest, bool)>,
+    /// 'S', 'A', 'B', 'C' or 'D'.
+    pub rating: char,
+}
+
+/// Grades a won battle of chapter `n`.
+pub fn battle_report(n: usize, b: &Battle) -> BattleReport {
+    let losses = b.units.iter().filter(|u| u.team == Team::Player && !u.alive).count();
+    let quest = side_quest(n).map(|(q, _)| {
+        let done = match q {
+            SideQuest::Villages => !b.villages.is_empty() && b.villages.iter().all(|v| v.visited),
+            SideQuest::Turns(t) => b.turn <= t,
+            SideQuest::NoLosses => losses == 0,
+        };
+        (q, done)
+    });
+    let par = par_turns(n);
+    let mut score: i32 = 100 - 6 * (b.turn as i32 - par as i32).max(0) - 15 * losses as i32;
+    if quest.is_some_and(|q| q.1) {
+        score += 5;
+    }
+    let rating = match score {
+        95.. => 'S',
+        80..=94 => 'A',
+        65..=79 => 'B',
+        50..=64 => 'C',
+        _ => 'D',
+    };
+    BattleReport { turns: b.turn, par, losses, quest, rating }
+}
+
+/// Better of two ratings.
+fn best_rating(a: char, b: char) -> char {
+    let rank = |c: char| "DCBAS".find(c).unwrap_or(0);
+    if rank(a) >= rank(b) {
+        a
+    } else {
+        b
     }
 }

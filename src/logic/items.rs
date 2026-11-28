@@ -133,6 +133,16 @@ impl ItemId {
     }
 }
 
+/// Weapon rank a player unit needs (0 = E, 2 = C): the silver tier and the strongest tomes,
+/// bows and staves need rank C.
+pub fn rank_needed(id: ItemId) -> usize {
+    use ItemId::*;
+    match id {
+        SilverSword | SilverLance | SilverAxe | Longbow | KeenSword | Inferno | Renew => 2,
+        _ => 0,
+    }
+}
+
 /// Armory stock, unlocked in tiers as the story goes on (`chapter` is 0-based:
 /// the camp before chapter `chapter + 1`). Master Seals are never sold.
 pub fn shop_for(chapter: usize) -> Vec<ItemId> {

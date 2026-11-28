@@ -283,6 +283,42 @@ fn grass(cv: &mut Canvas, v: u8, darker: f32) {
             cv.set(x + 3, y + 4, shade(pl.speck, 0.95));
         }
     }
+    // Tall grass tufts: little V shapes, light tips on dark stems.
+    let tufts = if biome() == Biome::Desert || biome() == Biome::Ash { 1 } else { 3 };
+    for k in 0..tufts {
+        let h = hash(v as i32 * 13, k, 17);
+        let x = (h % 26) as i32 + 3;
+        let y = ((h >> 7) % 22) as i32 + 6;
+        let dark = shade(base, 0.68);
+        let lit = shade(base, 1.25);
+        cv.set(x, y, dark);
+        cv.set(x - 1, y - 1, dark);
+        cv.set(x - 2, y - 2, lit);
+        cv.set(x + 1, y - 1, dark);
+        cv.set(x + 2, y - 2, lit);
+        cv.set(x, y - 2, lit);
+        cv.set(x, y - 1, dark);
+    }
+    // Flower clusters on meadows, pebbles elsewhere.
+    if v == 1 || v == 3 {
+        let h = hash(v as i32, 99, 23);
+        let (x, y) = ((h % 20) as i32 + 6, ((h >> 6) % 18) as i32 + 7);
+        match biome() {
+            Biome::Meadow | Biome::Autumn => {
+                let petal = [rgb(250, 250, 250), rgb(250, 210, 90), rgb(240, 130, 160), rgb(170, 150, 250)][(h >> 12) as usize % 4];
+                for (dx, dy) in [(0, 0), (3, 1), (1, 3), (5, 3), (-2, 2)] {
+                    cv.set(x + dx, y + dy, petal);
+                    cv.set(x + dx, y + dy + 1, shade(base, 0.7));
+                }
+            }
+            _ => {
+                for (dx, dy) in [(0, 0), (2, 1), (-1, 2)] {
+                    cv.set(x + dx, y + dy, rgb(150, 144, 136));
+                    cv.set(x + dx + 1, y + dy, rgb(96, 90, 86));
+                }
+            }
+        }
+    }
 }
 
 fn tree(cv: &mut Canvas, cx: f32, cy: f32, r: f32, base: Color) {
@@ -422,6 +458,12 @@ fn paint_tile(t: Terrain, v: u8, frame: u8, alt: bool) -> Canvas {
             cv.rect(0, 4, T, 2, rgb(100, 66, 36));
             cv.rect(0, 26, T, 2, rgb(100, 66, 36));
         }
+        Terrain::Village if HOUSE_SPRITES => {
+            grass(&mut cv, v, 1.0);
+            // trodden earth around the house
+            cv.rect(6, 22, 20, 8, rgb(150, 124, 86));
+            cv.rect(8, 21, 16, 1, rgb(130, 106, 72));
+        }
         Terrain::Village => {
             grass(&mut cv, v, 1.0);
             let wall = rgb(232, 214, 170);
@@ -539,6 +581,81 @@ pub fn draw_terrain(t: Terrain, x: f32, y: f32, size: f32, tx: i32, ty: i32, tim
 }
 
 // ------------------------------------------------------- layered map terrain
+
+/// Villages are drawn as tall house sprites in the depth pass (off for single-tile icons).
+const HOUSE_SPRITES: bool = true;
+
+/// One tile as a stand-alone icon (terrain info box), including its house/tree/mountain sprite.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_terrain_icon(t: Terrain, x: f32, y: f32, size: f32, tx: i32, ty: i32, time: f32, alt: bool) {
+    draw_terrain(t, x, y, size, tx, ty, time, alt);
+    let v = (hash(tx, ty, 1) % 4) as u8;
+    let tex = match t {
+        Terrain::Village if HOUSE_SPRITES => Some(cached(Key::Tile(202, v, alt as u8, biome() as u8), || paint_house(v, alt).texture(false))),
+        Terrain::Forest => Some(cached(Key::Tile(200, v, 0, biome() as u8), || paint_trees(v).texture(false))),
+        Terrain::Mountain => Some(cached(Key::Tile(201, v, 0, biome() as u8), || paint_mountain(v).texture(false))),
+        _ => None,
+    };
+    if let Some(tex) = tex {
+        blit(&tex, x, y, size, size, false, 1.0);
+    }
+}
+
+/// A timber-framed cottage (40x40) that rises above its tile. `alt` = already visited.
+fn paint_house(v: u8, alt: bool) -> Canvas {
+    let mut cv = Canvas::new(40, 40);
+    let roof = if alt {
+        rgb(118, 104, 96)
+    } else {
+        [rgb(176, 70, 52), rgb(70, 96, 150), rgb(176, 120, 56), rgb(96, 120, 70)][(v % 4) as usize]
+    };
+    let (roof_l, roof_d) = (shade(roof, 1.2), shade(roof, 0.72));
+    let wall = rgb(236, 222, 186);
+    let wall_d = rgb(196, 178, 140);
+    let timber = rgb(102, 66, 40);
+    // walls
+    cv.rect(8, 20, 24, 16, wall);
+    cv.rect(26, 20, 6, 16, wall_d);
+    for x in [8, 19, 31] {
+        cv.rect(x, 20, 1, 16, timber);
+    }
+    cv.rect(8, 27, 24, 1, timber);
+    cv.rect(8, 35, 24, 1, timber);
+    // roof: steep gable with shingle rows
+    for k in 0..13 {
+        let y = 7 + k;
+        let half = 4 + k + k / 3;
+        for x in (20 - half)..(20 + half) {
+            let c = if x < 20 { roof_l } else { roof };
+            cv.set(x, y, if (y + x / 3) % 3 == 0 { roof_d } else { c });
+        }
+    }
+    cv.rect(2, 20, 36, 2, roof_d);
+    // chimney with smoke puffs
+    cv.rect(26, 6, 4, 7, rgb(150, 96, 76));
+    cv.rect(26, 5, 4, 1, rgb(90, 60, 50));
+    if !alt {
+        cv.disc(29.0, 2.5, 1.6, rgb(220, 220, 228));
+        cv.disc(32.0, 0.8, 1.2, rgb(236, 236, 240));
+    }
+    // door and windows with shutters
+    let door = if alt { rgb(70, 58, 52) } else { rgb(122, 76, 42) };
+    cv.rect(17, 28, 6, 8, door);
+    cv.set(21, 32, rgb(230, 190, 80));
+    for wx in [11, 25] {
+        cv.rect(wx, 22, 4, 4, if alt { rgb(70, 80, 96) } else { rgb(250, 220, 130) });
+        cv.rect(wx - 1, 22, 1, 4, timber);
+        cv.rect(wx + 4, 22, 1, 4, timber);
+        cv.rect(wx, 24, 4, 1, timber);
+    }
+    // flower box and doorstep
+    cv.rect(10, 26, 6, 1, rgb(90, 140, 60));
+    cv.set(11, 25, rgb(240, 110, 140));
+    cv.set(14, 25, rgb(250, 230, 100));
+    cv.rect(16, 36, 8, 1, rgb(150, 144, 136));
+    cv.outline(rgb(40, 26, 22));
+    cv
+}
 
 /// Big mountain sprite (48x48) drawn over 1.5 tiles so neighbouring peaks overlap into ranges.
 fn paint_mountain(v: u8) -> Canvas {
@@ -839,6 +956,12 @@ pub fn draw_terrain_map(
                     let s = r.w * 1.25;
                     blit(&tex, r.x - (s - r.w) / 2.0, r.y + r.h - s + r.h * 0.06, s, s, false, 1.0);
                 }
+                Terrain::Village if HOUSE_SPRITES => {
+                    let used = alt(x, y);
+                    let tex = cached(Key::Tile(202, v, used as u8, biome() as u8), || paint_house(v, used).texture(false));
+                    let s = r.w * 1.25;
+                    blit(&tex, r.x - (s - r.w) / 2.0, r.y + r.h - s + r.h * 0.02, s, s, false, 1.0);
+                }
                 Terrain::Mountain => {
                     let tex = cached(Key::Tile(201, v, 0, biome() as u8), || paint_mountain(v).texture(false));
                     let s = r.w * 1.5;
@@ -872,8 +995,8 @@ pub struct UnitLook {
     pub style: Hair,
 }
 
-const LONG_HAIR: [&str; 11] = ["Tamsin", "Liese", "Ilse", "Wren", "Maeve", "Rhea", "Seren", "Skye", "Toma", "Ysolde", "Vex"];
-const BEARDS: [&str; 9] = ["Varga", "Grell", "Thorne", "Aldous", "Toma", "Hrolf", "Hask", "Oskar", "Kreth"];
+const LONG_HAIR: [&str; 14] = ["Tamsin", "Liese", "Ilse", "Wren", "Maeve", "Rhea", "Seren", "Skye", "Toma", "Ysolde", "Vex", "Nadira", "Khadra", "Sandmaw"];
+const BEARDS: [&str; 11] = ["Malek", "Varga", "Grell", "Thorne", "Aldous", "Toma", "Hrolf", "Hask", "Oskar", "Kreth", "Halvard"];
 
 impl UnitLook {
     pub fn plain(class: Class, team: Team, weapon: WeaponKind) -> UnitLook {
@@ -896,14 +1019,14 @@ impl UnitLook {
         // Named heroes match their portraits (assets/portraits); generic soldiers vary by name.
         // Hair: 0 brown, 1 black, 2 blonde, 3 red, 4 silver, 5 navy, 6 green, 7 ice blue, 8 ash, 9 blue.
         let (hair, skin) = match u.name.as_str() {
-            "Kael" => (9, 1),
+            "Kael" => (0, 1),
             "Brenna" => (3, 0),
-            "Tamsin" => (0, 0),
+            "Tamsin" => (2, 0),
             "Orrin" => (0, 0),
             "Liese" => (2, 0),
-            "Holt" => (3, 1),
+            "Holt" => (3, 0),
             "Dain" => (0, 1),
-            "Sera" => (1, 1),
+            "Sera" => (0, 0),
             "Garrett" => (2, 0),
             "Pip" => (0, 1),
             "Ilse" => (6, 0),
@@ -916,7 +1039,30 @@ impl UnitLook {
             "Rhea" => (2, 0),
             "Toma" => (0, 1),
             "Seren" => (4, 0),
-            "Morvaine" | "Vaelith" => (4, 0),
+            "Nadira" => (0, 2),
+            "Leofric" => (8, 1),
+            "Halvard" => (0, 1),
+            "Captain Marta" => (4, 0),
+            "Khadra" => (1, 2),
+            "Varga" => (8, 1),
+            "Grell" => (3, 0),
+            "Hask" => (1, 1),
+            "Oskar" => (0, 1),
+            "Vorn" => (1, 0),
+            "Draven" => (8, 0),
+            "Sken" => (0, 0),
+            "Thorne" => (1, 2),
+            "Vex" => (2, 0),
+            "Corva" => (5, 0),
+            "Kreth" => (1, 1),
+            "Sandmaw" => (1, 2),
+            "Malek" => (4, 1),
+            "Grimhal" => (0, 1),
+            "Captain Hrolf" => (3, 1),
+            "Ushar" => (8, 1),
+            "Ysolde" => (4, 0),
+            "Morvaine" => (1, 0),
+            "Vaelith" => (4, 0),
             _ => ((h % 6) as u8, ((h >> 4) % 4) as u8),
         };
         let pale = u.name.starts_with("Pale") || u.name == "Vaelith" || u.name == "Ysolde";
@@ -1733,6 +1879,12 @@ pub fn draw_portrait(look: UnitLook, x: f32, y: f32, size: f32) {
 /// A tavern interior (the arena's pub): plank floor, timber wall with a doorway,
 /// flickering torches, tables with stools, barrels and banners. Fills `r`.
 pub fn draw_tavern(r: Rect, time: f32) {
+    if super::portraits::draw_background("tavern", r) {
+        // warm flicker over the painted tavern
+        let fl = (time * 6.0).sin() * 0.015;
+        draw_rectangle(r.x, r.y, r.w, r.h, Color::new(1.0, 0.6, 0.25, 0.03 + fl));
+        return;
+    }
     let tile = (r.h / 9.0).floor().max(8.0);
     let wall_h = (r.h * 0.34).floor();
     // Back wall: vertical timber boards
@@ -1830,12 +1982,20 @@ pub fn draw_tavern(r: Rect, time: f32) {
 
 /// The arena ring inside `draw_tavern`'s rect (where fighters stand).
 pub fn tavern_ring(r: Rect) -> Rect {
+    if r.w > 0.0 {
+        // The painted tavern's fighting pit (right-centre of the image).
+        return Rect::new(r.x + r.w * 0.47, r.y + r.h * 0.6, r.w * 0.36, r.h * 0.28);
+    }
     let wall_h = (r.h * 0.34).floor();
     Rect::new(r.x + r.w * 0.3, r.y + wall_h + (r.h - wall_h) * 0.18, r.w * 0.4, (r.h - wall_h) * 0.62)
 }
 
 /// A merchant's shop: stone floor, shelves of goods, a weapon rack and a counter.
 pub fn draw_shop(r: Rect, time: f32) {
+    if super::portraits::draw_background("shop", r) {
+        let _ = time;
+        return;
+    }
     let tile = (r.h / 9.0).floor().max(8.0);
     let wall_h = (r.h * 0.42).floor();
     // Plaster wall with timber frame
@@ -2005,6 +2165,21 @@ fn draw_settlements(cols: i32, rows: i32, view: (i32, i32, i32, i32), at: &impl 
             }
         }
     }
+    // Waving flags on forts.
+    for &(fx, fy) in places.iter().filter(|p| at(p.0, p.1) == Terrain::Fort) {
+        if !shown(fx, fy) {
+            continue;
+        }
+        let r = rect(fx, fy);
+        let (px, py) = (r.x + r.w * 0.5, r.y - r.h * 0.02);
+        draw_line(px, py, px, py + r.h * 0.22, (r.w * 0.04).max(1.5), Color::new(0.3, 0.2, 0.12, 1.0));
+        let wave = (time * 5.0 + fx as f32).sin();
+        let fw = r.w * 0.26;
+        let fh = r.h * 0.14;
+        let tipy = py + fh * 0.5 + wave * fh * 0.25;
+        draw_triangle(vec2(px, py), vec2(px, py + fh), vec2(px + fw, tipy), Color::new(0.85, 0.24, 0.18, 1.0));
+        draw_triangle(vec2(px, py), vec2(px, py + fh * 0.45), vec2(px + fw * 0.8, tipy - fh * 0.15), Color::new(0.98, 0.42, 0.3, 1.0));
+    }
     // Castle interiors.
     for y in y0.max(0)..=y1.min(rows - 1) {
         for x in x0.max(0)..=x1.min(cols - 1) {
@@ -2046,4 +2221,120 @@ fn draw_settlements(cols: i32, rows: i32, view: (i32, i32, i32, i32), at: &impl 
             }
         }
     }
+}
+
+
+// ------------------------------------------------------------------ icons
+
+/// Small pixel icon for an item (weapon type, potion, key, seal).
+pub fn draw_item_icon(id: crate::logic::items::ItemId, x: f32, y: f32, size: f32) {
+    use crate::logic::items::{ItemKind, KeyKind};
+    let kind = match id.info().kind {
+        ItemKind::Weapon(w) => w.kind as u8,
+        ItemKind::Heal(n) if n >= 99 => 20,
+        ItemKind::Heal(_) => 21,
+        ItemKind::Seal => 22,
+        ItemKind::Key(KeyKind::Door) => 23,
+        ItemKind::Key(KeyKind::Chest) => 24,
+    };
+    let tex = cached(Key::Tile(220, kind, 0, 0), || paint_icon(kind).texture(false));
+    blit(&tex, x, y, size, size, false, 1.0);
+}
+
+/// A gold coin icon.
+pub fn draw_coin(x: f32, y: f32, size: f32) {
+    let tex = cached(Key::Tile(220, 30, 0, 0), || paint_icon(30).texture(false));
+    blit(&tex, x, y, size, size, false, 1.0);
+}
+
+fn paint_icon(kind: u8) -> Canvas {
+    let mut cv = Canvas::new(14, 14);
+    let steel = rgb(226, 232, 244);
+    let steel_d = rgb(140, 150, 172);
+    let wood = rgb(150, 98, 52);
+    let gold = rgb(240, 196, 76);
+    match kind {
+        0 => {
+            // sword
+            for k in 0..9 {
+                cv.set(3 + k, 10 - k, steel);
+                cv.set(4 + k, 10 - k, steel_d);
+            }
+            cv.line(1, 9, 5, 13, gold);
+            cv.set(2, 12, wood);
+            cv.set(1, 13, wood);
+        }
+        1 => {
+            // lance
+            cv.line(1, 13, 10, 4, wood);
+            cv.line(2, 13, 11, 4, shade(wood, 0.75));
+            cv.rect(10, 1, 3, 3, steel);
+            cv.set(13, 0, steel);
+            cv.set(9, 4, gold);
+        }
+        2 => {
+            // axe
+            cv.line(2, 13, 9, 3, wood);
+            cv.disc(9.5, 4.5, 3.6, steel);
+            cv.disc(8.0, 6.0, 2.0, steel_d);
+            cv.line(2, 13, 9, 3, wood);
+        }
+        3 => {
+            // bow
+            for y in 0..13 {
+                let dy = y as f32 - 6.0;
+                cv.set(10 - (dy * dy / 9.0) as i32, y, wood);
+            }
+            cv.line(4, 0, 4, 12, rgb(240, 240, 240));
+            cv.line(1, 6, 9, 6, rgb(200, 200, 210));
+            cv.set(10, 6, steel);
+        }
+        4 => {
+            // tome
+            cv.rect(2, 2, 10, 11, rgb(176, 50, 44));
+            cv.rect(2, 2, 1, 11, rgb(110, 30, 26));
+            cv.rect(4, 4, 6, 1, gold);
+            cv.rect(4, 10, 6, 1, gold);
+            cv.disc(7.0, 7.5, 1.6, rgb(255, 210, 110));
+        }
+        5 => {
+            // staff
+            cv.line(3, 13, 9, 4, wood);
+            cv.disc(10.0, 3.0, 2.6, gold);
+            cv.set(10, 3, rgb(140, 220, 255));
+        }
+        20 | 21 => {
+            // potion (elixir is larger and golden)
+            let c = if kind == 20 { rgb(240, 190, 60) } else { rgb(200, 60, 80) };
+            cv.rect(5, 1, 4, 3, rgb(210, 200, 180));
+            cv.disc(7.0, 8.5, 4.3, c);
+            cv.disc(5.5, 7.0, 1.2, Color::new(1.0, 1.0, 1.0, 0.7));
+        }
+        22 => {
+            // master seal: medallion
+            cv.disc(7.0, 7.0, 5.5, rgb(170, 120, 40));
+            cv.disc(7.0, 7.0, 4.3, gold);
+            cv.rect(6, 4, 2, 6, rgb(170, 120, 40));
+            cv.rect(4, 6, 6, 2, rgb(170, 120, 40));
+        }
+        23 | 24 => {
+            // keys (chest key silver, door key gold)
+            let c = if kind == 23 { gold } else { steel };
+            cv.disc(4.0, 4.0, 3.0, c);
+            cv.disc(4.0, 4.0, 1.2, Color::new(0.0, 0.0, 0.0, 0.0));
+            cv.px[(4 * 14 + 4) as usize] = None;
+            cv.line(6, 6, 12, 12, c);
+            cv.set(10, 12, c);
+            cv.set(12, 10, c);
+        }
+        _ => {
+            // gold coin
+            cv.disc(7.0, 7.0, 6.0, rgb(180, 130, 30));
+            cv.disc(7.0, 6.5, 5.0, gold);
+            cv.rect(6, 4, 2, 6, rgb(200, 150, 40));
+            cv.set(5, 4, rgb(255, 240, 170));
+        }
+    }
+    cv.outline(rgb(30, 22, 26));
+    cv
 }

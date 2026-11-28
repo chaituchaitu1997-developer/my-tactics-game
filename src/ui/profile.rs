@@ -136,8 +136,9 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
         let c = if Some(i) == eq { ACCENT } else if un.can_use(it.id) { INK } else { DIM };
         let mark = if Some(i) == eq { "E " } else { "  " };
         let label = format!("{}{}", mark, it.name());
-        let size = (u * 0.85).min(u * 0.85 * (right.w - u * 6.0) / text_w(&label, u * 0.85).max(1.0));
-        text(&label, right.x + u * 1.2, y, size, c);
+        let size = (u * 0.85).min(u * 0.85 * (right.w - u * 7.6) / text_w(&label, u * 0.85).max(1.0));
+        gfx::draw_item_icon(it.id, right.x + u * 1.0, y - u * 1.0, u * 1.25);
+        text(&label, right.x + u * 2.6, y, size, c);
         text_right(&format!("{}/{}", it.uses, it.id.info().uses), right.x + right.w - u * 1.2, y, u * 0.8, c);
         y += u * 1.25;
     }
@@ -146,11 +147,19 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
         y += u * 1.25;
     }
     y += u * 0.6;
-    text("Weapons", right.x + u * 1.2, y, u * 0.85, ACCENT);
-    y += u * 1.1;
-    let kinds: Vec<&str> = un.class.info().kinds.iter().map(|k| k.name()).collect();
-    for line in wrap(&kinds.join(", "), right.w - u * 2.4, u * 0.75) {
-        text(&line, right.x + u * 1.2, y, u * 0.75, INK);
+    text("Weapon Ranks", right.x + u * 1.2, y, u * 0.85, ACCENT);
+    y += u * 1.15;
+    for k in un.class.info().kinds {
+        let r = un.rank(*k);
+        text(k.name(), right.x + u * 1.2, y, u * 0.75, INK);
+        text(crate::logic::unit::RANK_NAMES[r], right.x + u * 5.6, y, u * 0.95, ACCENT);
+        let bx = right.x + u * 7.0;
+        let bw = right.w - u * 8.2;
+        draw_rectangle(bx, y - u * 0.5, bw, u * 0.4, rgb(14, 18, 40));
+        match un.rank_progress(*k) {
+            Some((cur, need)) => draw_rectangle(bx + 1.0, y - u * 0.5 + 1.0, (bw - 2.0) * cur as f32 / need.max(1) as f32, u * 0.4 - 2.0, rgb(120, 200, 255)),
+            None => draw_rectangle(bx + 1.0, y - u * 0.5 + 1.0, bw - 2.0, u * 0.4 - 2.0, rgb(250, 200, 80)),
+        }
         y += u * 0.95;
     }
     if !bonds.is_empty() {

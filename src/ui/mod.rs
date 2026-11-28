@@ -1,4 +1,7 @@
 pub mod audio;
+pub mod font;
+pub mod haptics;
+pub mod settings;
 pub mod battle_screen;
 pub mod gfx;
 pub mod portraits;
@@ -18,7 +21,6 @@ use widgets::*;
 
 use crate::logic::campaign::{chapter, Campaign, Difficulty, CHAPTER_COUNT, EPILOGUE};
 use crate::logic::profile::{Profile, ACHIEVEMENTS};
-use crate::logic::terrain::Terrain;
 use crate::logic::unit::{Class, Team, WeaponKind};
 
 enum AfterStory {
@@ -56,6 +58,10 @@ pub struct App {
     /// Achievement pop-ups: (name, seconds left).
     toasts: Vec<(String, f32)>,
     time: f32,
+    /// Fade-in after a screen change (1 = black, 0 = clear).
+    fade: f32,
+    /// Page of the ending (0 = epilogue, then character endings).
+    ending_page: usize,
 }
 
 fn seed() -> u64 {
@@ -80,7 +86,7 @@ const HELP: [&str; 12] = [
 impl App {
     pub fn new(profile: Profile) -> App {
         let saved = storage::load();
-        App {
+        let app = App {
             screen: Screen::Title,
             campaign: None,
             saved,
@@ -89,8 +95,12 @@ impl App {
             difficulty: Difficulty::Normal,
             view: TitleView::Main,
             toasts: Vec::new(),
+            fade: 1.0,
+            ending_page: 0,
             time: 0.0,
-        }
+        };
+        app.apply_settings();
+        app
     }
 
     pub fn music_enabled(p: &Profile) -> (bool, bool) {
@@ -103,9 +113,20 @@ impl App {
         Screen::Story(Box::new(StoryScreen::new(def.intro, c.chapter, Some(heading), &c.army)), AfterStory::Prep)
     }
 
+    /// Pushes the profile's preferences to the drawing/battle code.
+    fn apply_settings(&self) {
+        settings::set(settings::Settings {
+            fast: self.profile.fast_moves,
+            skip_enemy_scenes: self.profile.skip_enemy_scenes,
+            large_text: self.profile.large_text,
+            vibration: self.profile.vibration,
+        });
+    }
+
     fn start_battle(c: &Campaign) -> Screen {
         Screen::Battle(Box::new(BattleScreen::new(c.battle(seed()), Some(c.chapter), c.battle_scenes)))
     }
+
 
     fn check_achievements(&mut self) {
         if let Some(c) = &self.campaign {
@@ -150,7 +171,8 @@ impl App {
                     PrepExit::Stay => None,
                     PrepExit::Begin => {
                         storage::save(c);
-                        Some(Self::start_battle(c))
+                        let tutorial = c.chapter == 0 && c.ng_plus == 0 && !self.profile.tutorial_done;
+                        Some(Screen::Battle(Box::new(BattleScreen::new(c.battle(seed()), Some(c.chapter), c.battle_scenes).with_tutorial(tutorial, self.profile.tips_seen.clone()))))
                     }
                     PrepExit::Skirmish => match c.start_skirmish(seed()) {
                         Some(b) => {
@@ -168,15 +190,52 @@ impl App {
                 }
             }
             Screen::Battle(b) => match b.frame() {
-                BattleExit::Stay => None,
+                BattleExit::Stay => {
+                    // Record each tip the moment it is shown, so none ever repeats.
+                    let mut changed = false;
+                    for id in std::mem::take(&mut b.tips_new) {
+                        changed |= self.profile.mark_tip(&id);
+                        b.tips_seen.push(id);
+                    }
+                    if b.tutorial_finished() && !self.profile.tutorial_done {
+                        self.profile.tutorial_done = true;
+                        changed = true;
+                    }
+                    if changed {
+                        storage::save_profile(&self.profile);
+                    }
+                    // Quick-save at the start of every player phase.
+                    if b.take_checkpoint() {
+                        if let Some(c) = self.campaign.as_mut() {
+                            c.suspended = Some(crate::logic::campaign::Suspended { battle: b.battle().clone(), chapter: if b.is_skirmish() { None } else { Some(b.chapter()) } });
+                            storage::save(c);
+                        }
+                    }
+                    None
+                }
                 BattleExit::Title => {
+                    if let Some(c) = self.campaign.as_mut() {
+                        c.suspended = None;
+                        storage::save(c);
+                    }
                     self.saved = storage::load();
                     Some(Screen::Title)
                 }
-                BattleExit::Camp => Some(Screen::Prep(Box::new(PrepScreen::new()))),
-                BattleExit::Retry => Some(Self::start_battle(self.campaign.as_ref().unwrap())),
+                BattleExit::Camp => {
+                    if let Some(c) = self.campaign.as_mut() {
+                        c.suspended = None;
+                        storage::save(c);
+                    }
+                    Some(Screen::Prep(Box::new(PrepScreen::new())))
+                }
+                BattleExit::Retry => {
+                    let c = self.campaign.as_mut().unwrap();
+                    c.suspended = None;
+                    Some(Self::start_battle(c))
+                }
                 BattleExit::Victory => {
                     let c = self.campaign.as_mut().unwrap();
+                    c.suspended = None;
                     let st = &b.battle().stats;
                     self.profile.chests += st.chests;
                     self.profile.steals += st.steals;
@@ -213,6 +272,11 @@ impl App {
         };
         if let Some(s) = next {
             self.screen = s;
+            self.fade = 1.0;
+        }
+        if self.fade > 0.0 {
+            draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.0, 0.0, 0.0, self.fade));
+            self.fade = (self.fade - dt.min(0.05) * 3.0).max(0.0);
         }
         self.check_achievements();
         self.draw_toasts(dt);
@@ -225,7 +289,7 @@ impl App {
             *t -= dt;
             let a = t.clamp(0.0, 1.0);
             let bw = (text_w(name, u) + u * 4.0).max(u * 14.0);
-            let r = Rect::new(w - bw - u * 0.5, u * 0.5 + i as f32 * u * 3.2, bw, u * 2.8);
+            let r = Rect::new((w - bw) / 2.0, u * 0.5 + i as f32 * u * 3.2, bw, u * 2.8);
             draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.1, 0.08, 0.2, 0.92 * a));
             draw_rectangle_lines(r.x, r.y, r.w, r.h, 3.0, Color::new(0.93, 0.76, 0.3, a));
             text("Achievement unlocked!", r.x + u * 0.6, r.y + u * 1.1, u * 0.7, Color::new(0.9, 0.9, 0.9, a));
@@ -243,6 +307,55 @@ impl App {
             let fy = ((i * 104_729) % 1000) as f32 / 1000.0;
             let y = (fy * h - self.time * (15.0 + (i % 5) as f32 * 8.0)).rem_euclid(h);
             draw_rectangle(fx * w, y, 3.0, 3.0, Color::new(1.0, 0.7 + (i % 3) as f32 * 0.1, 0.3, 0.8));
+        }
+        const PER_PAGE: usize = 4;
+        let survivors: Vec<crate::logic::unit::Unit> = self.campaign.as_ref().map(|c| c.army.clone()).unwrap_or_default();
+        let pages = 1 + survivors.len().div_ceil(PER_PAGE);
+        if self.ending_page > 0 && self.ending_page < pages {
+            // Character endings.
+            text_centered("And so...", w / 2.0, h * 0.1, u * 1.6, ACCENT);
+            let start = (self.ending_page - 1) * PER_PAGE;
+            let rh = (h * 0.72 / PER_PAGE as f32).floor();
+            let c = self.campaign.as_ref().unwrap();
+            for (k, un) in survivors.iter().skip(start).take(PER_PAGE).enumerate() {
+                let r = Rect::new(w * 0.1, h * 0.15 + k as f32 * rh, w * 0.8, rh - u * 0.4);
+                window(r, 0.9);
+                let ps = r.h - u * 0.8;
+                gfx::draw_portrait_of(&un.name, Some(UnitLook::of(un)), r.x + u * 0.4, r.y + u * 0.4, ps);
+                let tx = r.x + ps + u * 1.2;
+                text(&format!("{}, {}", un.name, un.class.name()), tx, r.y + u * 1.4, u * 0.9, ALLY);
+                let mut line = crate::logic::stories::ending(&un.name).to_string();
+                if let Some(st) = c.supports.iter().find(|st| st.level >= 3 && st.involves(&un.name)) {
+                    line.push_str(&format!(" {} was never far away.", st.partner(&un.name).unwrap_or("")));
+                }
+                let mut y = r.y + u * 2.5;
+                for l in wrap(&line, r.x + r.w - tx - u, u * 0.75) {
+                    text(&l, tx, y, u * 0.75, INK);
+                    y += u * 0.95;
+                }
+            }
+            let bw = u * 10.0;
+            if button(&mut input, Rect::new((w - bw) / 2.0, h - u * 3.0, bw, u * 2.2), "Next", ButtonStyle::Primary, u) {
+                self.ending_page += 1;
+            }
+            return None;
+        }
+        if self.ending_page >= pages {
+            text_centered("THE END", w / 2.0, h * 0.3, u * 3.0, ACCENT);
+            if let Some(c) = &self.campaign {
+                if !c.fallen.is_empty() {
+                    text_centered(&format!("In memory of: {}", c.fallen.join(", ")), w / 2.0, h * 0.42, u * 0.85, DIM);
+                }
+            }
+            text_centered("Thank you for playing Emberfall Tactics.", w / 2.0, h * 0.52, u * 0.95, INK);
+            text_centered("New Game+ is now available from the title screen.", w / 2.0, h * 0.6, u * 0.8, ACCENT);
+            let bw = u * 10.0;
+            if button(&mut input, Rect::new((w - bw) / 2.0, h - u * 3.2, bw, u * 2.2), "Title", ButtonStyle::Primary, u) {
+                self.campaign = None;
+                self.ending_page = 0;
+                return Some(Screen::Title);
+            }
+            return None;
         }
         text_centered("THE END", w / 2.0, h * 0.16, u * 3.0, ACCENT);
         let mut y = h * 0.26;
@@ -264,36 +377,79 @@ impl App {
                 text_centered(&format!("In memory of: {}", c.fallen.join(", ")), w / 2.0, y + u * 0.3, u * 0.75, DIM);
             }
         }
-        text_centered("New Game+ is now available from the title screen.", w / 2.0, h - u * 4.2, u * 0.75, ACCENT);
         let bw = u * 10.0;
-        if button(&mut input, Rect::new((w - bw) / 2.0, h - u * 3.2, bw, u * 2.2), "Title", ButtonStyle::Primary, u) {
-            self.campaign = None;
-            return Some(Screen::Title);
+        if button(&mut input, Rect::new((w - bw) / 2.0, h - u * 3.2, bw, u * 2.2), "Next", ButtonStyle::Primary, u) {
+            self.ending_page = 1;
         }
         None
     }
 
     fn title_backdrop(&self, w: f32, h: f32, u: f32) {
-        for i in 0..60 {
+        let t = self.time;
+        let painted = portraits::draw_background("title", Rect::new(0.0, 0.0, w, h));
+        if painted {
+            // Darken the middle so the menu reads well over the painting.
+            // Soft fade toward the centre (no hard edges).
+            for k in 0..24 {
+                let f = k as f32 / 23.0;
+                let a = 0.3 * (1.0 - (f * 2.0 - 1.0).abs()).powf(0.6);
+                draw_rectangle(w * (0.15 + f * 0.7), 0.0, w * 0.7 / 23.0 + 1.0, h, Color::new(0.02, 0.02, 0.08, a));
+            }
+        }
+        if !painted {
+        // Sunset sky
+        gradient(Rect::new(0.0, 0.0, w, h * 0.42), rgb(36, 26, 74), rgb(186, 78, 76));
+        gradient(Rect::new(0.0, h * 0.42, w, h * 0.3), rgb(186, 78, 76), rgb(250, 170, 90));
+        // Stars fading into the dusk
+        for i in 0..40 {
             let fx = ((i * 7919) % 1000) as f32 / 1000.0;
-            let fy = ((i * 104_729) % 1000) as f32 / 1000.0;
-            let y = (fy * h - self.time * (10.0 + (i % 5) as f32 * 6.0)).rem_euclid(h);
-            let s = 2.0 + (i % 3) as f32;
-            let c = if i % 4 == 0 { Color::new(1.0, 0.6, 0.2, 0.8) } else { Color::new(0.8, 0.8, 1.0, 0.35) };
-            draw_rectangle(fx * w, y, s, s, c);
+            let fy = ((i * 104_729) % 1000) as f32 / 1000.0 * 0.35;
+            let a = 0.3 + 0.5 * ((t * 1.5 + i as f32).sin() * 0.5 + 0.5);
+            draw_rectangle(fx * w, fy * h, 2.0, 2.0, Color::new(1.0, 1.0, 1.0, a * (1.0 - fy * 2.0)));
         }
+        // Setting sun with glow
+        let (sx, sy) = (w * 0.72, h * 0.6);
+        for k in 0..6 {
+            draw_circle(sx, sy, h * (0.09 + k as f32 * 0.035), Color::new(1.0, 0.7, 0.35, 0.09));
+        }
+        draw_circle(sx, sy, h * 0.085, rgb(255, 214, 140));
+        // Three layers of hills, far to near
+        let layer = |base: f32, amp: f32, freq: f32, phase: f32, c: Color| {
+            let step = 6.0;
+            let mut x = 0.0;
+            while x < w + step {
+                let y = base + (x * freq + phase).sin() * amp + (x * freq * 2.3 + phase * 1.7).sin() * amp * 0.4;
+                draw_rectangle(x, y, step + 1.0, h - y, c);
+                x += step;
+            }
+        };
+        layer(h * 0.6, h * 0.04, 0.004, 1.0, rgb(126, 62, 86));
+        // Castle on the middle hill
+        let cxp = w * 0.13;
+        let cy = h * 0.58;
+        let wall = rgb(64, 34, 60);
+        draw_rectangle(cxp - u * 4.0, cy - u * 3.0, u * 8.0, u * 3.5, wall);
+        for k in 0..5 {
+            draw_rectangle(cxp - u * 4.0 + k as f32 * u * 1.8, cy - u * 3.6, u * 0.9, u * 0.7, wall);
+        }
+        draw_rectangle(cxp - u * 1.2, cy - u * 6.5, u * 2.4, u * 4.0, wall);
+        draw_triangle(vec2(cxp - u * 1.6, cy - u * 6.5), vec2(cxp + u * 1.6, cy - u * 6.5), vec2(cxp, cy - u * 8.6), rgb(84, 40, 70));
+        for (dx, dy) in [(-3.0, -1.8), (-1.6, -1.8), (2.2, -1.8), (0.0, -5.2), (-0.2, -3.8)] {
+            let flick = 0.75 + 0.25 * (t * 7.0 + dx).sin();
+            draw_rectangle(cxp + dx * u, cy + dy * u, u * 0.4, u * 0.6, Color::new(1.0, 0.78, 0.35, flick));
+        }
+        // Flag on the keep
+        draw_line(cxp, cy - u * 8.6, cxp, cy - u * 10.2, 2.0, rgb(40, 24, 30));
+        let wave = (t * 4.0).sin() * u * 0.2;
+        draw_triangle(vec2(cxp, cy - u * 10.2), vec2(cxp, cy - u * 9.4), vec2(cxp + u * 1.6, cy - u * 9.8 + wave), rgb(226, 70, 48));
+        layer(h * 0.68, h * 0.05, 0.006, 2.4, rgb(86, 44, 66));
+        layer(h * 0.78, h * 0.035, 0.009, 4.0, rgb(52, 30, 48));
+        }
+        // Road with the army marching along it
         let tile = (u * 2.6).floor();
-        let gy = h - tile;
-        let cols = (w / tile).ceil() as i32 + 1;
-        gfx::set_biome(crate::logic::terrain::Biome::Meadow);
-        for x in 0..cols {
-            let t = match x % 7 {
-                2 => Terrain::Forest,
-                5 => Terrain::Mountain,
-                _ => Terrain::Plains,
-            };
-            gfx::draw_terrain(t, x as f32 * tile, gy, tile, x, 0, self.time, false);
-        }
+        let gy = h - tile * 0.9;
+        draw_rectangle(0.0, gy + tile * 0.7, w, h - gy, rgb(40, 24, 36));
+        draw_rectangle(0.0, gy + tile * 0.72, w, tile * 0.08, rgb(110, 70, 60));
         let party = [
             (Class::Lord, WeaponKind::Sword),
             (Class::Cavalier, WeaponKind::Lance),
@@ -304,18 +460,47 @@ impl App {
             (Class::Cleric, WeaponKind::Staff),
             (Class::Thief, WeaponKind::Sword),
         ];
-        let march = (self.time * tile * 0.6).rem_euclid(w + tile * 11.0) - tile * 9.0;
+        let march = (t * tile * 0.6).rem_euclid(w + tile * 11.0) - tile * 9.0;
         for (i, (class, weapon)) in party.iter().enumerate() {
             let x = march - i as f32 * tile * 1.1;
-            let bob = ((self.time * 6.0) as i32 + i as i32) % 2 == 0;
-            gfx::draw_unit(UnitLook::plain(*class, Team::Player, *weapon), x, gy - tile * 0.7, tile, false, 1.0, bob);
+            let bob = ((t * 6.0) as i32 + i as i32) % 2 == 0;
+            gfx::draw_unit(UnitLook::plain(*class, Team::Player, *weapon), x, gy - tile * 0.25, tile, false, 1.0, bob);
         }
+        // Embers rising
+        for i in 0..70 {
+            let fx = ((i * 7919) % 1000) as f32 / 1000.0;
+            let fy = ((i * 104_729) % 1000) as f32 / 1000.0;
+            let y = (fy * h - t * (14.0 + (i % 5) as f32 * 8.0)).rem_euclid(h);
+            let x = fx * w + (t * 0.8 + i as f32).sin() * u * 0.6;
+            let s = 2.0 + (i % 3) as f32;
+            let a = (y / h).clamp(0.0, 1.0);
+            draw_rectangle(x, y, s, s, Color::new(1.0, 0.55 + (i % 3) as f32 * 0.12, 0.2, 0.85 * a));
+        }
+        // Logo: ember emblem, outlined title, ribbon subtitle
         let cx = w / 2.0;
-        let ty = h * 0.15;
-        let big = u * 3.6;
-        text_centered("EMBERFALL", cx + 4.0, ty + 4.0, big, rgb(120, 40, 20));
-        text_centered("EMBERFALL", cx, ty, big, ACCENT);
-        text_centered("~ TACTICS ~", cx, ty + u * 1.8, u * 1.3, INK);
+        let ty = h * 0.19;
+        let big = u * 3.2;
+        let pulse = (t * 2.0).sin() * 0.5 + 0.5;
+        let ex = cx;
+        let ey = ty - big * 0.78;
+        draw_circle(ex, ey, u * (1.4 + pulse * 0.2), Color::new(1.0, 0.5, 0.15, 0.25));
+        draw_triangle(vec2(ex - u * 0.7, ey + u * 0.6), vec2(ex + u * 0.7, ey + u * 0.6), vec2(ex, ey - u * 1.2), rgb(255, 120, 40));
+        draw_triangle(vec2(ex - u * 0.4, ey + u * 0.6), vec2(ex + u * 0.4, ey + u * 0.6), vec2(ex, ey - u * 0.5), rgb(255, 220, 120));
+        let k = font::scale(big);
+        let lx = cx - text_w("EMBERFALL", big) / 2.0;
+        // Deep-red outline, then a two-tone gold face (light top, darker base).
+        for (dx, dy) in [(-k, 0.0), (k, 0.0), (0.0, -k), (0.0, k), (k, k), (k * 2.0, k * 2.0)] {
+            font::draw("EMBERFALL", lx + dx, ty + dy, big, rgb(96, 22, 18));
+        }
+        font::draw("EMBERFALL", lx, ty, big, rgb(250, 202, 92));
+        let rw = u * 13.0;
+        let ry = ty + u * 0.9;
+        let rib = Rect::new(cx - rw / 2.0, ry, rw, u * 1.9);
+        draw_triangle(vec2(rib.x - u * 1.0, rib.y + u * 0.2), vec2(rib.x, rib.y + u * 0.2), vec2(rib.x, rib.y + rib.h + u * 0.2), rgb(120, 24, 28));
+        draw_triangle(vec2(rib.x + rib.w + u * 1.0, rib.y + u * 0.2), vec2(rib.x + rib.w, rib.y + u * 0.2), vec2(rib.x + rib.w, rib.y + rib.h + u * 0.2), rgb(120, 24, 28));
+        gradient(rib, rgb(206, 60, 52), rgb(140, 30, 34));
+        draw_rectangle_lines(rib.x, rib.y, rib.w, rib.h, 2.0, rgb(250, 202, 92));
+        text_centered("T A C T I C S", cx, rib.y + u * 1.35, u * 1.0, INK);
     }
 
     fn title(&mut self) -> Option<Screen> {
@@ -330,7 +515,7 @@ impl App {
         let half = (full - gap) / 2.0;
         let bh = (u * 2.0).floor();
         let bx = cx - full / 2.0;
-        let mut y = h * 0.15 + u * 2.9;
+        let mut y = h * 0.19 + u * 3.3;
 
         match self.view {
             TitleView::Help => {
@@ -348,6 +533,9 @@ impl App {
                 return None;
             }
             TitleView::Settings => {
+                // 7 rows + Back must fit on screen, even with Large Text.
+                let gap = (u * 0.3).floor();
+                let bh = bh.min(((h - y - u * 0.4) / 8.0 - gap).floor());
                 let m = if self.profile.music { "Music: On" } else { "Music: Off" };
                 if button(&mut input, Rect::new(bx, y, full, bh), m, ButtonStyle::Normal, u) {
                     self.profile.music = !self.profile.music;
@@ -362,30 +550,70 @@ impl App {
                     storage::save_profile(&self.profile);
                 }
                 y += bh + gap;
+                let opts: [(&str, bool); 4] = [
+                    ("Game Speed", self.profile.fast_moves),
+                    ("Enemy Fight Scenes", !self.profile.skip_enemy_scenes),
+                    ("Large Text", self.profile.large_text),
+                    ("Vibration", self.profile.vibration),
+                ];
+                for (k, (name, on)) in opts.iter().enumerate() {
+                    let r = Rect::new(bx, y, full, bh);
+                    let label = match k {
+                        0 => format!("{}: {}", name, if *on { "Fast" } else { "Normal" }),
+                        _ => format!("{}: {}", name, if *on { "On" } else { "Off" }),
+                    };
+                    if button(&mut input, r, &label, ButtonStyle::Normal, u) {
+                        match k {
+                            0 => self.profile.fast_moves = !self.profile.fast_moves,
+                            1 => self.profile.skip_enemy_scenes = !self.profile.skip_enemy_scenes,
+                            2 => self.profile.large_text = !self.profile.large_text,
+                            _ => {
+                                self.profile.vibration = !self.profile.vibration;
+                                if self.profile.vibration {
+                                    haptics::buzz(40);
+                                }
+                            }
+                        }
+                        self.apply_settings();
+                        storage::save_profile(&self.profile);
+                    }
+                    y += bh + gap;
+                }
                 if button(&mut input, Rect::new(bx, y, full, bh), "Back", ButtonStyle::Normal, u) {
                     self.view = TitleView::Main;
                 }
                 return None;
             }
             TitleView::Achievements => {
-                let aw = (u * 32.0).min(w - u * 2.0);
+                let aw = (w - u * 2.0).min(u * 40.0);
                 let rows = ACHIEVEMENTS.len().div_ceil(2);
-                let rh = u * 1.75;
-                let r = Rect::new(cx - aw / 2.0, y - u * 0.4, aw, rows as f32 * rh + u * 2.4);
+                // Fit between the logo and a Back button at the bottom.
+                let top = (y - u * 0.4).min(h * 0.3);
+                let avail = h - top - bh - u * 1.4;
+                let rh = ((avail - u * 2.4) / rows as f32).min(u * 1.9);
+                let r = Rect::new(cx - aw / 2.0, top, aw, rows as f32 * rh + u * 2.4);
                 frame(r);
                 let got = ACHIEVEMENTS.iter().filter(|a| self.profile.has(a.id)).count();
                 text(&format!("Achievements  {}/{}", got, ACHIEVEMENTS.len()), r.x + u, r.y + u * 1.3, u * 0.9, ACCENT);
+                let colw = aw / 2.0 - u * 1.6;
                 for (i, a) in ACHIEVEMENTS.iter().enumerate() {
                     let col = (i / rows) as f32;
                     let row = (i % rows) as f32;
                     let x = r.x + u + col * (aw / 2.0);
-                    let yy = r.y + u * 2.6 + row * rh;
+                    let yy = r.y + u * 2.5 + row * rh;
                     let on = self.profile.has(a.id);
                     text(if on { "*" } else { "-" }, x, yy, u * 0.8, if on { ACCENT } else { DIM });
-                    text(a.name, x + u * 0.8, yy, u * 0.72, if on { INK } else { DIM });
-                    text(a.desc, x + u * 0.8, yy + u * 0.7, u * 0.5, DIM);
+                    // Shrink each line until it fits its column.
+                    let fit = |t: &str, mut size: f32| {
+                        while size > 8.0 && text_w(t, size) > colw {
+                            size -= 1.0;
+                        }
+                        size
+                    };
+                    text(a.name, x + u * 0.8, yy, fit(a.name, u * 0.72), if on { INK } else { DIM });
+                    text(a.desc, x + u * 0.8, yy + rh * 0.45, fit(a.desc, u * 0.6), DIM);
                 }
-                let by = (r.y + r.h + gap).min(h - bh - u * 0.3);
+                let by = (r.y + r.h + u * 0.6).min(h - bh - u * 0.3);
                 if button(&mut input, Rect::new(bx, by, full, bh), "Back", ButtonStyle::Normal, u) {
                     self.view = TitleView::Main;
                 }
@@ -410,12 +638,16 @@ impl App {
         let mut next = None;
         if let Some(saved) = &self.saved {
             let ng = if saved.ng_plus > 0 { format!(" (NG+{})", saved.ng_plus) } else { String::new() };
-            let label = format!("Continue - Chapter {}/{}{}", saved.chapter + 1, CHAPTER_COUNT, ng);
+            let mid = if saved.suspended.is_some() { " (in battle)" } else { "" };
+            let label = format!("Continue - Chapter {}/{}{}{}", saved.chapter + 1, CHAPTER_COUNT, mid, ng);
             if button(&mut input, Rect::new(bx, y, full, bh), &label, ButtonStyle::Primary, u) {
                 let mut c = saved.clone();
                 c.begin_chapter();
+                next = Some(match c.suspended.clone() {
+                    Some(sv) => Screen::Battle(Box::new(BattleScreen::resume(sv.battle, sv.chapter, c.battle_scenes))),
+                    None => Screen::Prep(Box::new(PrepScreen::new())),
+                });
                 self.campaign = Some(c);
-                next = Some(Screen::Prep(Box::new(PrepScreen::new())));
             }
             y += bh + gap;
         }
@@ -448,7 +680,10 @@ impl App {
             Difficulty::Hard => "Hard: tougher, deadlier foes.",
         };
         let pd = if self.permadeath { " Fallen allies are lost forever." } else { " Fallen allies return." };
-        text_centered(&format!("{}{}", note, pd), cx, y + u * 0.75, u * 0.65, DIM);
+        let hint = format!("{}{}", note, pd);
+        let hw = text_w(&hint, u * 0.65) + u * 1.6;
+        draw_rectangle(cx - hw / 2.0, y + u * 0.05, hw, u * 1.0, Color::new(0.05, 0.03, 0.1, 0.7));
+        text_centered(&hint, cx, y + u * 0.75, u * 0.65, INK);
         y += u * 1.2;
         if button(&mut input, Rect::new(bx, y, half, bh), "Achievements", ButtonStyle::Normal, u) {
             self.view = TitleView::Achievements;

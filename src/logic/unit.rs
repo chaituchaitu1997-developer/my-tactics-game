@@ -231,6 +231,10 @@ impl Class {
     }
 }
 
+/// Total weapon experience needed for ranks E, D, C, B, A, S.
+pub const RANK_EXP: [i32; 6] = [0, 20, 50, 90, 140, 200];
+pub const RANK_NAMES: [&str; 6] = ["E", "D", "C", "B", "A", "S"];
+
 pub const STAT_NAMES: [&str; 7] = ["HP", "Str", "Skl", "Spd", "Lck", "Def", "Res"];
 pub const STAT_CAPS: [i32; 7] = [60, 30, 30, 30, 30, 30, 30];
 pub const MAX_LEVEL: i32 = 20;
@@ -299,6 +303,16 @@ pub struct Unit {
     pub is_boss: bool,
     pub ai: AiMode,
     /// Can be recruited by the lord with Talk.
+    /// Weapon experience per weapon kind (Sword, Lance, Axe, Bow, Magic, Staff), on top of the
+    /// baseline every unit has from its level and class.
+    #[serde(default)]
+    pub wexp: [u16; 6],
+    /// Battle index of the ally this unit is carrying (rescue), if any.
+    #[serde(default)]
+    pub carrying: Option<usize>,
+    /// Being carried by another unit: off the map until dropped.
+    #[serde(default)]
+    pub carried: bool,
     /// Personal skill, if any.
     #[serde(default)]
     pub skill: Option<super::skills::Skill>,
@@ -336,6 +350,9 @@ impl Unit {
             done: false,
             alive: true,
             skill: super::skills::hero_skill(name),
+            wexp: [0; 6],
+            carrying: None,
+            carried: false,
         }
     }
 
@@ -394,9 +411,39 @@ impl Unit {
         self.level + if self.class.is_promoted() { 10 } else { 0 }
     }
 
+    /// Weapon rank (0 = E ... 5 = S) with weapons of `kind`.
+    pub fn rank(&self, kind: WeaponKind) -> usize {
+        let base = 16 + 3 * self.level + if self.class.is_promoted() { 50 } else { 0 };
+        let total = base + self.wexp[kind as usize] as i32;
+        RANK_EXP.iter().rposition(|t| total >= *t).unwrap_or(0)
+    }
+
+    /// Experience toward the next rank: (current, needed), or None at S.
+    pub fn rank_progress(&self, kind: WeaponKind) -> Option<(i32, i32)> {
+        let base = 16 + 3 * self.level + if self.class.is_promoted() { 50 } else { 0 };
+        let total = base + self.wexp[kind as usize] as i32;
+        let r = self.rank(kind);
+        (r + 1 < RANK_EXP.len()).then(|| (total - RANK_EXP[r], RANK_EXP[r + 1] - RANK_EXP[r]))
+    }
+
+    pub fn gain_wexp(&mut self, kind: WeaponKind, n: u16) {
+        if self.team == Team::Player {
+            let k = kind as usize;
+            self.wexp[k] = self.wexp[k].saturating_add(n);
+        }
+    }
+
+    /// Player units need the item's weapon rank; enemies and allies always qualify.
+    pub fn meets_rank(&self, id: ItemId) -> bool {
+        match id.weapon() {
+            Some(w) if self.team == Team::Player => self.rank(w.kind) >= super::items::rank_needed(id),
+            _ => true,
+        }
+    }
+
     pub fn can_use(&self, id: ItemId) -> bool {
         match id.info().kind {
-            ItemKind::Weapon(w) => self.class.can_wield(w.kind),
+            ItemKind::Weapon(w) => self.class.can_wield(w.kind) && self.meets_rank(id),
             ItemKind::Heal(_) | ItemKind::Key(_) => true,
             ItemKind::Seal => self.class.info().promotes_to.is_some(),
         }
@@ -407,7 +454,7 @@ impl Unit {
         self.items
             .iter()
             .enumerate()
-            .filter_map(|(i, it)| it.weapon().filter(|w| w.can_attack() && self.class.can_wield(w.kind)).map(|w| (i, w)))
+            .filter_map(|(i, it)| it.weapon().filter(|w| w.can_attack() && self.class.can_wield(w.kind) && self.meets_rank(it.id)).map(|w| (i, w)))
             .collect()
     }
 
@@ -421,7 +468,7 @@ impl Unit {
     }
 
     pub fn staff_index(&self) -> Option<usize> {
-        self.items.iter().position(|it| it.id.weapon().is_some_and(|w| w.kind == WeaponKind::Staff && self.class.can_wield(w.kind)))
+        self.items.iter().position(|it| it.id.weapon().is_some_and(|w| w.kind == WeaponKind::Staff && self.class.can_wield(w.kind)) && self.meets_rank(it.id))
     }
 
     pub fn staff(&self) -> Option<Weapon> {

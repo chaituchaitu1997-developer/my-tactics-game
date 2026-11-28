@@ -17,7 +17,13 @@ macro_rules! art {
 /// Lower-case character name -> PNG bytes.
 const ART: &[(&str, &[u8])] = art![
     "kael", "brenna", "tamsin", "orrin", "liese", "holt", "dain", "sera", "garrett", "pip", "ilse", "wren", "maeve", "skye",
-    "aldous", "bram", "corvin", "rhea", "toma", "seren",
+    "aldous", "bram", "corvin", "rhea", "toma", "seren", "nadira", "leofric", "halvard",
+    // Villains
+    "varga", "grell", "hask", "oskar", "vorn", "draven", "sken", "thorne", "vex", "corva", "kreth", "sandmaw", "malek", "morvaine", "grimhal", "captain_hrolf", "ushar", "ysolde", "vaelith",
+    // Ally leaders
+    "captain_marta", "khadra",
+    // Camp characters
+    "arena_master", "merchant",
 ];
 
 thread_local! {
@@ -26,7 +32,7 @@ thread_local! {
 
 /// The portrait texture for a character, if one exists.
 pub fn get(name: &str) -> Option<Texture2D> {
-    let key = name.to_ascii_lowercase();
+    let key = name.to_ascii_lowercase().replace(' ', "_");
     let (n, bytes) = ART.iter().find(|(n, _)| *n == key)?;
     Some(TEX.with(|t| {
         t.borrow_mut()
@@ -50,11 +56,37 @@ mod tests {
         let mut cast: Vec<String> = starting_army().into_iter().map(|u| u.name.to_ascii_lowercase()).collect();
         for n in 0..CHAPTER_COUNT {
             cast.extend(chapter(n).joins.into_iter().map(|u| u.name.to_ascii_lowercase()));
-            cast.extend(setup(n).enemies.into_iter().map(|u| u.name.to_ascii_lowercase()));
+            cast.extend(setup(n).enemies.into_iter().map(|u| u.name.to_ascii_lowercase().replace(' ', "_")));
+            cast.extend(setup(n).allies.into_iter().map(|u| u.name.to_ascii_lowercase().replace(' ', "_")));
         }
+        cast.extend(["arena_master".to_string(), "merchant".to_string()]);
         for (name, bytes) in ART {
             assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{} is not a PNG", name);
             assert!(cast.iter().any(|c| c == name), "{} is not a character in the story", name);
         }
     }
+}
+
+/// Hand-made scene backgrounds (shop, tavern). Drawn to cover the whole rect.
+const BACKGROUNDS: &[(&str, &[u8])] = &[
+    ("shop", include_bytes!("../../assets/backgrounds/shop.png")),
+    ("tavern", include_bytes!("../../assets/backgrounds/tavern.png")),
+    ("camp", include_bytes!("../../assets/backgrounds/camp.png")),
+    ("title", include_bytes!("../../assets/backgrounds/title.png")),
+];
+
+thread_local! {
+    static BG: RefCell<HashMap<&'static str, Texture2D>> = RefCell::new(HashMap::new());
+}
+
+/// Draws background `name` scaled to cover `r` (cropping the overflow). Returns false if missing.
+pub fn draw_background(name: &str, r: Rect) -> bool {
+    let Some((n, bytes)) = BACKGROUNDS.iter().find(|(n, _)| *n == name) else { return false };
+    let tex = BG.with(|t| t.borrow_mut().entry(n).or_insert_with(|| Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png))).clone());
+    let (tw, th) = (tex.width(), tex.height());
+    let k = (r.w / tw).max(r.h / th);
+    let (sw, sh) = (r.w / k, r.h / k);
+    let src = Rect::new((tw - sw) / 2.0, (th - sh) / 2.0, sw, sh);
+    draw_texture_ex(&tex, r.x, r.y, WHITE, DrawTextureParams { dest_size: Some(vec2(r.w, r.h)), source: Some(src), ..Default::default() });
+    true
 }

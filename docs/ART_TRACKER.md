@@ -1,0 +1,103 @@
+# Art tracker
+
+Every image the game needs, and whether it is **Done** or **Missing**.
+Only images from the new high-quality set count as Done; anything Missing uses a placeholder drawn in code.
+
+**How to send:** one image per character, transparent background, head and shoulders (a full figure is
+fine, the game crops it). Tell me who it is if it isn't obvious. Files end up in `assets/portraits/<name>.png`.
+
+Last updated: 28 Nov 2026.
+
+## Summary
+
+| Group | Done | Missing | Total |
+|---|---|---|---|
+| Heroes | 23 | 0 | 23 |
+| Ally leaders | 2 | 0 | 2 |
+| Villains (bosses) | 19 | 0 | 19 |
+| **Required total** | **44** | **0** | **44** |
+| Optional (camp characters and scenes) | 6 | 0 | 6 |
+
+**All images are done**, required and optional.
+
+## Heroes (23)
+
+| # | Name | Class | Chapter | How they join | Status | Source image |
+|---|---|---|---|---|---|---|
+| 1 | Kael | Lord (main hero) | 1 | Starts in the army | Done | Pixel Art Warrior Knight Portrait.png |
+| 2 | Brenna | Lancer | 1 | Starts in the army | Done | Pixel Knight with Spear.png |
+| 3 | Tamsin | Archer | 1 | Starts in the army | Done | archer.png |
+| 4 | Orrin | Mage | 1 | Starts in the army | Done | male_fire_mage_true_transparent.png |
+| 5 | Liese | Cleric | 1 | Starts in the army | Done | female_priestess_complete_transparent.png |
+| 6 | Holt | Fighter (axe) | 2 | Joins | Done | Pixel-Art Axe-Wielding Adventurer.png |
+| 7 | Dain | Mercenary (sword) | 2 | Talk (starts as an enemy) | Done | Pixel Art Warrior with Gleaming Sword.png |
+| 8 | Sera | Knight | 3 | Joins | Done | Pixel Art Knight with Sword and Shield.png |
+| 9 | Garrett | Cavalier (horse rider) | 3 | Joins | Done | Blonde Knight with Spear and Shield.png |
+| 10 | Pip | Thief | 4 | Joins | Done | Dual-Dagger RPG Rogue Sprite.png |
+| 11 | Ilse | Mage | 4 | Talk | Done | Crimson Cloaked Scholar with Grimoire.png |
+| 12 | Wren | Cleric | 5 | Joins | Done | Pixel-Art Pink-Robed Healer with Gemmed Staff.png |
+| 13 | Maeve | Lancer | 7 | Joins | Done | Red-Haired Blue-Gold Spear Knight.png |
+| 14 | Skye | Pegasus Knight (flying) | 7 | Joins | Done | Icy Pegasus Knight Sprite.png (hand-cropped) |
+| 15 | Aldous | Bishop (old monk) | 8 | Joins | Done | Elderly Pixel Art Priest with Golden Crozier.png |
+| 16 | Bram | General (old, heavy armor) | 10 | Joins | Done | Silver Knight Pixel Portrait.png |
+| 17 | Corvin | Sniper (crossbow) | 12 | Talk | Done | Pixel Art Crossbow Mercenary Sprite.png |
+| 18 | Rhea | Hero (sword captain) | 13 | Talk | Done | Pixel-Art Blue and Gold Noblewoman.png |
+| 19 | Nadira | Falcon Knight (desert sky rider) | 15 | Talk | Done | Pixel-Art Cleric with Golden Braids.png (checkerboard removed) |
+| 20 | Leofric | Paladin (ash knight captain) | 18 | Joins | Done | Grizzled Silver Knight Portrait.png |
+| 21 | Toma | Warrior (moor clans, axe) | 19 | Joins | Done | Rugged Barbarian Warrior Sprite.png |
+| 22 | Seren | Sage (vault keeper) | 20 | Talk | Done | Silver-haired Mage with Crystal Staff.png |
+| 23 | Halvard | Warrior (frozen fisherman, axe) | 22 | Talk | Done | Pixel-Art Viking Warrior with Axe.png |
+
+## Ally leaders (2)
+
+Green, computer-controlled leaders who fight beside you and speak in the story. Their troops stay
+generic and need no image.
+
+| # | Name | Class | Chapters | Who they are | Status | Source image |
+|---|---|---|---|---|---|---|
+| 1 | Captain Marta | Knight, later General (lance) | 9, 12 | Captain of the Dawnhold militia; tough, dry humour, middle-aged woman | Done | Silver-Haired Knight Character Portrait.png |
+| 2 | Khadra | Paladin (desert rider, lance) | 14, 15 | Chief of the Sand Riders, Nadira's aunt; proud older nomad woman | Done | Desert Nomad Warrior Portrait.png |
+
+## Villains (19 bosses)
+
+| # | Name | Class | Chapter | Look (suggestion) | Status | Source image |
+|---|---|---|---|---|---|---|
+| 1 | Varga | Warlord | 1: The Ashford Crossing | Scarred raider chief | Done | Scarred Crimson Knight Portrait.png |
+| 2 | Grell | Fighter (axe) | 2: Ember Woods | Brutal bandit | Done | Fierce Viking Warrior with Battle Axe.png |
+| 3 | Hask | Knight | 4: Saltmarsh Keep | Cold keep commander | Done | Pixel-Art Knight with Shield and Sword.png |
+| 4 | Oskar | Fighter (axe) | 5: The Drowned Road | Slaver, bearded | Done | Rugged Warrior with Axe.png |
+| 5 | Thorne | Warlord | 7: Ironpeak Pass | Mountain warlord, horned helm | Done | Ornate Darksteel Knight Portrait.png |
+| 6 | Vorn | Halberdier | 8: The Frozen Vigil | Grim lance captain | Done | Grim Knight with Crimson Cloak and Axe.png |
+| 7 | Draven | Paladin | 9: Dawnhold's Banner | Mounted Legion officer | Done | Stern Knight and Armoured Steed.png |
+| 8 | Vex | Hero (sword) | 10: The Ashen Wall | Arrogant golden knight | Done | Golden Lion Paladin Portrait.png |
+| 9 | Corva | Sage (magic) | 11: Harvest of Crows | Cruel sorceress, crow motifs | Done | Stern Archmage with Ornate Grimoire.png |
+| 10 | Kreth | General | 13: Siege of Dawnhold | Marshal in black armor | Done | Ornate Dark Steel Knight Portrait.png |
+| 11 | Sandmaw | Warrior (axe) | 14: The Glass Sea | Desert brute | Done | Braided Warrior with Ornate Sword.png |
+| 12 | Ushar | General | 15: Oasis of Knives | Oasis governor, desert armor | Done | Weathered Halberdier Portrait.png |
+| 13 | Malek | General | 16: The Ashen Gate | Veteran gatekeeper, Bram's old comrade | Done | Stern Emerald Knight Portrait.png |
+| 14 | **Morvaine** | Sorcerer | 17: Throne of Ash | The Ashen King, dark robes and crown | Done | Hooded Purple Arcane Sorcerer.png |
+| 15 | Grimhal | Warlord | 20: Vault of Embers | Pale-armored brute | Done | Horned Viking Warrior with Battle Axe.png |
+| 16 | Captain Hrolf | Warrior (axe) | 21: The Shattered Coast | Ice-crusted sea captain | Done | One-Eyed Viking Swordmaster.png |
+| 17 | Sken | Halberdier | 22: The Last Lighthouse | Pale lancer | Done | Medieval Guard with Halberd.png |
+| 18 | Ysolde | General | 23: The Hollow Bastion | Fallen knight, frost-touched | Done | Silver Paladin with Ornate Lion Armour.png |
+| 19 | **Vaelith** | Sorcerer | 24: Heart of Winter | The Pale Sovereign, final boss, icy | Done | Icy Archwizard with Crystal Staff.png |
+
+## Optional: camp characters and scenes
+
+Drawn in code today and working. Images would bring them closer to the reference screenshots.
+
+| # | Image | Where it shows | Size / framing | Status |
+|---|---|---|---|---|
+| 1 | Shopkeeper portrait | Shop info bar | Head and shoulders, transparent | Done |
+| 2 | Arena Master portrait (tavern owner) | Arena dialogue | Head and shoulders, transparent | Done |
+| 3 | Shop interior background | Behind the shop menus | Wide 16:9, no characters | Done |
+| 4 | Tavern / arena background | Behind the arena | Wide 16:9, no characters | Done |
+| 5 | Camp background | Behind camp menus | Wide 16:9 | Done |
+| 6 | Title screen background | Behind the logo | Wide 16:9, top-centre clear | Done |
+
+Also optional: promoted versions of heroes (e.g. Kael as a Highlord). The game switches automatically on promotion.
+
+## Not needed
+
+- Generic soldiers and ally troops (Hollowmere Militia, Sand Riders, Ashen Knights, ...).
+- Hired mercenaries (random names each playthrough).

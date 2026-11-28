@@ -58,7 +58,7 @@ pub fn decide(b: &Battle, id: usize) -> AiAction {
         return AiAction::Wait;
     }
 
-    let foes: Vec<Pos> = b.units.iter().filter(|f| f.alive && f.team.is_foe(u.team)).map(|f| f.pos).collect();
+    let foes: Vec<Pos> = b.units.iter().filter(|f| f.alive && !f.carried && f.team.is_foe(u.team)).map(|f| f.pos).collect();
     if foes.is_empty() {
         return AiAction::Wait;
     }

@@ -30,7 +30,9 @@ pub fn save(c: &Campaign) {
 
 pub fn load() -> Option<Campaign> {
     let data = std::fs::read_to_string(path()?).ok()?;
-    serde_json::from_str(&data).ok()
+    let mut c: Campaign = serde_json::from_str(&data).ok()?;
+    c.upgrade();
+    Some(c)
 }
 
 pub fn delete() {

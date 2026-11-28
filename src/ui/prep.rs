@@ -11,6 +11,20 @@ use crate::logic::items::{shop_for, ItemId, ItemKind, MAX_FORGE, MAX_ITEMS};
 use crate::logic::profile::Profile;
 use crate::logic::unit::{Unit, STAT_NAMES};
 
+/// Camp tips, each shown once, in this order.
+const CAMP_TIPS: [(&str, &str); 10] = [
+    ("camp_heal", "Units heal fully between chapters."),
+    ("camp_deploy", "Units at the top of the army list are deployed first. Use Move Up in Army & Items."),
+    ("camp_trade", "Trade lets two units swap items. In battle it doesn't use up the turn."),
+    ("camp_convoy", "The Convoy stores items for the whole army. Full bags send new items there."),
+    ("camp_triangle", "Sword beats Axe, Axe beats Lance, Lance beats Sword."),
+    ("camp_talks", "Camp Talks strengthen bonds. Bonded units fight better side by side."),
+    ("camp_quests", "Each chapter has a side quest. Completing it earns a reward."),
+    ("camp_ranks", "Weapon ranks grow with use. Silver weapons need rank C."),
+    ("camp_rescue", "Riders and fliers can Rescue a wounded ally and Drop them somewhere safe."),
+    ("camp_seals", "At level 10, a Master Seal promotes a unit to a stronger class."),
+];
+
 pub enum PrepExit {
     Stay,
     Begin,
@@ -29,6 +43,8 @@ enum Tab {
     Convoy,
     Trade,
     Hire,
+    Talks,
+    Profiles,
 }
 
 pub struct PrepScreen {
@@ -54,11 +70,14 @@ pub struct PrepScreen {
     offer: usize,
     /// The upcoming chapter's map, drawn darkened behind the camp menus.
     backdrop: Option<(usize, crate::logic::map::Map)>,
+    /// This camp's tip (picked once per visit) and whether one has been picked.
+    tip: Option<&'static str>,
+    tip_picked: bool,
 }
 
 impl PrepScreen {
     pub fn new() -> PrepScreen {
-        PrepScreen { tab: Tab::Main, unit: 0, item: None, shop_item: 0, shop_tab: 0, selling: false, msg: None, time: 0.0, info: None, convo: None, arena_log: Vec::new(), partner: 1, page: 0, offer: 0, backdrop: None }
+        PrepScreen { tab: Tab::Main, unit: 0, item: None, shop_item: 0, shop_tab: 0, selling: false, msg: None, time: 0.0, info: None, convo: None, arena_log: Vec::new(), partner: 1, page: 0, offer: 0, backdrop: None, tip: None, tip_picked: false }
     }
 
     fn say(&mut self, s: impl Into<String>) {
@@ -66,6 +85,14 @@ impl PrepScreen {
     }
 
     pub fn frame(&mut self, c: &mut Campaign, profile: &mut Profile) -> PrepExit {
+        if !self.tip_picked {
+            self.tip_picked = true;
+            if let Some((id, t)) = CAMP_TIPS.iter().find(|(id, _)| !profile.seen_tip(id)) {
+                profile.mark_tip(id);
+                crate::ui::storage::save_profile(profile);
+                self.tip = Some(t);
+            }
+        }
         let dt = get_frame_time().min(0.05);
         self.time += dt;
         if let Some((_, t)) = &mut self.msg {
@@ -80,7 +107,8 @@ impl PrepScreen {
         if self.backdrop.as_ref().is_none_or(|b| b.0 != c.chapter) {
             self.backdrop = Some((c.chapter, crate::logic::campaign::setup(c.chapter).map));
         }
-        if let Some((_, map)) = &self.backdrop {
+        let painted = super::portraits::draw_background("camp", Rect::new(0.0, 0.0, w, h));
+        if let (false, Some((_, map))) = (painted, &self.backdrop) {
             gfx::set_biome(crate::logic::campaign::biome(c.chapter));
             let tile = (w / map.width as f32).max(h / map.height as f32).ceil();
             // Slow drift across the map.
@@ -96,7 +124,7 @@ impl PrepScreen {
                 self.time,
             );
         }
-        draw_rectangle(0.0, 0.0, w, h, Color::new(0.03, 0.04, 0.12, 0.62));
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.03, 0.04, 0.12, if painted { 0.35 } else { 0.62 }));
         self.unit = self.unit.min(c.army.len().saturating_sub(1));
         if self.info.as_ref().is_none_or(|i| i.0 != c.chapter) {
             let b = c.battle(0);
@@ -164,11 +192,34 @@ impl PrepScreen {
                 self.hire(c, &mut input, left, right, u);
                 PrepExit::Stay
             }
+            Tab::Talks => {
+                self.talks(c, &mut input, left, right, u);
+                PrepExit::Stay
+            }
+            Tab::Profiles => {
+                if !c.army.is_empty() {
+                    let un = &c.army[self.unit.min(c.army.len() - 1)];
+                    let bonds: Vec<String> = c
+                        .support_list()
+                        .iter()
+                        .filter(|st| st.level > 0 && st.involves(&un.name))
+                        .map(|st| format!("{}  {}", st.partner(&un.name).unwrap_or(""), supports::level_name(st.level)))
+                        .collect();
+                    match super::profile::draw(un, &bonds, &mut input, self.time, true) {
+                        super::profile::ProfileExit::Prev => self.unit = (self.unit + c.army.len() - 1) % c.army.len(),
+                        super::profile::ProfileExit::Next => self.unit = (self.unit + 1) % c.army.len(),
+                        super::profile::ProfileExit::Close => self.tab = Tab::Main,
+                        super::profile::ProfileExit::Stay => {}
+                    }
+                }
+                PrepExit::Stay
+            }
         };
         if let Some((s, t)) = &self.msg {
             let a = t.min(1.0);
             let mw = text_w(s, u) + u * 2.0;
-            let r = Rect::new((w - mw) / 2.0, h - u * 3.0, mw, u * 2.0);
+            let my = if self.tab == Tab::Shop { h * 0.42 } else { h - u * 3.0 };
+            let r = Rect::new((w - mw) / 2.0, my, mw, u * 2.0);
             draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.0, 0.0, 0.0, 0.8 * a));
             text_centered(s, w / 2.0, r.y + u * 1.35, u, Color::new(1.0, 0.9, 0.5, a));
         }
@@ -190,9 +241,24 @@ impl PrepScreen {
         y += u * 1.1;
         text(size, left.x + u, y, u * 0.8, DIM);
         y += u * 1.0;
+        if let Some((q, reward)) = crate::logic::campaign::side_quest(c.chapter) {
+            let done = c.quests_done.contains(&c.chapter);
+            let rw = match reward {
+                crate::logic::battle::Reward::Gold(g) => format!("{} G", g),
+                crate::logic::battle::Reward::Item(i) => i.name().to_string(),
+            };
+            text(&format!("Side quest: {} ({}){}", q.text(), rw, if done { " - done" } else { "" }), left.x + u, y, u * 0.75, if done { GOOD } else { rgb(190, 214, 255) });
+            y += u * 1.0;
+        }
+        let best = c.ratings.get(c.chapter).copied().filter(|r| *r != ' ');
+        if let Some(r) = best {
+            text(&format!("Best rank: {}", r), left.x + u, y, u * 0.75, ACCENT);
+            y += u * 1.0;
+        }
         text(&format!("Deploy {} of {} units", slots.min(c.army.len()), c.army.len()), left.x + u, y, u * 0.8, DIM);
         y += u * 1.0;
-        text(&format!("Gold: {}", c.gold), left.x + u, y, u * 0.85, ACCENT);
+        gfx::draw_coin(left.x + u, y - u * 0.85, u * 1.05);
+        text(&format!("{} G", c.gold), left.x + u * 2.4, y, u * 0.85, ACCENT);
         y += u * 1.0;
         let mode = if c.permadeath { "Permadeath: ON" } else { "Permadeath: OFF" };
         let ng = if c.ng_plus > 0 { format!("   New Game+{}", c.ng_plus) } else { String::new() };
@@ -217,6 +283,14 @@ impl PrepScreen {
         let mut col = ButtonColumn::grid(right, u, 2);
         let mut exit = PrepExit::Stay;
         // Bottom-up, two per row.
+        let fresh = c.camp_talks().iter().filter(|t| !c.talks_seen.iter().any(|s| s == t.id)).count();
+        let tl = if fresh > 0 { format!("Talks ({} new)", fresh) } else { "Talks".to_string() };
+        if button(input, col.next(), &tl, if fresh > 0 { ButtonStyle::Primary } else { ButtonStyle::Normal }, u) {
+            self.tab = Tab::Talks;
+        }
+        if button(input, col.next(), "Profiles", ButtonStyle::Normal, u) {
+            self.tab = Tab::Profiles;
+        }
         if button(input, col.next(), "Save & Quit", ButtonStyle::Normal, u) {
             exit = PrepExit::Title;
         }
@@ -263,24 +337,53 @@ impl PrepScreen {
             exit = PrepExit::Begin;
         }
         let top = col.top();
-        let notes = [
-            "Units heal fully between chapters.",
-            "Convoy: shared storage for items.",
-            "Trade items in Army & Items.",
-            "Units at the top of the army",
-            "list are deployed first.",
-            "New facilities open as the",
-            "story goes on.",
-        ];
-        let mut ny = right.y + u * 1.5;
-        for n in notes {
-            if ny > top - u {
-                break;
+        // One camp tip, never repeated (chosen when the camp opens).
+        if let Some(tip) = self.tip {
+            let mut ny = right.y + u * 1.5;
+            text("Tip", right.x, ny, u * 0.8, ACCENT);
+            ny += u * 1.1;
+            for line in wrap(tip, right.w, u * 0.75) {
+                if ny > top - u {
+                    break;
+                }
+                text(&line, right.x, ny, u * 0.75, INK);
+                ny += u * 1.0;
             }
-            text(n, right.x, ny, u * 0.75, DIM);
-            ny += u * 1.0;
         }
         exit
+    }
+
+    /// Camp conversations: a list on the left, and the chosen one plays as dialogue.
+    fn talks(&mut self, c: &mut Campaign, input: &mut Input, left: Rect, right: Rect, u: f32) {
+        let list = Rect::new(left.x, left.y, left.w + right.w + u * 0.6, left.h);
+        window(list, 0.95);
+        text("Camp Talks", list.x + u * 1.2, list.y + u * 1.9, u * 1.2, ACCENT);
+        let talks = c.camp_talks();
+        if talks.is_empty() {
+            text("No one has anything to say yet.", list.x + u * 1.2, list.y + u * 3.6, u * 0.85, DIM);
+        }
+        let rh = (u * 2.1).floor();
+        let mut chosen = None;
+        for (k, t) in talks.iter().enumerate() {
+            let r = Rect::new(list.x + u, list.y + u * 2.8 + k as f32 * (rh + u * 0.25), list.w - u * 2.0, rh);
+            if r.y + r.h > list.y + list.h - u * 3.2 {
+                break;
+            }
+            let new = !c.talks_seen.iter().any(|s| s == t.id);
+            let label = format!("{}{}  -  {} & {}", if new { "NEW  " } else { "" }, t.title, t.a, t.b);
+            if button(input, r, &label, if new { ButtonStyle::Primary } else { ButtonStyle::Normal }, u * 0.85) {
+                chosen = Some(k);
+            }
+        }
+        if let Some(k) = chosen {
+            let t = &talks[k];
+            c.hear_talk(t.id);
+            self.convo = Some((t.lines.clone(), 0, 0.0));
+        }
+        let back = Rect::new(list.x + list.w - u * 8.0, list.y + list.h - u * 2.8, u * 7.0, u * 2.1);
+        if button(input, back, "Back", ButtonStyle::Normal, u) {
+            self.tab = Tab::Main;
+        }
     }
 
     /// A camp facility button: locked (shows when it opens), "New!", or used up.
@@ -459,7 +562,8 @@ impl PrepScreen {
             y += u * 0.9;
         }
         let can = c.gold >= o.price && c.army.len() < ARMY_MAX;
-        if button(input, col.next(), &format!("Hire {}G", o.price), if can { ButtonStyle::Primary } else { ButtonStyle::Disabled }, u) {
+        let label = if c.army.len() >= ARMY_MAX { "Army full".to_string() } else if c.gold < o.price { format!("Need {}G", o.price) } else { format!("Hire {}G", o.price) };
+        if button(input, col.next(), &label, if can { ButtonStyle::Primary } else { ButtonStyle::Disabled }, u) {
             match c.hire(self.offer) {
                 Ok(name) => {
                     super::audio::sfx(super::audio::Sfx::LevelUp);
@@ -483,10 +587,14 @@ impl PrepScreen {
             let row = i % rows;
             let r = Rect::new(area.x + col as f32 * (bw + u * 0.5), area.y + u * 2.4 + row as f32 * (bh + u * 0.25), bw, bh);
             let style = if i == self.unit { ButtonStyle::Primary } else { ButtonStyle::Normal };
-            let mark = if deployed.contains(&i) { "" } else { " (bench)" };
-            if button(input, r, &format!("{} Lv{}{}", unit.name, unit.level, mark), style, u * 0.8) {
+            let bench = !deployed.contains(&i);
+            if button(input, r, &format!("{} Lv{}", unit.name, unit.level), style, u * 0.8) {
                 self.unit = i;
                 self.item = None;
+            }
+            if bench {
+                // Benched units (not deployed this chapter) are dimmed.
+                draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.0, 0.0, 0.05, 0.45));
             }
         }
     }
@@ -515,6 +623,7 @@ impl PrepScreen {
             if button(input, r, &label, style, u * 0.8) {
                 self.item = if self.item == Some(i) { None } else { Some(i) };
             }
+            gfx::draw_item_icon(it.id, r.x + u * 0.5, r.y + (ih - u * 1.2) / 2.0, u * 1.2);
             y += ih + u * 0.2;
         }
         if items.is_empty() {
@@ -686,7 +795,7 @@ impl PrepScreen {
         let bx = list.x + list.w + u * 0.6;
         let br = Rect::new(bx, h - bh - u * 0.6, w - bx - u * 0.6, bh);
         let body = if self.arena_log.is_empty() {
-            format!("Step into the ring, {}! {} gold says you can't last three rounds. Win, and I double it. Lose, and you only lose the coin.", c.army[self.unit].name, bet)
+            format!("Step in, {}! Bet {} gold. Win and I double it; lose and you only lose the coin.", c.army[self.unit].name, bet)
         } else {
             self.arena_log.iter().rev().take(3).map(|l| l.trim_end_matches('.').to_string()).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(".  ")
         };
@@ -829,6 +938,7 @@ impl PrepScreen {
         gradient(fund, Color::new(0.16, 0.2, 0.5, 1.0), Color::new(0.08, 0.1, 0.3, 1.0));
         draw_rectangle_lines(fund.x, fund.y, fund.w, fund.h, 2.0, Color::new(0.86, 0.72, 0.36, 1.0));
         text("Army Fund", fund.x + u * 0.6, fund.y + u * 1.0, u * 0.7, DIM);
+        gfx::draw_coin(fund.x + u * 0.6, fund.y + u * 1.3, u * 1.1);
         text_right(&format!("{} G", c.gold), fund.x + fund.w - u * 0.6, fund.y + u * 2.1, u * 1.0, ACCENT);
 
         // Left: tabbed goods list.
@@ -892,12 +1002,17 @@ impl PrepScreen {
             }
             let afford = self.selling || c.gold >= *price;
             let ink = if afford { INK } else { DIM };
-            text(name, r.x + u * 0.8, r.y + rh * 0.66, u * 0.9, ink);
+            let icon_id = if self.selling { c.army.get(self.unit).and_then(|un| un.items.get(k)).map(|it| it.id) } else { stock.get(k).copied() };
+            if let Some(id) = icon_id {
+                gfx::draw_item_icon(id, r.x + u * 0.4, r.y + (rh - u * 1.3) / 2.0, u * 1.3);
+            }
+            text(name, r.x + u * 2.2, r.y + rh * 0.66, u * 0.9, ink);
             text_right(uses, r.x + r.w - price_w - u * 1.4, r.y + rh * 0.66, u * 0.8, DIM);
             let pr = Rect::new(r.x + r.w - price_w, r.y + 3.0, price_w - u * 0.3, rh - 8.0);
             draw_rectangle(pr.x, pr.y, pr.w, pr.h, if afford { rgb(170, 56, 46) } else { rgb(80, 60, 66) });
             draw_rectangle_lines(pr.x, pr.y, pr.w, pr.h, 2.0, rgb(240, 200, 120));
-            text_centered(&format!("{} G", price), pr.x + pr.w / 2.0, pr.y + pr.h * 0.7, u * 0.78, INK);
+            let ptxt = if self.selling && *price == 0 { "Keep".to_string() } else { format!("{} G", price) };
+            text_centered(&ptxt, pr.x + pr.w / 2.0, pr.y + pr.h * 0.7, u * 0.78, INK);
             if input.tapped_in(r) {
                 if sel {
                     self.shop_confirm(c, &stock);
@@ -915,15 +1030,26 @@ impl PrepScreen {
         } else {
             stock.get(self.shop_item).map(|id| id.description())
         };
+        // The merchant behind the counter, beside the item description.
+        let ps = info.h - u * 0.8;
+        let face = super::portraits::get("merchant").is_some();
+        if face {
+            gfx::draw_portrait_of("merchant", None, info.x + u * 0.4, info.y + u * 0.4, ps);
+        }
+        let tx = if face { info.x + ps + u * 1.0 } else { info.x + u * 1.2 };
+        if desc.is_none() {
+            text("Merchant", tx, info.y + u * 1.5, u * 0.8, ACCENT);
+            text(if self.selling { "I'll pay a fair price. Mostly fair." } else { "Finest steel in the March! Take a look." }, tx, info.y + u * 2.5, u * 0.8, INK);
+        }
         if let Some(d) = desc {
             let mut y = info.y + u * 1.5;
-            for line in wrap(&d, info.w - u * 11.0, u * 0.8).into_iter().take(3) {
-                text(&line, info.x + u * 1.2, y, u * 0.8, INK);
+            for line in wrap(&d, info.x + info.w - u * 9.6 - tx, u * 0.8).into_iter().take(3) {
+                text(&line, tx, y, u * 0.8, INK);
                 y += u * 0.95;
             }
             if let (false, Some(id), Some(un)) = (self.selling, stock.get(self.shop_item), c.army.get(self.unit)) {
                 let ok = un.can_use(*id);
-                text(if ok { "Can use" } else { "Can't use" }, info.x + u * 1.2, info.y + info.h - u * 0.7, u * 0.65, if ok { GOOD } else { BAD });
+                text(if ok { "Can use" } else { "Can't use" }, tx, info.y + info.h - u * 0.7, u * 0.65, if ok { GOOD } else { BAD });
             }
             let label = if self.selling { "Sell" } else { "Buy" };
             let cb = Rect::new(info.x + info.w - u * 8.6, info.y + u * 0.9, u * 7.6, info.h - u * 1.8);
@@ -941,6 +1067,10 @@ impl PrepScreen {
         if self.selling {
             let k = self.shop_item;
             if let Some(it) = c.army[self.unit].items.get(k).copied() {
+                if sell_price(&it) == 0 {
+                    self.say(format!("The {} can't be sold.", it.name()));
+                    return;
+                }
                 c.gold += sell_price(&it);
                 c.army[self.unit].items.remove(k);
                 super::audio::sfx(super::audio::Sfx::Chest);
@@ -969,6 +1099,9 @@ impl PrepScreen {
 /// What the shop pays for an item: half its price, scaled by the uses left.
 fn sell_price(it: &crate::logic::items::Item) -> i32 {
     let info = it.id.info();
+    if info.price == 0 {
+        return 0; // story weapons (e.g. the Oathblade) can't be sold
+    }
     (info.price / 2 * it.uses / info.uses.max(1)).max(1)
 }
 

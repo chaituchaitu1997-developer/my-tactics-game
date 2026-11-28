@@ -19,6 +19,7 @@ docker run --rm --platform linux/amd64 \
   -v emberfall-cargo-registry:/root/.cargo/registry \
   -v emberfall-cargo-registry:/usr/local/cargo/registry \
   -v emberfall-rustup-toolchains:/usr/local/rustup/toolchains \
+  $( T="$HOME/.rustup/toolchains/stable-x86_64-unknown-linux-gnu"; [ -x "$T/bin/rustc" ] && echo "-v $T:/usr/local/rustup/toolchains/stable-x86_64-unknown-linux-gnu:ro" ) \
   $( [ -f "$HOME/.android/debug.keystore" ] && echo "-v $HOME/.android/debug.keystore:/root/.android/debug.keystore:ro" ) \
   notfl3/cargo-apk \
   bash scripts/apk-in-container.sh

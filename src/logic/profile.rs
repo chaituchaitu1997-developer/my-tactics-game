@@ -18,7 +18,7 @@ const fn a(id: &'static str, name: &'static str, desc: &'static str) -> Achievem
 
 pub const ACHIEVEMENTS: [Achievement; 16] = [
     a("first_victory", "First Light", "Win your first battle."),
-    a("act1", "The Ashen King Falls", "Defeat Morvaine and finish Act I."),
+    a("act1", "The Ashen King Falls", "Defeat Morvaine and survive the Exodus."),
     a("champion", "Flame Rekindled", "Finish the campaign."),
     a("ironman", "Iron Will", "Finish the campaign with permadeath on."),
     a("no_losses", "No One Left Behind", "Finish with permadeath on and nobody fallen."),
@@ -62,15 +62,42 @@ pub struct Profile {
     /// The last finished campaign, ready for New Game+.
     #[serde(default)]
     pub completed: Option<Campaign>,
+    #[serde(default)]
+    pub fast_moves: bool,
+    #[serde(default)]
+    pub skip_enemy_scenes: bool,
+    #[serde(default)]
+    pub large_text: bool,
+    #[serde(default = "yes")]
+    pub vibration: bool,
+    /// Chapter 1 tutorial hints already shown.
+    #[serde(default)]
+    pub tutorial_done: bool,
+    /// Tips (tutorial steps and camp tips) already shown; none is ever shown twice.
+    #[serde(default)]
+    pub tips_seen: Vec<String>,
 }
 
 impl Default for Profile {
     fn default() -> Self {
-        Profile { music: true, sfx: true, unlocked: Vec::new(), arena_wins: 0, chests: 0, steals: 0, skirmish_wins: 0, promotions: 0, max_forge: 0, completed: None }
+        Profile { music: true, sfx: true, unlocked: Vec::new(), arena_wins: 0, chests: 0, steals: 0, skirmish_wins: 0, promotions: 0, max_forge: 0, completed: None, fast_moves: false, skip_enemy_scenes: false, large_text: false, vibration: true, tutorial_done: false, tips_seen: Vec::new() }
     }
 }
 
 impl Profile {
+    pub fn seen_tip(&self, id: &str) -> bool {
+        self.tips_seen.iter().any(|t| t == id)
+    }
+
+    /// Records a tip as shown. Returns true the first time.
+    pub fn mark_tip(&mut self, id: &str) -> bool {
+        if self.seen_tip(id) {
+            return false;
+        }
+        self.tips_seen.push(id.to_string());
+        true
+    }
+
     pub fn has(&self, id: &str) -> bool {
         self.unlocked.iter().any(|u| u == id)
     }

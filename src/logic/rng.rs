@@ -1,6 +1,6 @@
 /// Small deterministic xorshift64* generator, so battles are reproducible
 /// from a seed and tests don't need an external crate.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Rng {
     state: u64,
 }

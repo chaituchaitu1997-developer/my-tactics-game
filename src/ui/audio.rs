@@ -17,6 +17,10 @@ pub enum Track {
     Enemy,
     Boss,
     Victory,
+    /// Region themes for the player phase.
+    Sands,
+    Frost,
+    Cinders,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -247,6 +251,38 @@ fn track(t: Track) -> Piece {
             drums: "kshskshs",
             bars: 8,
         },
+        // Desert theme: E phrygian dominant.
+        Track::Sands => Piece {
+            bpm: 104.0,
+            melody: "E5:2 F5 G#5 A5:2 G#5 F5 E5:4 - - D5 E5 F5:2 E5 D5 C5:2 B4 C5 B4:4 - - - - \
+                     E5:2 F5 G#5 B5:2 A5 G#5 A5:2 G#5 F5 E5:4 D5 C5 B4 C5 D5 C5 B4 G#4 E4:6 - -",
+            harmony: "E4:8 F4:8 E4:8 E4:8 E4:8 A4:8 F4:8 E4:8",
+            bass: "E2 - B2 - E2 - B2 - E2 - B2 - E2 - B2 - F2 - C3 - F2 - C3 - E2 - B2 - E2 - B2 - \
+                   E2 - B2 - E2 - B2 - A2 - E3 - A2 - E3 - F2 - C3 - F2 - C3 - E2 - B2 - E2:2 - -",
+            drums: "k-h-k-sh",
+            bars: 8,
+        },
+        // Snow theme: slow and airy, A minor.
+        Track::Frost => Piece {
+            bpm: 84.0,
+            melody: "A5:4 E5:2 C5:2 D5:4 B4:4 C5:2 B4 A4 G4:2 E4:2 A4:8 \
+                     F5:4 E5:2 D5:2 E5:4 C5:4 D5:2 C5 B4 G#4:2 B4:2 A4:8",
+            harmony: "A4:8 G4:8 F4:8 E4:8 D4:8 C4:8 B3:8 C4:8",
+            bass: "A2:8 E2:8 F2:8 C3:8 D2:8 A2:8 E2:8 A2:8",
+            drums: "",
+            bars: 8,
+        },
+        // Ash lands theme: heavy D minor.
+        Track::Cinders => Piece {
+            bpm: 100.0,
+            melody: "D5:2 D5 F5 G5:2 F5 E5 D5:4 C5 D5 E5 C5 A4:4 Bb4:2 A4 G4 A4:6 - - \
+                     D5:2 F5 A5 G5:2 F5 E5 F5:4 E5 D5 C#5 E5 D5:6 A4:2 D5:8",
+            harmony: "F4:8 G4:8 F4:8 E4:8 F4:8 Bb4:8 A4:8 A4:8",
+            bass: "D2 D2 D3 D2 D2 D2 D3 D2 D2 D2 D3 D2 D2 D2 D3 D2 Bb1 Bb1 Bb2 Bb1 Bb1 Bb1 Bb2 Bb1 A1 A1 A2 A1 A1 A1 A2 A1 \
+                   D2 D2 D3 D2 D2 D2 D3 D2 Bb1 Bb1 Bb2 Bb1 Bb1 Bb1 Bb2 Bb1 A1 A1 A2 A1 C#2 C#2 E2 C#2 D2:8",
+            drums: "k-sk-ks-",
+            bars: 8,
+        },
         // Short victory fanfare (not looped).
         Track::Victory => Piece {
             bpm: 132.0,
@@ -328,7 +364,7 @@ thread_local! {
 /// Synthesises and loads every sound. Call once at startup.
 pub async fn init(music_on: bool, sfx_on: bool) {
     let mut tracks = HashMap::new();
-    for t in [Track::Title, Track::Story, Track::Player, Track::Enemy, Track::Boss, Track::Victory] {
+    for t in [Track::Title, Track::Story, Track::Player, Track::Enemy, Track::Boss, Track::Victory, Track::Sands, Track::Frost, Track::Cinders] {
         if let Ok(s) = load_sound_from_bytes(&render(&track(t))).await {
             tracks.insert(t, s);
         }
@@ -410,7 +446,7 @@ mod tests {
 
     #[test]
     fn everything_renders_valid_wav() {
-        for t in [Track::Title, Track::Story, Track::Player, Track::Enemy, Track::Boss, Track::Victory] {
+        for t in [Track::Title, Track::Story, Track::Player, Track::Enemy, Track::Boss, Track::Victory, Track::Sands, Track::Frost, Track::Cinders] {
             let w = render(&track(t));
             assert_eq!(&w[0..4], b"RIFF");
             assert!(w.len() > 44 + RATE as usize, "{t:?} too short");

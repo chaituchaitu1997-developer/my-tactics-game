@@ -79,7 +79,13 @@ pub fn triangle(w: &Weapon, foe: Option<&Weapon>) -> i32 {
 }
 
 pub fn attack_power(u: &Unit, w: &Weapon, foe_w: Option<&Weapon>) -> i32 {
-    u.stats.pow + w.might + TRIANGLE_DMG * triangle(w, foe_w)
+    // Weapon ranks A and S add might.
+    let rank_mt = match u.rank(w.kind) {
+        5 => 2,
+        4 => 1,
+        _ => 0,
+    };
+    u.stats.pow + w.might + rank_mt + TRIANGLE_DMG * triangle(w, foe_w)
 }
 
 pub fn defense_against(u: &Unit, terrain: Terrain, foe_w: &Weapon) -> i32 {
@@ -112,7 +118,8 @@ pub fn damage(a: &Combatant, d: &Combatant) -> i32 {
 }
 
 pub fn accuracy(u: &Unit, w: &Weapon, foe_w: Option<&Weapon>) -> i32 {
-    w.hit + u.stats.skl * 2 + u.stats.lck / 2 + TRIANGLE_HIT * triangle(w, foe_w)
+    // +2 hit per weapon rank above E.
+    w.hit + u.stats.skl * 2 + u.stats.lck / 2 + TRIANGLE_HIT * triangle(w, foe_w) + 2 * u.rank(w.kind) as i32
 }
 
 pub fn avoid(u: &Unit, terrain: Terrain) -> i32 {

@@ -1,7 +1,7 @@
 use super::terrain::Terrain;
 use super::Pos;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Map {
     pub width: i32,
     pub height: i32,

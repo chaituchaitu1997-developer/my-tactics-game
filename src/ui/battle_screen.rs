@@ -37,6 +37,8 @@ const STRIKE_TIME: f32 = 0.7;
 
 enum Fx {
     Banner { text: String, color: Color },
+    /// Chapter title card at the start of a battle.
+    Card { top: String, title: String, sub: String },
     Notice { text: String, color: Color },
     Pause(f32),
     Move { unit: usize, path: Vec<Pos> },
@@ -58,6 +60,7 @@ impl Fx {
     fn duration(&self) -> Option<f32> {
         Some(match self {
             Fx::Banner { .. } => 1.3,
+            Fx::Card { .. } => 2.8,
             Fx::Notice { .. } => 1.2,
             Fx::Pause(t) => *t,
             Fx::Move { path, .. } => STEP_TIME * path.len().saturating_sub(1) as f32,
@@ -88,6 +91,8 @@ enum Act {
     Heal,
     Talk,
     Steal,
+    Rescue,
+    Drop,
     Seize,
     Unlock,
     Open,
@@ -106,6 +111,8 @@ impl Act {
             Act::Heal => "Heal",
             Act::Talk => "Talk",
             Act::Steal => "Steal",
+            Act::Rescue => "Rescue",
+            Act::Drop => "Drop",
             Act::Seize => "Seize",
             Act::Unlock => "Unlock",
             Act::Open => "Open",
@@ -126,6 +133,7 @@ enum TargetKind {
     Talk,
     Steal,
     Trade,
+    Rescue,
 }
 
 enum Mode {
@@ -138,6 +146,8 @@ enum Mode {
     Target { unit: usize, from: Pos, targets: Vec<usize>, kind: TargetKind, chosen: Option<usize> },
     EnemyPhase { queue: VecDeque<usize> },
     Over { victory: bool },
+    /// Choosing where to set down a carried ally.
+    Drop { unit: usize, from: Pos, tiles: Vec<Pos> },
     /// Character profile; `back` returns to that unit's action menu.
     Status { unit: usize, back: Option<(usize, Pos)> },
 }
@@ -165,6 +175,20 @@ pub struct BattleScreen {
     show_danger: bool,
     /// Where the trading unit started its move (Cancel returns there).
     trade_origin: Option<Pos>,
+    /// First-battle tutorial step (0 = off, 1..=5 active, 6 = finished).
+    pub tutorial: u8,
+    /// Tutorial steps already seen (from the profile) and those shown this battle.
+    pub tips_seen: Vec<String>,
+    pub tips_new: Vec<String>,
+    /// Steps shown during this battle (kept, unlike the tips_new outbox).
+    shown_here: Vec<String>,
+    /// Set when a new player phase begins (the app saves the battle then).
+    checkpoint: bool,
+    /// Minimap shown on large maps (toggle).
+    show_minimap: bool,
+    /// Seconds since the current menu window opened (slide-in), and which kind it was.
+    menu_t: f32,
+    menu_kind: u8,
     danger: Option<HashSet<Pos>>,
     time: f32,
     cam: Vec2,
@@ -205,9 +229,24 @@ fn team_ink(team: Team) -> Color {
 }
 
 impl BattleScreen {
+    /// Continues a battle saved at the start of a player phase.
+    pub fn resume(b: Battle, chapter_index: Option<usize>, scenes: bool) -> BattleScreen {
+        let mut s = Self::build(b, chapter_index, scenes, false);
+        s.fx.clear();
+        let turn = s.b.turn;
+        s.fx.push_back(Fx::Card { top: "RESUMED".into(), title: s.title.clone(), sub: format!("Turn {}  -  {}", turn, s.b.objective_text()) });
+        s
+    }
+
     /// `chapter_index` None = an optional skirmish.
-    pub fn new(mut b: Battle, chapter_index: Option<usize>, scenes: bool) -> BattleScreen {
-        b.begin_phase(Phase::Player);
+    pub fn new(b: Battle, chapter_index: Option<usize>, scenes: bool) -> BattleScreen {
+        Self::build(b, chapter_index, scenes, true)
+    }
+
+    fn build(mut b: Battle, chapter_index: Option<usize>, scenes: bool, fresh: bool) -> BattleScreen {
+        if fresh {
+            b.begin_phase(Phase::Player);
+        }
         let (title, talks) = match chapter_index {
             Some(n) => {
                 let def = chapter(n);
@@ -237,6 +276,14 @@ impl BattleScreen {
             inspect_range: None,
             show_danger: false,
             trade_origin: None,
+            show_minimap: true,
+            checkpoint: true,
+            tutorial: 0,
+            tips_seen: Vec::new(),
+            tips_new: Vec::new(),
+            shown_here: Vec::new(),
+            menu_t: 0.0,
+            menu_kind: 0,
             danger: None,
             time: 0.0,
             cam: Vec2::ZERO,
@@ -257,10 +304,91 @@ impl BattleScreen {
         for a in s.vis_alpha.iter_mut() {
             *a = 1.0;
         }
-        let banner = if s.skirmish { "Skirmish".to_string() } else { format!("Chapter {}: {}", s.chapter + 1, s.title) };
-        s.fx.push_back(Fx::Banner { text: banner, color: ACCENT });
-        s.fx.push_back(Fx::Notice { text: s.b.objective_text(), color: ACCENT });
+        let top = if s.skirmish { "SKIRMISH".to_string() } else { format!("CHAPTER {}", s.chapter + 1) };
+        let title = if s.skirmish { "A Chance Encounter".to_string() } else { s.title.clone() };
+        let mut sub = s.b.objective_text();
+        if let (false, Some((q, _))) = (s.skirmish, crate::logic::campaign::side_quest(s.chapter)) {
+            sub = format!("{}   -   Side quest: {}", sub, q.text());
+        }
+        s.fx.push_back(Fx::Card { top, title, sub });
         s
+    }
+
+    /// Turns on the step-by-step hints (first Chapter 1 battle only).
+    pub fn with_tutorial(mut self, on: bool, seen: Vec<String>) -> Self {
+        self.tutorial = if on { 1 } else { 0 };
+        self.tips_seen = seen;
+        self
+    }
+
+    /// The tutorial has just finished (the app records it).
+    pub fn tutorial_finished(&self) -> bool {
+        self.tutorial == 6
+    }
+
+    /// Shows the current tutorial hint and advances when the player does what it asks.
+    fn tutorial_hint(&mut self, lay: &Layout) {
+        if self.tutorial == 0 || self.tutorial >= 6 || !self.fx.is_empty() {
+            return;
+        }
+        let lord = self.b.units.iter().position(|u| u.is_lord && u.alive);
+        let acted = self.b.units.iter().any(|u| u.team == Team::Player && u.done);
+        // Advance on what the player has done.
+        match (self.tutorial, &self.mode) {
+            (1, Mode::Selected { .. }) => self.tutorial = 2,
+            (2, Mode::Menu { .. }) => self.tutorial = 3,
+            (3, Mode::Idle) if acted => self.tutorial = 4,
+            (4, Mode::EnemyPhase { .. }) => self.tutorial = 5,
+            (5, Mode::Idle) if self.b.turn >= 3 => self.tutorial = 6,
+            _ => {}
+        }
+        let u = lay.u;
+        // Never repeat a step: skip ones seen before, record new ones as they appear.
+        let id = format!("tut{}", self.tutorial);
+        let was_seen = self.tips_seen.contains(&id) && !self.shown_here.contains(&id);
+        if was_seen {
+            // Already shown in an earlier session: stay silent, but keep following the
+            // player's progress so later (unseen) steps appear at the right moment.
+            return;
+        }
+        let (text_s, target): (&str, Option<Vec2>) = match self.tutorial {
+            1 if matches!(self.mode, Mode::Idle) => ("Tap Kael (blue, with the gold sword) to select him.", lord.map(|i| lay.tile_rect(self.vis_pos[i].x, self.vis_pos[i].y).center())),
+            2 if matches!(self.mode, Mode::Selected { .. }) => ("Blue squares show where he can move; red, where he can strike. Tap a blue square.", None),
+            3 if matches!(self.mode, Mode::Menu { .. }) => ("Choose an action. Attack appears when an enemy is in reach. Wait ends his move.", None),
+            4 if matches!(self.mode, Mode::Idle) => ("Move your other units the same way, or tap End Turn when you're done.", Some(vec2(screen_width() - u * 4.4, u * 1.6))),
+            5 if matches!(self.mode, Mode::Idle) => ("Tip: tap an enemy to see how far it can move and attack. Keep Kael out of trouble: if he falls, the battle is lost.", None),
+            _ => return,
+        };
+        if !self.shown_here.contains(&id) {
+            self.shown_here.push(id.clone());
+            self.tips_new.push(id);
+        }
+        let w = (screen_width() * 0.5).max(u * 20.0).min(screen_width() - u * 2.0);
+        let lines = wrap(text_s, w - u * 2.4, u * 0.85);
+        let h = u * 1.4 + lines.len() as f32 * u * 1.05;
+        let r = Rect::new((screen_width() - w) / 2.0, screen_height() * 0.16, w, h);
+        let pulse = (self.time * 4.0).sin() * 0.5 + 0.5;
+        window(r, 0.96);
+        draw_rectangle_lines(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, 3.0, Color::new(1.0, 0.85, 0.35, 0.5 + pulse * 0.5));
+        for (k, l) in lines.iter().enumerate() {
+            text(l, r.x + u * 1.2, r.y + u * 1.4 + k as f32 * u * 1.05, u * 0.85, INK);
+        }
+        if let Some(tp) = target {
+            // Bouncing arrow pointing at the target.
+            let bounce = pulse * u * 0.6;
+            let (ax, ay) = (tp.x, tp.y - u * 2.4 - bounce);
+            draw_triangle(vec2(ax - u * 0.8, ay - u * 0.9), vec2(ax + u * 0.8, ay - u * 0.9), vec2(ax, ay), Color::new(0.2, 0.1, 0.0, 1.0));
+            draw_triangle(vec2(ax - u * 0.6, ay - u * 0.8), vec2(ax + u * 0.6, ay - u * 0.8), vec2(ax, ay - u * 0.1), ACCENT);
+        }
+    }
+
+    /// True once per new player phase: time to save the battle.
+    pub fn take_checkpoint(&mut self) -> bool {
+        let c = self.checkpoint && self.fx.is_empty() && matches!(self.mode, Mode::Idle) && self.b.outcome() == Outcome::Ongoing;
+        if c {
+            self.checkpoint = false;
+        }
+        c
     }
 
     pub fn battle(&self) -> &Battle {
@@ -280,7 +408,12 @@ impl BattleScreen {
             (Mode::Over { victory: true }, _) => audio::Track::Victory,
             (Mode::Over { victory: false }, _) => audio::Track::Story,
             _ if self.boss_music => audio::Track::Boss,
-            (_, Phase::Player) => audio::Track::Player,
+            (_, Phase::Player) => match self.b.biome {
+                crate::logic::terrain::Biome::Desert => audio::Track::Sands,
+                crate::logic::terrain::Biome::Snow => audio::Track::Frost,
+                crate::logic::terrain::Biome::Ash => audio::Track::Cinders,
+                _ => audio::Track::Player,
+            },
             (_, Phase::Enemy) => audio::Track::Enemy,
         };
         audio::music(t);
@@ -323,7 +456,8 @@ impl BattleScreen {
         self.cam = lay.cam;
         self.lay = Some(lay);
 
-        let dt = if self.fast && self.b.phase == Phase::Enemy { raw_dt * 3.0 } else { raw_dt };
+        let speed = if super::settings::get().fast { 1.8 } else { 1.0 };
+        let dt = if self.fast && self.b.phase == Phase::Enemy { raw_dt * 3.0 } else { raw_dt * speed };
         self.update_fx(dt, &mut input);
         self.follow_fx(&lay);
         for f in &mut self.floats {
@@ -344,14 +478,34 @@ impl BattleScreen {
             return exit;
         }
         if matches!(self.mode, Mode::Idle | Mode::EnemyPhase { .. } | Mode::Over { .. } | Mode::Selected { .. }) {
+            self.menu_kind = 0;
             self.hud(&lay, &mut input);
+        } else if matches!(self.mode, Mode::Menu { .. }) && !self.fx.is_empty() {
+            // The unit is still walking: show the menu once it arrives.
+            self.menu_kind = 0;
         } else {
             if let Mode::Menu { unit, .. } = self.mode {
                 let p = self.b.units[unit].pos;
                 let _ = self.hud_bottom(&lay, p);
             }
+            let kind = match self.mode {
+                Mode::Menu { .. } => 1,
+                Mode::Items { .. } => 2,
+                Mode::Target { .. } => 3,
+                Mode::Trade { .. } => 4,
+                _ => 5,
+            };
+            if kind != self.menu_kind {
+                self.menu_kind = kind;
+                self.menu_t = 0.0;
+            }
+            self.menu_t += raw_dt;
             let mut pl = lay;
             pl.panel = self.float_rect(&lay);
+            // Slide in from the nearer screen edge, with a quick ease-out.
+            let e = 1.0 - (1.0 - (self.menu_t / 0.16).min(1.0)).powi(3);
+            let from_left = pl.panel.center().x < screen_width() / 2.0;
+            pl.panel.x += (1.0 - e) * lay.u * 3.0 * if from_left { -1.0 } else { 1.0 };
             exit = self.panel(&pl, &mut input);
         }
         if self.b.phase == Phase::Enemy && !matches!(self.mode, Mode::Over { .. }) && input.take().is_some() {
@@ -363,6 +517,7 @@ impl BattleScreen {
             self.handle_map_tap(&lay, &mut input);
         }
         self.draw_overlays(&lay);
+        self.tutorial_hint(&lay);
         if let Mode::Over { victory } = self.mode {
             if self.fx.is_empty() {
                 exit = self.over_screen(&lay, &mut input, victory);
@@ -466,6 +621,9 @@ impl BattleScreen {
                 self.vis_hp[target] = hp_after;
                 self.impact_done = true;
                 audio::sfx(if !hit { audio::Sfx::Miss } else if crit { audio::Sfx::Crit } else { audio::Sfx::Hit });
+                if hit {
+                    super::haptics::buzz(if crit { 90 } else { 25 });
+                }
             }
         }
         let done = match self.fx_duration() {
@@ -487,6 +645,9 @@ impl BattleScreen {
             }
             Fx::Strike { target, hit, crit, damage, hp_after, .. } => {
                 audio::sfx(if !hit { audio::Sfx::Miss } else if crit { audio::Sfx::Crit } else { audio::Sfx::Hit });
+                if hit {
+                    super::haptics::buzz(if crit { 90 } else { 25 });
+                }
                 let (text, color) = if !hit {
                     ("MISS".to_string(), DIM)
                 } else if crit {
@@ -505,10 +666,14 @@ impl BattleScreen {
                 self.vis_hp[target] = hp_after;
             }
             Fx::Die { .. } => audio::sfx(audio::Sfx::Death),
-            Fx::LevelUp { .. } | Fx::Promote { .. } => audio::sfx(audio::Sfx::LevelUp),
+            Fx::LevelUp { .. } | Fx::Promote { .. } => {
+                audio::sfx(audio::Sfx::LevelUp);
+                super::haptics::buzz(45);
+            }
             Fx::CombatBegin { a, d, ref f } => {
                 self.combat_pair = Some((a, d));
-                if self.scenes {
+                let skip = super::settings::get().skip_enemy_scenes && self.b.phase == Phase::Enemy;
+                if self.scenes && !skip {
                     let terrain = self.b.map.at(self.b.units[d].pos);
                     self.scene = Some(Scene { a, d, f: (**f).clone(), terrain });
                 }
@@ -627,6 +792,7 @@ impl BattleScreen {
             return Mode::EnemyPhase { queue };
         }
         let start = self.b.begin_phase(Phase::Player);
+        self.checkpoint = true;
         self.fast = false;
         if let Some(lord) = self.b.units.iter().find(|u| u.is_lord && u.alive) {
             let p = pv(lord.pos);
@@ -755,6 +921,20 @@ impl BattleScreen {
                     Mode::Selected { unit, reach, dests, threat }
                 }
             }
+            Mode::Drop { unit, from, tiles } => {
+                if tiles.contains(&p) {
+                    if let Some(t) = self.b.drop_carried(unit, p) {
+                        self.vis_pos[t] = pv(p);
+                        self.vis_alpha[t] = 1.0;
+                        self.b.finish_action(unit);
+                        self.inspect = None;
+                        self.danger = None;
+                    }
+                    Mode::Idle
+                } else {
+                    Mode::Drop { unit, from, tiles }
+                }
+            }
             Mode::Target { unit, from, targets, kind, chosen } => match self.b.unit_at(p).filter(|t| targets.contains(t)) {
                 Some(t) if chosen == Some(t) => self.execute(unit, t, kind),
                 Some(t) => {
@@ -804,6 +984,12 @@ impl BattleScreen {
                 self.fx.push_back(Fx::Notice { text: format!("{} joined the army!", name), color: GOOD });
             }
             TargetKind::Trade => unreachable!(),
+            TargetKind::Rescue => {
+                if self.b.rescue(unit, target) {
+                    self.vis_alpha[target] = 0.0;
+                    self.fx.push_back(Fx::Notice { text: format!("{} carries {} to safety.", self.b.units[unit].name, self.b.units[target].name), color: ALLY });
+                }
+            }
         }
         self.b.finish_action(unit);
         self.inspect = None;
@@ -834,6 +1020,8 @@ impl BattleScreen {
         add(!b.heal_targets_from(unit, pos).is_empty(), Act::Heal);
         add(!b.talk_targets_from(unit, pos).is_empty(), Act::Talk);
         add(!b.steal_targets_from(unit, pos).is_empty(), Act::Steal);
+        add(!b.rescue_targets_from(unit, pos).is_empty(), Act::Rescue);
+        add(!b.drop_tiles_from(unit, pos).is_empty(), Act::Drop);
         add(b.can_seize(unit), Act::Seize);
         add(!b.door_targets_from(unit, pos).is_empty(), Act::Unlock);
         add(b.can_open_chest(unit), Act::Open);
@@ -878,6 +1066,11 @@ impl BattleScreen {
                 let t = self.b.steal_targets_from(unit, pos);
                 Mode::Target { unit, from, chosen: t.first().copied(), targets: t, kind: TargetKind::Steal }
             }
+            Act::Rescue => {
+                let t = self.b.rescue_targets_from(unit, pos);
+                Mode::Target { unit, from, chosen: t.first().copied(), targets: t, kind: TargetKind::Rescue }
+            }
+            Act::Drop => Mode::Drop { unit, from, tiles: self.b.drop_tiles_from(unit, pos) },
             Act::Trade => {
                 self.trade_origin = Some(from);
                 let t = self.b.trade_targets_from(unit, pos);
@@ -978,6 +1171,11 @@ impl BattleScreen {
         text_right(phase_text, chip.x + chip.w - u * 1.1, chip.y + u * 1.45, u * 0.85, phase_color);
         text(&line2, chip.x + u * 1.1, chip.y + u * 2.45, u * 0.72, ACCENT);
 
+        // Minimap on maps bigger than the screen.
+        if lay.scrollable() && self.show_minimap {
+            self.minimap(lay, input, Rect::new(m, chip.y + chip.h + u * 0.4, 0.0, 0.0));
+        }
+
         // Buttons (top-right), player phase only.
         if self.b.phase == Phase::Player && self.fx.is_empty() && matches!(self.mode, Mode::Idle) {
             let bw = (u * 7.6).floor();
@@ -998,6 +1196,13 @@ impl BattleScreen {
             }
             y += bh + u * 0.35;
             self.zoom_buttons(lay, input, x + bw, y, bw);
+            if lay.scrollable() {
+                y += (u * 1.9).floor() + u * 0.35;
+                let label = if self.show_minimap { "Map: On" } else { "Map: Off" };
+                if button(input, Rect::new(x, y, bw, bh), label, ButtonStyle::Normal, u * 0.9) {
+                    self.show_minimap = !self.show_minimap;
+                }
+            }
         }
 
         // Selecting a unit: its windows and a Cancel button.
@@ -1055,6 +1260,72 @@ impl BattleScreen {
         }
     }
 
+    /// Overview of the whole map at `at` (top-left corner): terrain colours, unit dots and
+    /// the current view. Tapping it moves the camera there.
+    fn minimap(&mut self, lay: &Layout, input: &mut Input, at: Rect) {
+        let u = lay.u;
+        let (mw, mh) = (self.b.map.width as f32, self.b.map.height as f32);
+        let cell = ((u * 8.5) / mw).min((u * 5.5) / mh).floor().max(2.0);
+        let r = Rect::new(at.x, at.y, mw * cell + u * 0.8, mh * cell + u * 0.8);
+        window(r, 0.9);
+        let ox = r.x + u * 0.4;
+        let oy = r.y + u * 0.4;
+        let seen = self.b.visible();
+        for y in 0..self.b.map.height {
+            for x in 0..self.b.map.width {
+                let p = Pos::new(x, y);
+                let c = match self.b.map.at(p) {
+                    Terrain::Plains | Terrain::Village => match self.b.biome {
+                        crate::logic::terrain::Biome::Snow => rgb(220, 228, 240),
+                        crate::logic::terrain::Biome::Desert => rgb(222, 190, 120),
+                        crate::logic::terrain::Biome::Ash => rgb(106, 96, 94),
+                        crate::logic::terrain::Biome::Autumn => rgb(146, 156, 74),
+                        crate::logic::terrain::Biome::Marsh => rgb(96, 128, 74),
+                        crate::logic::terrain::Biome::Meadow => rgb(96, 156, 70),
+                    },
+                    Terrain::Forest => match self.b.biome {
+                        crate::logic::terrain::Biome::Autumn => rgb(196, 100, 44),
+                        crate::logic::terrain::Biome::Ash => rgb(62, 54, 54),
+                        _ => rgb(40, 104, 52),
+                    },
+                    Terrain::Mountain => rgb(150, 124, 92),
+                    Terrain::Water => rgb(52, 98, 190),
+                    Terrain::Bridge => rgb(150, 110, 70),
+                    Terrain::Fort => rgb(170, 170, 176),
+                    Terrain::Wall | Terrain::Pillar => rgb(70, 70, 84),
+                    Terrain::Floor | Terrain::Gate | Terrain::Chest => rgb(128, 132, 146),
+                    Terrain::Door => rgb(110, 76, 44),
+                    Terrain::Throne => rgb(200, 160, 60),
+                };
+                let fogged = seen.as_ref().is_some_and(|v| !v.contains(&p));
+                let c = if fogged { Color::new(c.r * 0.45, c.g * 0.45, c.b * 0.55, 1.0) } else { c };
+                draw_rectangle(ox + x as f32 * cell, oy + y as f32 * cell, cell, cell, c);
+            }
+        }
+        for (i, un) in self.b.units.iter().enumerate() {
+            if !un.alive || !self.b.unit_visible(i) {
+                continue;
+            }
+            let c = match un.team {
+                Team::Player => rgb(90, 150, 255),
+                Team::Ally => rgb(90, 230, 110),
+                Team::Enemy if un.is_boss => rgb(250, 210, 60),
+                Team::Enemy => rgb(240, 70, 60),
+            };
+            let d = (cell * 0.8).max(2.0);
+            draw_rectangle(ox + un.pos.x as f32 * cell + (cell - d) / 2.0, oy + un.pos.y as f32 * cell + (cell - d) / 2.0, d, d, c);
+        }
+        let v = lay.view_tiles();
+        draw_rectangle_lines(ox + self.cam.x * cell, oy + self.cam.y * cell, v.x.min(mw) * cell, v.y.min(mh) * cell, 2.0, Color::new(1.0, 1.0, 1.0, 0.9));
+        let inner = Rect::new(ox, oy, mw * cell, mh * cell);
+        if matches!(self.mode, Mode::Idle | Mode::Selected { .. }) && input.tapped_in(inner) {
+            if let Some(tp) = input_last_tap() {
+                let tile = vec2((tp.x - ox) / cell, (tp.y - oy) / cell);
+                self.cam_target = Some(lay.centred_on(tile - vec2(0.5, 0.5)));
+            }
+        }
+    }
+
     /// Unit window + terrain window along the bottom, on the side away from tile `p`.
     fn hud_bottom(&self, lay: &Layout, p: Pos) -> Option<(Rect, usize)> {
         let u = lay.u;
@@ -1075,7 +1346,7 @@ impl BattleScreen {
         let icon = (u * 2.2).floor();
         draw_rectangle(r.x + u * 0.9 - 2.0, r.y + u * 0.9 - 2.0, icon + 4.0, icon + 4.0, rgb(14, 16, 34));
         let opened = self.b.chest_at(p).is_some_and(|c| c.opened) || self.b.village_at(p).is_some_and(|v| v.visited);
-        gfx::draw_terrain(t, r.x + u * 0.9, r.y + u * 0.9, icon, p.x, p.y, self.time, opened);
+        gfx::draw_terrain_icon(t, r.x + u * 0.9, r.y + u * 0.9, icon, p.x, p.y, self.time, opened);
         text(t.name(), r.x + icon + u * 1.4, r.y + u * 1.8, u * 0.85, INK);
         if t.move_cost(MoveType::Infantry).is_none() {
             text("Impassable", r.x + u * 0.9, r.y + th - u * 0.9, u * 0.7, DIM);
@@ -1148,6 +1419,12 @@ impl BattleScreen {
                         text_centered(&item, inner.x + inner.w / 2.0, y + u * 1.5, u * 1.1, GOOD);
                         text_centered(&format!("from {}", self.b.units[*t].name), inner.x + inner.w / 2.0, y + u * 2.8, u * 0.75, DIM);
                     }
+                    TargetKind::Rescue => {
+                        text_centered("Rescue", inner.x + inner.w / 2.0, y, u * 0.9, ACCENT);
+                        text_centered(&self.b.units[*t].name, inner.x + inner.w / 2.0, y + u * 1.5, u * 1.1, ALLY);
+                        text_centered("Carry them out of danger.", inner.x + inner.w / 2.0, y + u * 2.8, u * 0.7, DIM);
+                        text_centered("While carrying: -15 Hit / Avoid.", inner.x + inner.w / 2.0, y + u * 3.8, u * 0.65, DIM);
+                    }
                     TargetKind::Trade => {
                         text_centered("Trade", inner.x + inner.w / 2.0, y, u * 0.9, ACCENT);
                         text_centered(&self.b.units[*t].name, inner.x + inner.w / 2.0, y + u * 1.5, u * 1.1, ALLY);
@@ -1183,6 +1460,12 @@ impl BattleScreen {
                 text("other items are used (ends turn).", inner.x, y, u * 0.7, DIM);
             }
             Mode::Menu { .. } => {}
+            Mode::Drop { unit, .. } => {
+                let who = self.b.units[*unit].carrying.map(|t| self.b.units[t].name.clone()).unwrap_or_default();
+                text_centered("Drop", inner.x + inner.w / 2.0, y, u * 0.9, ACCENT);
+                text_centered(&who, inner.x + inner.w / 2.0, y + u * 1.5, u * 1.1, ALLY);
+                text_centered("Tap a blue tile to set them down.", inner.x + inner.w / 2.0, y + u * 2.8, u * 0.7, DIM);
+            }
             _ => {
                 let unit = match &self.mode {
                     Mode::Selected { unit, .. } => Some(*unit),
@@ -1235,6 +1518,12 @@ impl BattleScreen {
                     Mode::Selected { unit, reach, dests, threat }
                 }
             }
+            Mode::Drop { unit, from, tiles } => {
+                if button(input, col.next(), "Back", ButtonStyle::Normal, u) {
+                    return Mode::Menu { unit, from };
+                }
+                Mode::Drop { unit, from, tiles }
+            }
             Mode::Trade { unit, from, partner } => {
                 let mut next = Mode::Trade { unit, from, partner };
                 if button(input, col.next(), "Done", ButtonStyle::Primary, u) {
@@ -1270,7 +1559,10 @@ impl BattleScreen {
                     let equipped = self.b.units[unit].weapon_index() == Some(idx);
                     let label = format!("{}{}", if equipped { "* " } else { "" }, it.label());
                     let style = if usable { ButtonStyle::Normal } else { ButtonStyle::Disabled };
-                    if button(input, col.next(), &label, style, u) {
+                    let br = col.next();
+                    let pressed = button(input, br, &label, style, u);
+                    gfx::draw_item_icon(it.id, br.x + u * 0.5, br.y + (br.h - u * 1.3) / 2.0, u * 1.3);
+                    if pressed {
                         match self.b.use_item(unit, idx) {
                             ItemUse::Equipped => {
                                 self.fx.push_back(Fx::Notice { text: format!("Equipped {}", it.id.name()), color: INK });
@@ -1312,6 +1604,7 @@ impl BattleScreen {
                     TargetKind::Talk => "Talk!",
                     TargetKind::Steal => "Steal!",
                     TargetKind::Trade => "Trade!",
+                    TargetKind::Rescue => "Rescue!",
                 };
                 if button(input, col.next(), label, ButtonStyle::Primary, u) {
                     return self.execute(unit, t, kind);
@@ -1526,11 +1819,22 @@ impl BattleScreen {
         let t = (lay.tile * 0.08).max(2.0);
         let (x, y, w, h) = (r.x - pulse, r.y - pulse, r.w + pulse * 2.0, r.h + pulse * 2.0);
         let l = w * 0.3;
+        let shadow = Color::new(0.0, 0.0, 0.0, 0.5);
         for (cx, cy, sx, sy) in [(x, y, 1.0, 1.0), (x + w, y, -1.0, 1.0), (x, y + h, 1.0, -1.0), (x + w, y + h, -1.0, -1.0)] {
+            draw_rectangle(cx.min(cx + l * sx) + 2.0, cy.min(cy + t * sy) + 2.0, l, t, shadow);
+            draw_rectangle(cx.min(cx + t * sx) + 2.0, cy.min(cy + l * sy) + 2.0, t, l, shadow);
             draw_rectangle(cx.min(cx + l * sx), cy.min(cy + t * sy), l, t, c);
             draw_rectangle(cx.min(cx + t * sx), cy.min(cy + l * sy), t, l, c);
         }
+        // Bouncing pointer above the tile.
+        let bounce = ((self.time * 6.0).sin() * 0.5 + 0.5) * r.h * 0.12;
+        let (px, py) = (r.x + r.w / 2.0, r.y - r.h * 0.12 - bounce);
+        let s = r.w * 0.16;
+        draw_triangle(vec2(px - s - 2.0, py - s - 2.0), vec2(px + s + 2.0, py - s - 2.0), vec2(px, py + 2.0), Color::new(0.15, 0.08, 0.02, 1.0));
+        draw_triangle(vec2(px - s, py - s), vec2(px + s, py - s), vec2(px, py), c);
+        draw_triangle(vec2(px - s * 0.5, py - s * 0.9), vec2(px, py - s * 0.9), vec2(px - s * 0.1, py - s * 0.3), Color::new(1.0, 1.0, 0.85, 0.8));
     }
+
 
     fn draw_map(&self, lay: &Layout) {
         gfx::set_biome(self.b.biome);
@@ -1592,6 +1896,11 @@ impl BattleScreen {
                     self.shade(lay, *p, Color::new(0.15, 0.4, 1.0, 0.5 + pulse));
                 }
             }
+            Mode::Drop { tiles, .. } => {
+                for p in tiles {
+                    self.shade(lay, *p, Color::new(0.15, 0.4, 1.0, 0.5 + pulse));
+                }
+            }
             Mode::Target { targets, chosen, kind, .. } => {
                 let c = match kind {
                     TargetKind::Attack => Color::new(1.0, 0.2, 0.2, 0.42 + pulse),
@@ -1599,6 +1908,7 @@ impl BattleScreen {
                     TargetKind::Talk => Color::new(0.3, 0.7, 1.0, 0.42 + pulse),
                     TargetKind::Steal => Color::new(1.0, 0.85, 0.2, 0.42 + pulse),
                     TargetKind::Trade => Color::new(0.4, 0.8, 1.0, 0.36 + pulse),
+                    TargetKind::Rescue => Color::new(0.3, 0.6, 1.0, 0.42 + pulse),
                 };
                 for t in targets {
                     self.shade(lay, self.b.units[*t].pos, c);
@@ -1618,6 +1928,9 @@ impl BattleScreen {
                 continue;
             }
             let un = &self.b.units[i];
+            if un.carried {
+                continue;
+            }
             let v = self.draw_pos(i);
             if v.x < lay.cam.x - 1.0 || v.y < lay.cam.y - 1.0 || v.x > lay.cam.x + lay.view_tiles().x || v.y > lay.cam.y + lay.view_tiles().y {
                 continue;
@@ -1641,10 +1954,23 @@ impl BattleScreen {
             }
             let bw = r.w * 0.8;
             hp_bar(r.x + (r.w - bw) / 2.0, r.y + r.h - r.h * 0.1, bw, (r.h * 0.09).max(3.0), self.vis_hp[i], un.stats.hp);
+            if un.carrying.is_some() {
+                // Carry badge: a small blue shield with a plus.
+                let (bx, by, bs) = (r.x + r.w * 0.68, r.y + r.h * 0.04, r.w * 0.26);
+                draw_rectangle(bx - 1.0, by - 1.0, bs + 2.0, bs + 2.0, Color::new(0.05, 0.08, 0.2, alpha));
+                draw_rectangle(bx, by, bs, bs, Color::new(0.25, 0.5, 1.0, alpha));
+                draw_rectangle(bx + bs * 0.4, by + bs * 0.15, bs * 0.2, bs * 0.7, Color::new(1.0, 1.0, 1.0, alpha));
+                draw_rectangle(bx + bs * 0.15, by + bs * 0.4, bs * 0.7, bs * 0.2, Color::new(1.0, 1.0, 1.0, alpha));
+            }
         }
 
         match &self.mode {
-            Mode::Selected { unit, .. } | Mode::Menu { unit, .. } | Mode::Items { unit, .. } => self.cursor(lay, self.b.units[*unit].pos, INK),
+            Mode::Menu { unit, .. } => {
+                if self.fx.is_empty() {
+                    self.cursor(lay, self.b.units[*unit].pos, ACCENT)
+                }
+            }
+            Mode::Selected { unit, .. } | Mode::Items { unit, .. } => self.cursor(lay, self.b.units[*unit].pos, ACCENT),
             Mode::Idle => {
                 if let Some(p) = self.inspect {
                     self.cursor(lay, p, INK);
@@ -1709,6 +2035,29 @@ impl BattleScreen {
             return;
         }
         match self.fx.front() {
+            Some(Fx::Card { top, title, sub }) => {
+                let (sw, sh) = (screen_width(), screen_height());
+                let k = self.fx_t / 2.8;
+                let a = (k * 5.0).min(1.0).min((1.0 - k) * 5.0).clamp(0.0, 1.0);
+                draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.02, 0.06, 0.78 * a));
+                let cy = sh * 0.45;
+                let grow = (k * 3.0).min(1.0);
+                let lw = sw * 0.55 * grow;
+                let gold = Color::new(0.93, 0.76, 0.3, a);
+                draw_rectangle(sw / 2.0 - lw / 2.0, cy + u * 1.0, lw, 3.0, gold);
+                draw_rectangle(sw / 2.0 - lw / 2.0, cy - u * 3.4, lw, 3.0, gold);
+                for (dx, sx) in [(-1.0, sw / 2.0 - lw / 2.0), (1.0, sw / 2.0 + lw / 2.0)] {
+                    draw_poly(sx + dx * 6.0, cy + u * 1.0 + 1.5, 4, 7.0, 45.0, gold);
+                    draw_poly(sx + dx * 6.0, cy - u * 3.4 + 1.5, 4, 7.0, 45.0, gold);
+                }
+                text_centered(top, sw / 2.0, cy - u * 2.0, u * 0.9, Color::new(0.85, 0.85, 0.95, a));
+                let mut size = u * 2.0;
+                while size > u && text_w(title, size) > lw.max(sw * 0.5) - u * 2.0 {
+                    size -= 2.0;
+                }
+                text_outlined(title, sw / 2.0, cy + u * 0.2, size, Color::new(1.0, 0.86, 0.45, a));
+                text_centered(sub, sw / 2.0, cy + u * 2.6, u * 0.85, Color::new(0.92, 0.92, 0.96, a));
+            }
             Some(Fx::Banner { text: t, color }) => {
                 let k = self.fx_t / 1.3;
                 let a = (k * 6.0).min(1.0).min((1.0 - k) * 6.0).clamp(0.0, 1.0);
@@ -1794,14 +2143,47 @@ impl BattleScreen {
 
         // Backdrop
         if indoor {
-            for i in 0..12 {
-                let c = 0.10 + i as f32 * 0.012;
-                draw_rectangle(0.0, h * i as f32 / 12.0 * 0.62, w, h * 0.62 / 12.0 + 1.0, Color::new(c, c * 0.95, c * 1.2, 1.0));
+            // Castle hall: stone blocks, arched windows with light, banners, torches.
+            gradient(Rect::new(0.0, 0.0, w, h * 0.62), rgb(54, 52, 70), rgb(36, 34, 48));
+            let bh = (h * 0.045).floor();
+            let mut row = 0;
+            let mut yy = 0.0;
+            while yy < h * 0.62 {
+                let bw = bh * 2.2;
+                let off = if row % 2 == 0 { 0.0 } else { bw / 2.0 };
+                let mut xx = -off;
+                while xx < w {
+                    draw_rectangle_lines(xx, yy, bw, bh, 1.5, Color::new(0.1, 0.1, 0.14, 0.6));
+                    xx += bw;
+                }
+                yy += bh;
+                row += 1;
             }
-            for x in 0..8 {
-                let px = w * (x as f32 + 0.5) / 8.0;
-                draw_rectangle(px - u * 0.8, h * 0.05, u * 1.6, h * 0.57, rgb(70, 70, 86));
-                draw_rectangle(px - u * 0.8, h * 0.05, u * 0.4, h * 0.57, rgb(96, 96, 112));
+            for k in 0..3 {
+                let wx = w * (0.2 + k as f32 * 0.3);
+                let ww = w * 0.07;
+                let (wy, wh) = (h * 0.1, h * 0.28);
+                draw_rectangle(wx - ww / 2.0, wy, ww, wh, rgb(120, 150, 210));
+                draw_circle(wx, wy, ww / 2.0, rgb(120, 150, 210));
+                draw_rectangle(wx - 2.0, wy - ww / 2.0, 4.0, wh + ww / 2.0, rgb(40, 38, 52));
+                draw_rectangle(wx - ww / 2.0, wy + wh * 0.45, ww, 4.0, rgb(40, 38, 52));
+                // light beam onto the floor
+                draw_triangle(vec2(wx - ww / 2.0, wy + wh), vec2(wx + ww / 2.0, wy + wh), vec2(wx + ww * 1.6, h * 0.62), Color::new(0.8, 0.85, 1.0, 0.08));
+                draw_triangle(vec2(wx - ww / 2.0, wy + wh), vec2(wx + ww * 1.6, h * 0.62), vec2(wx + ww * 0.2, h * 0.62), Color::new(0.8, 0.85, 1.0, 0.08));
+            }
+            for k in 0..2 {
+                let bx = w * (0.35 + k as f32 * 0.3) - u * 0.8;
+                let c = if k == 0 { rgb(150, 30, 40) } else { rgb(40, 60, 150) };
+                draw_rectangle(bx, h * 0.06, u * 1.6, h * 0.24, c);
+                draw_triangle(vec2(bx, h * 0.3), vec2(bx + u * 1.6, h * 0.3), vec2(bx + u * 0.8, h * 0.34), c);
+                draw_rectangle(bx + u * 0.6, h * 0.12, u * 0.4, h * 0.1, rgb(230, 190, 80));
+            }
+            for k in 0..4 {
+                let tx = w * (0.05 + k as f32 * 0.3);
+                let fl = (t * 9.0 + k as f32).sin() * 0.5 + 0.5;
+                draw_circle(tx, h * 0.3, u * (1.8 + fl * 0.3), Color::new(1.0, 0.55, 0.2, 0.12));
+                draw_rectangle(tx - 2.0, h * 0.3, 4.0, u * 1.0, rgb(70, 50, 30));
+                draw_circle(tx, h * 0.29, u * 0.35, rgb(255, 150, 50));
             }
         } else {
             use crate::logic::terrain::Biome;
@@ -1827,6 +2209,57 @@ impl BattleScreen {
             for x in 0..12 {
                 let px = w * x as f32 / 10.0 - (t * 4.0) % (w / 10.0);
                 draw_circle(px, h * 0.6, h * 0.14, hill_far);
+            }
+            // Region scenery between the hill layers.
+            match biome {
+                Biome::Snow => {
+                    for k in 0..9 {
+                        let px = w * (k as f32 + 0.3) / 8.5;
+                        let ph = h * (0.12 + (k % 3) as f32 * 0.03);
+                        let base = h * 0.6;
+                        draw_triangle(vec2(px - ph * 0.3, base), vec2(px + ph * 0.3, base), vec2(px, base - ph), rgb(40, 86, 72));
+                        draw_triangle(vec2(px - ph * 0.18, base - ph * 0.5), vec2(px + ph * 0.18, base - ph * 0.5), vec2(px, base - ph), rgb(236, 242, 250));
+                    }
+                }
+                Biome::Desert => {
+                    for k in 0..4 {
+                        let px = w * (0.12 + k as f32 * 0.26);
+                        let ch = h * (0.16 + (k % 2) as f32 * 0.06);
+                        draw_rectangle(px, h * 0.6 - ch, u * 1.1, ch, rgb(210, 168, 110));
+                        draw_rectangle(px - u * 0.25, h * 0.6 - ch, u * 1.6, u * 0.4, rgb(196, 152, 96));
+                        if k % 2 == 1 {
+                            draw_rectangle(px - u * 2.0, h * 0.6 - ch - u * 0.4, u * 4.0, u * 0.4, rgb(196, 152, 96));
+                        }
+                    }
+                }
+                Biome::Ash => {
+                    let (vx, vy) = (w * 0.3, h * 0.6);
+                    draw_triangle(vec2(vx - h * 0.25, vy), vec2(vx + h * 0.25, vy), vec2(vx - h * 0.04, vy - h * 0.26), rgb(60, 40, 42));
+                    draw_triangle(vec2(vx - h * 0.04, vy - h * 0.26), vec2(vx + h * 0.06, vy - h * 0.26), vec2(vx + h * 0.25, vy), rgb(60, 40, 42));
+                    draw_rectangle(vx - h * 0.04, vy - h * 0.265, h * 0.1, h * 0.01, rgb(250, 120, 40));
+                    for k in 0..5 {
+                        let p = (t * 0.15 + k as f32 * 0.2) % 1.0;
+                        draw_circle(vx + p * h * 0.08, vy - h * 0.28 - p * h * 0.25, h * (0.03 + p * 0.05), Color::new(0.25, 0.22, 0.22, 0.5 * (1.0 - p)));
+                    }
+                }
+                Biome::Autumn => {
+                    for k in 0..8 {
+                        let px = w * (k as f32 + 0.5) / 8.0;
+                        let c = [rgb(214, 124, 46), rgb(190, 70, 42), rgb(226, 178, 66)][k % 3];
+                        draw_rectangle(px - 3.0, h * 0.54, 6.0, h * 0.07, rgb(90, 58, 36));
+                        draw_circle(px, h * 0.52, h * 0.05, c);
+                    }
+                }
+                Biome::Marsh => {
+                    for k in 0..20 {
+                        let px = w * k as f32 / 19.0;
+                        draw_line(px, h * 0.62, px + 3.0, h * (0.55 + (k % 3) as f32 * 0.01), 2.0, rgb(70, 96, 60));
+                    }
+                    let drift = (t * 8.0) % w;
+                    draw_rectangle(0.0, h * 0.5, w, h * 0.06, Color::new(0.85, 0.9, 0.88, 0.18));
+                    draw_circle(drift, h * 0.53, h * 0.06, Color::new(0.9, 0.95, 0.92, 0.15));
+                }
+                Biome::Meadow => {}
             }
             for x in 0..9 {
                 let px = w * x as f32 / 7.0 + w * 0.05;
@@ -2061,7 +2494,9 @@ impl BattleScreen {
         draw_rectangle(map.x, map.y, map.w, map.h, Color::new(0.0, 0.0, 0.0, 0.45));
         let players: Vec<usize> = (0..self.b.units.len()).filter(|&i| self.b.units[i].team == Team::Player).collect();
         let w = (map.w * 0.7).max(u * 16.0).min(screen_width() - u);
-        let h = (u * 8.5 + players.len() as f32 * u * 1.0).min(screen_height() - u);
+        let report = (victory && !self.skirmish).then(|| crate::logic::campaign::battle_report(self.chapter, &self.b));
+        let extra = if report.is_some() { u * 3.2 } else { 0.0 };
+        let h = (u * 8.5 + extra + players.len() as f32 * u * 1.0).min(screen_height() - u);
         let r = Rect::new(map.x + (map.w - w) / 2.0, (map.y + (map.h - h) / 2.0).max(0.0), w, h);
         frame(r);
         let (title, c) = if victory { ("CHAPTER CLEAR", ACCENT) } else { ("DEFEAT", BAD) };
@@ -2074,6 +2509,31 @@ impl BattleScreen {
         };
         text_centered(&sub, r.x + w / 2.0, r.y + u * 3.3, u * 0.8, INK);
         let mut y = r.y + u * 4.6;
+        if let Some(rep) = &report {
+            // Rating badge and side quest result.
+            let bs = u * 2.6;
+            let bx = r.x + w - u - bs;
+            let by = r.y + u * 0.8;
+            let col = match rep.rating {
+                'S' => rgb(250, 200, 60),
+                'A' => rgb(120, 220, 120),
+                'B' => rgb(110, 170, 255),
+                'C' => rgb(200, 200, 210),
+                _ => rgb(220, 110, 100),
+            };
+            draw_rectangle(bx - 3.0, by - 3.0, bs + 6.0, bs + 6.0, Color::new(0.05, 0.04, 0.1, 1.0));
+            draw_rectangle(bx, by, bs, bs, Color::new(col.r * 0.35, col.g * 0.35, col.b * 0.35, 1.0));
+            draw_rectangle_lines(bx, by, bs, bs, 3.0, col);
+            text_centered(&rep.rating.to_string(), bx + bs / 2.0, by + bs * 0.75, u * 2.0, col);
+            text_centered("RANK", bx + bs / 2.0, by + bs + u * 0.7, u * 0.6, DIM);
+            text(&format!("Turns {} (par {})   Losses {}", rep.turns, rep.par, rep.losses), r.x + u, y, u * 0.75, INK);
+            y += u * 1.1;
+            if let Some((q, done)) = rep.quest {
+                let (mark, qc) = if done { ("Side quest complete!", GOOD) } else { ("Side quest missed", DIM) };
+                text(&format!("{}  {}", mark, q.text()), r.x + u, y, u * 0.75, qc);
+            }
+            y += u * 1.4;
+        }
         for i in players {
             let un = &self.b.units[i];
             text(&format!("{}  Lv {} {}", un.name, un.level, un.class.name()), r.x + u, y, u * 0.75, ALLY);
@@ -2216,4 +2676,9 @@ fn pct_str(s: &SideForecast, v: i32) -> String {
     } else {
         format!("{}%", v)
     }
+}
+
+/// Where the last consumed tap landed (for widgets that need the exact point).
+fn input_last_tap() -> Option<Vec2> {
+    super::widgets::last_tap()
 }

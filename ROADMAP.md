@@ -18,6 +18,14 @@ All requests from the review (Nov 2026). [x] = done and tested, [~] = in progres
 - [x] List-style action menu with pointer (Attack first, Status / Wait / Cancel last)
 - [x] Camp screens use the next chapter's map as a drifting backdrop
 
+- [x] Own pixel font (95 glyphs, drawn in code) on every screen
+- [x] Title screen: sunset sky, layered hills, castle with lit windows, embers, logo with ribbon
+- [x] Richer tiles: grass tufts, flowers, pebbles; tall cottage sprites with chimney smoke
+- [x] Screen fades, chapter title cards, slide-in battle menus
+- [x] Icons for weapons, items and gold (shop, profile, items menu, army list)
+- [x] Minimap on large maps (tap to jump, Map On/Off)
+- [x] Gold bouncing cursor, movement path arrow, waving fort flags
+
 ## Gameplay
 - [x] Arena redesigned as a tavern (pub): ring, torches, tables, Arena Master dialogue, fighters face off
 - [x] Last words when a character falls (every hero; retreat line when permadeath is off; boss lines)
@@ -25,13 +33,32 @@ All requests from the review (Nov 2026). [x] = done and tested, [~] = in progres
 - [x] Personal skills: 9 heroes + 35% of hired mercenaries (Charisma, Steady Aim, Bulwark, Lucky, Swift, Berserk, Deadeye, Duelist, Mercy)
 - [x] Battle animations: region skies and weather, slash arcs / lance thrusts, arcing arrows, magic trails, crit charge, screen shake, dust, hurt flash, HP drain, sinking defeat
 
+- [x] Quick-save each player phase; Continue resumes a battle in progress
+- [x] Settings: Game Speed, Enemy Fight Scenes, Large Text, Vibration (Android)
+- [x] Weapon ranks E-S (grow with use, +hit/+might, silver tier needs C)
+- [x] Rescue / Drop for mounted and flying units
+- [x] Side quests per chapter with rewards; S-D battle ratings (best kept)
+- [x] Camp Talks (12 conversations) and a Profiles viewer at camp
+- [x] Character endings after the epilogue (with A-support partners)
+- [x] New recruits: Nadira (Ch 15), Leofric (Ch 18), Halvard (Ch 22)
+- [x] Region music: Sands, Frost, Cinders
+- [x] Battle backgrounds: castle halls, pines, ruins, volcano, orchards, marsh mist
+- [x] Chapter 1 tutorial hints (first playthrough)
+- [x] New high-quality portraits for all 23 heroes (scripts/add-portrait.py)
+
 ## Story
 - [x] 24-chapter outline approved
 - [x] 24 chapters in four acts (8 new chapters + act dividers)
 
 ## Art from the owner
-- [x] 20 hero portraits
-- [ ] Villain portraits (owner will send)
+- [x] 20 story hero portraits (new set)
+- [x] Nadira, Leofric, Halvard portraits
+- [x] Villain portraits: 19 / 19 done
+- [x] Ally leader portraits: Captain Marta, Khadra
+- [x] Optional: shopkeeper, Arena Master, shop, tavern and camp backgrounds
+- [x] Optional: title screen background
+- Full list: docs/ART_TRACKER.md
+- [x] All 24 chapter maps exported to docs/maps/
 
 ## Release
-- [ ] Rebuild APK and play-test on the Android emulator
+- [ ] Rebuild APK and play-test on the Android emulator (waiting on the Android toolchain download)

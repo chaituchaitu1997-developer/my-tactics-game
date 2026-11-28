@@ -21,9 +21,15 @@ struct Pointer {
 }
 
 thread_local! {
+    static LAST_TAP: std::cell::Cell<Option<Vec2>> = const { std::cell::Cell::new(None) };
     static INJECTED: std::cell::Cell<Option<Vec2>> = const { std::cell::Cell::new(None) };
     static SCRIPTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static POINTER: std::cell::RefCell<Pointer> = std::cell::RefCell::new(Pointer::default());
+}
+
+/// Position of the most recent tap claimed by `tapped_in`.
+pub fn last_tap() -> Option<Vec2> {
+    LAST_TAP.with(|c| c.get())
 }
 
 /// Queue a synthetic tap for the next frame (used by the desktop debug script).
@@ -99,6 +105,7 @@ impl Input {
         match self.tap {
             Some(p) if r.contains(p) => {
                 self.tap = None;
+                LAST_TAP.with(|c| c.set(Some(p)));
                 true
             }
             _ => false,
@@ -137,7 +144,7 @@ impl Layout {
         let (w, h) = (screen_width(), screen_height());
         let mw = cols as f32;
         let mh = rows as f32;
-        let u = (w.min(h) / 26.0).clamp(14.0, 48.0);
+        let u = (w.min(h) / 26.0).clamp(14.0, 48.0) * super::settings::ui_scale();
         let m = (u * 0.3).floor();
         let landscape = w >= h * 1.05;
         let area = if landscape {
@@ -266,24 +273,25 @@ pub fn frame(r: Rect) {
 }
 
 pub fn text(s: &str, x: f32, y: f32, size: f32, c: Color) {
-    // Drop shadow for readability on top of the map.
-    draw_text(s, x + 2.0, y + 2.0, size, Color::new(0.0, 0.0, 0.0, 0.6 * c.a));
-    draw_text(s, x, y, size, c);
+    // One-pixel drop shadow for readability on top of the map.
+    let k = super::font::scale(size);
+    super::font::draw(s, x + k, y + k, size, Color::new(0.0, 0.0, 0.0, 0.65 * c.a));
+    super::font::draw(s, x, y, size, c);
 }
 
 /// Text with a thick dark outline, readable on any background.
 pub fn text_outlined(s: &str, cx: f32, y: f32, size: f32, c: Color) {
     let x = cx - text_w(s, size) / 2.0;
-    let o = (size / 14.0).max(2.0);
+    let o = super::font::scale(size);
     let ink = Color::new(0.06, 0.04, 0.08, c.a);
     for (dx, dy) in [(-o, 0.0), (o, 0.0), (0.0, -o), (0.0, o), (-o, -o), (o, o), (-o, o), (o, -o)] {
-        draw_text(s, x + dx, y + dy, size, ink);
+        super::font::draw(s, x + dx, y + dy, size, ink);
     }
-    draw_text(s, x, y, size, c);
+    super::font::draw(s, x, y, size, c);
 }
 
 pub fn text_w(s: &str, size: f32) -> f32 {
-    measure_text(s, None, size as u16, 1.0).width
+    super::font::width(s, size)
 }
 
 pub fn text_centered(s: &str, cx: f32, y: f32, size: f32, c: Color) {
@@ -317,7 +325,10 @@ pub fn button(input: &mut Input, r: Rect, label: &str, style: ButtonStyle, u: f3
     draw_rectangle_lines(r.x, r.y, r.w, r.h, 3.0, border);
     // Shrink long labels to fit the button (narrow phone screens, long item names).
     let room = (r.w - u * 0.8).max(u);
-    let size = (u * room / text_w(label, u).max(1.0)).min(u);
+    let mut size = u;
+    while size > 10.0 && text_w(label, size) > room {
+        size -= 1.0;
+    }
     let c = if style == ButtonStyle::Disabled { DIM } else { INK };
     text_centered(label, r.x + r.w / 2.0, r.y + r.h / 2.0 + size * 0.33, size, c);
     let pressed = style != ButtonStyle::Disabled && input.tapped_in(r);
@@ -434,5 +445,5 @@ pub fn wrap(s: &str, max_w: f32, size: f32) -> Vec<String> {
 
 /// Base UI unit (font size) for full-screen menus.
 pub fn ui_unit() -> f32 {
-    (screen_width().min(screen_height()) / 26.0).clamp(14.0, 48.0)
+    (screen_width().min(screen_height()) / 26.0).clamp(14.0, 48.0) * super::settings::ui_scale()
 }

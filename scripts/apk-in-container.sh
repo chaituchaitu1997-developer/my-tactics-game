@@ -7,7 +7,9 @@ set -euo pipefail
 
 TARGETS=armv7-linux-androideabi,aarch64-linux-android,i686-linux-android,x86_64-linux-android
 # Toolchains are cached in a Docker volume by build-apk.sh; retry flaky downloads.
+# A toolchain mounted from the host (see build-apk.sh) skips the download entirely.
 for i in 1 2 3; do
+  if rustc +stable --version >/dev/null 2>&1 && [ -d "$(rustc +stable --print sysroot)/lib/rustlib/aarch64-linux-android" ]; then break; fi
   rustup toolchain install stable --profile minimal --target "$TARGETS" && break
   [ $i = 3 ] && exit 1
   echo "rustup download failed, retrying..."; sleep 10

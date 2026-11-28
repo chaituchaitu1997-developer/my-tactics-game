@@ -30,8 +30,8 @@ async fn main() {
         clear_background(Color::from_rgba(16, 16, 30, 255));
         let msg = "Emberfall - composing music...";
         let size = (screen_height() / 18.0).max(20.0);
-        let w = measure_text(msg, None, size as u16, 1.0).width;
-        draw_text(msg, (screen_width() - w) / 2.0, screen_height() / 2.0, size, Color::from_rgba(236, 194, 76, 255));
+        let w = ui::font::width(msg, size);
+        ui::font::draw(msg, (screen_width() - w) / 2.0, screen_height() / 2.0, size, Color::from_rgba(236, 194, 76, 255));
         next_frame().await;
     }
     #[cfg(not(target_os = "android"))]
