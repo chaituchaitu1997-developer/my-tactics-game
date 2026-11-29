@@ -92,7 +92,7 @@ Map sizes: Small 16x12, Medium 22x15, Large 28x18, Extra Large 34x22 tiles. Each
 
 **Villains:** one boss per chapter except the survive chapters: Varga, Grell, Hask, Oskar, Thorne, Vorn, Draven, Vex, Corva, Kreth, Sandmaw, Ushar, Malek, **Morvaine** (the Ashen King), Grimhal, Captain Hrolf, Sken, Ysolde and **Vaelith** (the Pale Sovereign, final boss).
 
-**Mercenaries:** from Chapter 8 the Hire tab offers 3 per camp, scaled to the army's level, for 1,750 gold and up. About 1 in 5 (20%) have a skill (Steady Aim, Bulwark, Lucky, Swift, Berserk or Deadeye) and cost 600 more.
+**Mercenaries:** from Chapter 5 the Hire tab offers 3 per camp, scaled to the army's level, for 1,750 gold and up. About 1 in 5 (20%) have a skill (Steady Aim, Bulwark, Lucky, Swift, Berserk or Deadeye) and cost 600 more.
 
 ### Skills
 
@@ -120,9 +120,9 @@ Tap any unit (yours, green or enemy), then tap its info panel, or hold the unit 
 
 | Panel | Shows |
 | --- | --- |
-| Left | Portrait, name, class, level, EXP, HP and Move; for your units, a career record (kills, battles, MVP) |
-| Middle | Six stats with bars and growth rates; battle numbers with the equipped weapon (Atk, Hit, Avo, Crit); a 2-4 line description of the character |
-| Right | Items (equipped marked E, each weapon's required rank in brackets, uses left); Weapon Ranks; Skill (only if the unit has one); Class: what it can use, its Move and its special abilities; Bonds when there is room |
+| Left | Portrait, name, class, level, EXP, HP and Move; for your units, a career record: kills, battles and MVP (healers: heals, kills, battles and MVP); arena medal |
+| Middle | Six stats in two columns (Str/Mag, Skl, Spd and Lck, Def, Res; capped stats in gold); battle numbers with the equipped weapon (Atk, Hit, Avo, Crit; healers show Heal and Avo); a 2-4 line description of the character |
+| Right | Two tabs. **Items**: five fixed slots (empty ones say so; equipped marked *, each weapon's required rank, uses left) and Weapon Ranks. **Skills & Class**: Skill (if any), Class abilities, Bonds. The tab is remembered while paging units |
 
 Class lines by class:
 
@@ -137,7 +137,7 @@ Class lines by class:
 | Pegasus Knight, Falcon Knight | Flies over water and mountains. Can Rescue. Weak to bows. |
 | Thief, Rogue | Steals items. Opens doors and chests. |
 
-Item descriptions in the shop and menus include the rank too, e.g. "Lance (Rank E) Mt 6 Hit 65".
+**MVP of the battle** (shown on the chapter-clear screen and counted in the record) goes to the unit with the most points: 3 per enemy defeated, 5 more for the boss, 1 per 10 HP healed, 2 more per save (healing an ally below a third of their HP), 2 per Rescue. Item descriptions in the shop and menus include the rank too, e.g. "Lance (Rank E) Mt 6 Hit 65".
 
 ## Limits
 
@@ -264,6 +264,35 @@ Inferno and Stormcall need Tome rank C. Ilse starts with Spark; desert sages and
 
 Enemy-only weapons: Cleaver (axe), Gloom and Umbra (dark tomes).
 
+### Skirmish and Daily rewards
+
+Villages and chests in skirmishes and Daily Challenges give one random reward each, with these chances (story villages and chests stay fixed). A Daily Challenge gives the same rewards all day.
+
+| Village reward | Ch 1-7 | Ch 8-13 | Ch 14-24 |
+| --- | --- | --- | --- |
+| Gold (300 + 50 x army level, plus 0-250) | 40% | 35% | 30% |
+| Vulnerary | 25% | 15% | 10% |
+| Elixir | 5% | 10% | 10% |
+| Door Key or Chest Key | 5% | 5% | 5% |
+| Village smith (repairs weapons) | 5% | 5% | 5% |
+| A weapon (list below) | 20% | 25% | 30% |
+| Master Seal | 0% | 5% | 10% |
+
+| Chest reward | Ch 1-7 | Ch 8-13 | Ch 14-24 |
+| --- | --- | --- | --- |
+| Gold | 20% | 15% | 10% |
+| Vulnerary | 10% | 5% | 5% |
+| Elixir | 10% | 10% | 10% |
+| Door Key or Chest Key | 5% | 5% | 5% |
+| A weapon (list below) | 55% | 55% | 55% |
+| Master Seal | 0% | 10% | 15% |
+
+| Chapters | Weapons (equal chance each) |
+| --- | --- |
+| 1-7 | Steel Sword, Steel Lance, Steel Axe, Steel Bow, Blaze, Javelin, Hand Axe (about 14% each) |
+| 8-13 | Silver Sword, Silver Lance, Silver Axe, Longbow, Blaze, Thunderbolt, Renew Staff (about 14% each) |
+| 14-24 | Silver Sword, Silver Lance, Silver Axe, Keen Sword, Longbow, Inferno, Stormcall, Renew Staff (12.5% each) |
+
 ### Where to find Master Seals
 
 The shop sells Master Seals for 10,000 G once Chapter 15 is cleared (they sell back for 5,000 G). The main story also holds 16. Side-quest seals go to the convoy.
@@ -329,7 +358,10 @@ Fliers move 1 per tile anywhere except walls and doors, ignore terrain bonuses, 
 - **Rescue:** a mounted or flying unit carries an adjacent foot ally (-15 Hit and Avoid while carrying) and Drops them on a free tile.
 - **Supports:** pairs that fight side by side build C, B and A bonds: bonus Hit, Avoid and Crit within 3 tiles.
 - **Villages:** visiting heals 10 HP and gives a reward; a village smith (four chapters) restores the visitor's weapons to full uses.
-- **Side quests:** each chapter has one, with a reward.
+- **Side quests:** each chapter has one, with a reward. The top-left box shows its progress, and **Menu > Objectives** lists the main goal, side quest and S-rank pace with progress.
+- **Reinforcements:** at the start of your turn, "Reinforcements arrive this enemy phase!" and red markers show where they will appear; when they come, the camera shows them, then returns.
+- **Side quest reminders:** a notice two turns and one turn before a turn-limit quest runs out, and when enemies get close to a village you still need to visit.
+- **Village and chest finds** show the item's stats in the message.
 - **Ranks:** each win is rated S, A, B, C or D on turns and losses; your best rank per chapter is kept.
 - **Last words:** a hero who falls says a farewell (permadeath) or a retreat line (no permadeath).
 
@@ -341,16 +373,16 @@ Between chapters the army rests at camp: units heal fully, and new facilities op
 | --- | --- | --- |
 | Deploy | Ch 1 | Pick who fights (see Limits) |
 | Army & Items | Ch 1 | Equip, trade, use Master Seals, reorder |
-| Shop | Ch 1 | Buy and sell; tabs for Weapons, Items, Staves; shows how a weapon changes Atk, Hit and Crit for the chosen unit, who can use it, and a Usable only filter |
+| Shop | Ch 1 | Buy and sell; tabs for Weapons, Items and Magic (tomes and staves); shows how a weapon changes Atk, Hit and Crit for the chosen unit, marks upgrades with a gold star, shows who can use it, and has a Usable only filter |
 | Convoy | Ch 1 | Shared storage, 100 items; Usable only filter and Sort by type |
 | Supports | Ch 1 | Read bond conversations as they unlock |
 | Talks | Ch 2 | 12 short camp conversations; each strengthens that pair's bond |
 | Profiles | Ch 1 | Stats, growth rates, weapon ranks, skill and bonds of every unit |
 | Skirmish | Ch 3 | One optional battle per camp for EXP and gold |
-| Daily Challenge | Ch 3 | A tougher skirmish, the same map for everyone that day; winning pays 1,000 G + 150 per army level and an Elixir, once a day (retry freely if lost) |
-| Arena | Ch 5 | Bet gold on a duel (300 + 40 per level); win doubles it, losing costs only the bet |
+| Daily Challenge | Ch 3 | A tougher skirmish, the same map for everyone that day; winning pays 1,000 G + 150 per army level and an Elixir, once a day; win on consecutive days for a streak bonus (Elixir on day 3, Master Seal on day 7, then the week repeats) (retry freely if lost). Villages and chests in skirmishes and Daily Challenges give random rewards suited to the chapter |
+| Arena | Ch 3 | Pick a fighter, then one of three gladiators: Easy (2 levels weaker, 60% bet), Even, or Hard (2 levels stronger, 160% bet). Arena ranks: Bronze (0-2 wins), Silver (3-5: +2 levels, 1.5x bets), Gold (6+: +4 levels, 2x bets), shown on the Status screen. See the fighters face each other and choose Yes or No; then play the 1-on-1 bout yourself on an oval wooden arena floor with posts for cover, ringed by tiered stands, torches and a cheering crowd. Win: double the bet back. Lose: only the bet is lost (the fighter is never killed). After a win the crowd throws flowers |
 | Forge | Ch 7 | Upgrade a weapon up to +5 |
-| Hire | Ch 8 | 3 mercenaries per camp |
+| Hire | Ch 5 | 3 mercenaries per camp |
 
 ### Difficulty and permadeath
 
@@ -383,7 +415,7 @@ The game saves on its own, and on Android it resumes a battle exactly where you 
 | Auto End Turn | On (the turn ends once every unit has acted), Off (wait for End Turn) |
 | Battle Scenes | On, Off (at camp) |
 
-- **Save / Load:** three manual save slots, from **Save / Load** at camp (which also has Quit to Title), from **Menu > Save / Load** in battle, and **Load Game** on the title screen. A mid-battle save keeps the exact turn. Each slot shows the chapter, camp or battle turn, and when it was saved (local time); tap a used slot twice to overwrite it or load it.
+- **Save / Load:** three manual save slots, from **Save / Load** at camp (which also has Quit to Title), from **Menu > Save / Load** in battle, and **Load Game** on the title screen. A mid-battle save keeps the exact turn. Each slot shows the chapter, camp or battle turn, and when it was saved (local time); tap a used slot twice to overwrite it or load it. Load also lists the automatic save (**Auto**, read-only), and each used slot has a **Delete** button (tap twice).
 - **Battle buttons:** End Turn, **Next Unit** (jumps to the next unit still to act) and **Menu** sit top right; Menu opens Range, Save / Load, zoom and the minimap. Drag the map a few tiles past any edge to uncover tiles under the buttons (a dimmed, blurred map shows beyond the edge).
 - **Autosave:** before every battle and at the start of every player turn. The last 3 chapters are kept as backups; a damaged save loads the newest one. If the phone closes the app, **Continue (in battle)** on the title screen resumes that turn.
 - **Tips:** the Chapter 1 tutorial and camp tips each show once, ever.

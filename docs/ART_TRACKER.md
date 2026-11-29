@@ -105,5 +105,6 @@ Also optional: promoted versions of heroes (e.g. Kael as a Highlord). The game s
 ## Exported game graphics (generated in code)
 
 - `docs/maps` — every chapter map with its starting units; `docs/maps_terrain` — the same 24 maps without characters.
+- `docs/maps_extra` — the maps outside the story: `arena.png` (wooden floor, crowd in the stands), sample skirmish maps (`skirmish_early_*`, `skirmish_late_*`; a new random map every skirmish) and the Daily Challenge for the export date at three chapters (`daily_<date>_chNN.png`; it changes daily and with chapter and difficulty).
 - `docs/sprites` — every map sprite drawn by the game: 26 classes x 3 teams (player blue, enemy red, ally green), 78 transparent PNGs named `<class>_<team>.png`.
-- Re-export: `EMBERFALL_MAPS=docs/maps_terrain EMBERFALL_MAP_UNITS=0 cargo run --release`, and `EMBERFALL_SPRITE_DIR=docs/sprites cargo run --release` then `python3 scripts/key-sprites.py docs/sprites`.
+- Re-export: `EMBERFALL_EXTRA_MAPS=docs/maps_extra cargo run --release`, `EMBERFALL_MAPS=docs/maps_terrain EMBERFALL_MAP_UNITS=0 cargo run --release`, and `EMBERFALL_SPRITE_DIR=docs/sprites cargo run --release` then `python3 scripts/key-sprites.py docs/sprites`.

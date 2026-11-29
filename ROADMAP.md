@@ -159,3 +159,20 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 - [x] Shop weapon comparison, who-can-use, Usable only filter; convoy filter and Sort
 - [x] Daily Challenge at camp (from Ch 3)
 - [x] Greyed-out buttons no longer pass taps to the map; full zoom-out map can slide clear of the corner buttons
+
+## Added 29 Nov 2026
+- [x] Fallen units stay hidden after loading a mid-battle save
+- [x] Shop tabs: Weapons, Items, Magic (tomes + staves)
+- [x] Chapter 2 reinforcements: 2 / 3 / 3 level-1 brigands (Easy / Normal / Hard); Chapter 3 slightly harder
+- [x] Village message says when a full bag sends the item to the convoy
+- [x] Daily Challenge map depends on day, chapter and difficulty
+- [x] Camera shows reinforcements, then returns
+- [x] Arena from Chapter 3; confirm screen (fighters, stats, bet, Yes / No) and a hand-played bout on a sand arena
+- [x] Objectives: side quest progress in the top-left box and a Menu > Objectives panel
+- [x] Arena: three gladiators to choose from (Easy / Even / Hard), arena ranks (Bronze / Silver / Gold) with rank on the Status screen, flowers and winnings after a win; oval wooden arena with crowd
+- [x] Skirmish / Daily rewards drawn from fixed percentage tables (docs/GAME_GUIDE.md)
+- [x] Item stats shown when a village or chest gives an item
+- [x] Daily Challenge streak (Elixir on day 3, Master Seal on day 7)
+- [x] Side quest reminders; reinforcement warning with spawn markers
+- [x] Load Game lists the autosave; Delete for save slots
+- [x] Shop: gold star on upgrades for the selected unit

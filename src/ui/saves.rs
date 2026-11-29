@@ -34,16 +34,24 @@ pub struct SaveMenu {
     msg: Option<(String, f32)>,
     /// What each slot holds (read once, refreshed after a save).
     infos: Vec<Option<storage::SlotInfo>>,
+    /// The automatic save (read-only; shown in Load mode).
+    auto: Option<storage::SlotInfo>,
+    /// Slot waiting for a second tap on its Delete button.
+    confirm_delete: Option<usize>,
 }
+
+/// `confirm` value meaning the autosave row.
+const AUTO: usize = usize::MAX;
 
 impl SaveMenu {
     pub fn new(mode: SaveMode, can_save: bool, quit: bool) -> SaveMenu {
-        SaveMenu { mode, can_save, quit, confirm: None, msg: None, infos: read_infos() }
+        SaveMenu { mode, can_save, quit, confirm: None, msg: None, infos: read_infos(), auto: storage::autosave_info(), confirm_delete: None }
     }
 
     /// Shows the result of a save.
     pub fn report(&mut self, n: usize, ok: bool) {
         self.infos = read_infos();
+        self.auto = storage::autosave_info();
         self.msg = Some((if ok { format!("Saved to slot {}.", n + 1) } else { "Could not save on this device.".into() }, 2.5));
     }
 
@@ -56,7 +64,8 @@ impl SaveMenu {
         let pw = (u * 30.0).min(w - u * 2.0);
         let bh = (u * 2.2).floor();
         let gap = (u * 0.4).floor();
-        let rows = SLOTS as f32 + 2.0 + if self.quit { 1.0 } else { 0.0 };
+        // Slots, the autosave row (Load), Back, and Quit to Title at camp.
+        let rows = SLOTS as f32 + 3.0 + if self.quit { 1.0 } else { 0.0 };
         let ph = u * 4.2 + rows * (bh + gap) + SLOTS as f32 * u * 0.8 + u * 0.6;
         let panel = Rect::new((w - pw) / 2.0, ((h - ph) / 2.0).max(u * 0.4), pw, ph.min(h - u * 0.8));
         window(panel, 0.98);
@@ -80,6 +89,7 @@ impl SaveMenu {
         }
         y += bh + gap;
         let hint = match (self.mode, self.confirm) {
+            _ if self.confirm_delete.is_some() => "Tap Delete again to erase that save.",
             (SaveMode::Save, Some(_)) => "Tap the slot again to overwrite it.",
             (SaveMode::Load, Some(_)) => "Tap again to load. Unsaved progress here is lost.",
             (SaveMode::Save, None) => "Choose a slot to save to.",
@@ -92,8 +102,48 @@ impl SaveMenu {
         text(hint, x, y + u * 0.9, u * 0.72, hc);
         y += u * 1.6;
         let mut out = SaveResult::Stay;
-        for n in 0..SLOTS {
+        // The automatic save: start of the current turn or chapter (Load only).
+        if self.mode == SaveMode::Load {
             let r = Rect::new(x, y, iw, bh);
+            let label = match &self.auto {
+                Some(i) => {
+                    let where_ = i.turn.map_or("camp".to_string(), |t| format!("battle, turn {}", t));
+                    format!("Auto. Ch {}/{} {} ({})", i.chapter + 1, CHAPTER_COUNT, i.title, where_)
+                }
+                None => "Auto. Empty".to_string(),
+            };
+            let style = if self.auto.is_none() { ButtonStyle::Disabled } else if self.confirm == Some(AUTO) { ButtonStyle::Danger } else { ButtonStyle::Normal };
+            if button(input, r, &label, style, u * 0.8) && self.auto.is_some() {
+                if self.can_save && self.confirm != Some(AUTO) {
+                    self.confirm = Some(AUTO);
+                } else if let Some(c) = storage::load() {
+                    out = SaveResult::Load(Box::new(c));
+                }
+            }
+            if let Some(i) = &self.auto {
+                text_right(&format!("Autosave {}", storage::format_time(i.saved_at)), r.x + r.w, r.y + r.h + u * 0.75, u * 0.6, DIM);
+            }
+            y += bh + gap + u * 0.8;
+        }
+        for n in 0..SLOTS {
+            let used = self.infos.get(n).is_some_and(|i| i.is_some());
+            let del_w = (u * 4.6).floor();
+            let r = Rect::new(x, y, if used { iw - del_w - gap } else { iw }, bh);
+            if used {
+                let dr = Rect::new(x + iw - del_w, y, del_w, bh);
+                let ds = if self.confirm_delete == Some(n) { ButtonStyle::Danger } else { ButtonStyle::Normal };
+                if button(input, dr, "Delete", ds, u * 0.7) {
+                    if self.confirm_delete == Some(n) {
+                        let ok = storage::delete_slot(n);
+                        self.confirm_delete = None;
+                        self.infos = read_infos();
+                        self.msg = Some((if ok { format!("Slot {} deleted.", n + 1) } else { "Could not delete.".into() }, 2.5));
+                    } else {
+                        self.confirm_delete = Some(n);
+                        self.confirm = None;
+                    }
+                }
+            }
             let info = self.infos.get(n).cloned().flatten();
             let label = match &info {
                 Some(i) => {
@@ -111,6 +161,7 @@ impl SaveMenu {
                 _ => ButtonStyle::Normal,
             };
             if button(input, r, &label, style, u * 0.8) {
+                self.confirm_delete = None;
                 match self.mode {
                     SaveMode::Save => {
                         if info.is_some() && self.confirm != Some(n) {

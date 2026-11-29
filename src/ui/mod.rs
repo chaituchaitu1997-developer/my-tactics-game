@@ -139,7 +139,7 @@ impl App {
     fn open_campaign(&mut self, mut c: Campaign) -> Screen {
         c.begin_chapter();
         let screen = match c.suspended.clone() {
-            Some(sv) => Screen::Battle(Box::new(BattleScreen::resume(sv.battle, sv.chapter, c.battle_scenes))),
+            Some(sv) => Screen::Battle(Box::new({ let s = BattleScreen::resume(sv.battle, sv.chapter, c.battle_scenes); if c.arena_pending.is_some() && sv.chapter.is_none() { s.into_arena(c.arena_pending.as_ref().map_or(0, |a| a.bet)) } else { s } })),
             None => Screen::Prep(Box::new(PrepScreen::new())),
         };
         storage::save(&c);
@@ -203,6 +203,13 @@ impl App {
                         Some(b) => {
                             storage::save(c);
                             Some(Screen::Battle(Box::new(BattleScreen::new(b, None, c.battle_scenes))))
+                        }
+                        None => None,
+                    },
+                    PrepExit::Arena(idx, foe, bet, seed) => match c.start_arena(idx, *foe, bet, seed) {
+                        Some(b) => {
+                            storage::save(c);
+                            Some(Screen::Battle(Box::new(BattleScreen::new(b, None, c.battle_scenes).into_arena(c.arena_pending.as_ref().map_or(0, |a| a.bet)))))
                         }
                         None => None,
                     },
@@ -274,6 +281,9 @@ impl App {
                     if let Some(c) = self.campaign.as_mut() {
                         c.suspended = None;
                         c.daily_pending = None;
+                        if c.arena_pending.is_some() {
+                            c.finish_arena(b.battle(), false);
+                        }
                         storage::save(c);
                     }
                     Some(Screen::Prep(Box::new(PrepScreen::new())))
@@ -290,7 +300,14 @@ impl App {
                     self.profile.chests += st.chests;
                     self.profile.steals += st.steals;
                     self.profile.promotions += st.promotions;
-                    if b.is_skirmish() {
+                    if b.is_skirmish() && c.arena_pending.is_some() {
+                        c.finish_arena(b.battle(), true);
+                        self.profile.arena_wins += 1;
+                        storage::save(c);
+                        self.saved = Some(c.clone());
+                        storage::save_profile(&self.profile);
+                        Some(Screen::Prep(Box::new(PrepScreen::new())))
+                    } else if b.is_skirmish() {
                         c.finish_skirmish(b.battle());
                         self.profile.skirmish_wins += 1;
                         storage::save(c);
@@ -716,7 +733,7 @@ impl App {
                 let mut c = saved.clone();
                 c.begin_chapter();
                 next = Some(match c.suspended.clone() {
-                    Some(sv) => Screen::Battle(Box::new(BattleScreen::resume(sv.battle, sv.chapter, c.battle_scenes))),
+                    Some(sv) => Screen::Battle(Box::new({ let s = BattleScreen::resume(sv.battle, sv.chapter, c.battle_scenes); if c.arena_pending.is_some() && sv.chapter.is_none() { s.into_arena(c.arena_pending.as_ref().map_or(0, |a| a.bet)) } else { s } })),
                     None => Screen::Prep(Box::new(PrepScreen::new())),
                 });
                 self.campaign = Some(c);

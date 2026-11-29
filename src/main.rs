@@ -10,10 +10,15 @@ mod ui;
 use macroquad::prelude::*;
 
 fn window_conf() -> Conf {
+    // EMBERFALL_WINDOW=1600x720 (desktop testing): try other screen shapes.
+    let (ww, wh) = std::env::var("EMBERFALL_WINDOW")
+        .ok()
+        .and_then(|v| v.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))))
+        .unwrap_or((1280, 720));
     Conf {
         window_title: "Emberfall Tactics".to_owned(),
-        window_width: 1280,
-        window_height: 720,
+        window_width: ww,
+        window_height: wh,
         high_dpi: true,
         window_resizable: true,
         fullscreen: cfg!(target_os = "android"),
@@ -37,6 +42,11 @@ async fn main() {
     #[cfg(not(target_os = "android"))]
     if let Ok(path) = std::env::var("EMBERFALL_SPRITES") {
         debug_script::render_sprite_sheet(&path).await;
+        return;
+    }
+    #[cfg(not(target_os = "android"))]
+    if let Ok(dir) = std::env::var("EMBERFALL_EXTRA_MAPS") {
+        debug_script::render_extra_maps(&dir).await;
         return;
     }
     #[cfg(not(target_os = "android"))]

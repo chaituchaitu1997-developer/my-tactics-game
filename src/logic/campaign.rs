@@ -405,6 +405,90 @@ pub fn fog_chapter(n: usize) -> bool {
     matches!(n, 4 | 18 | 20)
 }
 
+/// Chance (percent) of each kind of skirmish / Daily reward, by story stage
+/// (Chapters 1-7, 8-13, 14-24). Rows add up to 100.
+#[derive(Clone, Copy, Debug)]
+pub struct RewardOdds {
+    pub gold: u32,
+    pub vulnerary: u32,
+    pub elixir: u32,
+    /// Door Key or Chest Key, half each.
+    pub key: u32,
+    /// Village smith (repairs the visitor's weapons); villages only.
+    pub smith: u32,
+    /// A weapon from the stage's list, all equally likely.
+    pub weapon: u32,
+    pub seal: u32,
+}
+
+pub const VILLAGE_ODDS: [RewardOdds; 3] = [
+    RewardOdds { gold: 40, vulnerary: 25, elixir: 5, key: 5, smith: 5, weapon: 20, seal: 0 },
+    RewardOdds { gold: 35, vulnerary: 15, elixir: 10, key: 5, smith: 5, weapon: 25, seal: 5 },
+    RewardOdds { gold: 30, vulnerary: 10, elixir: 10, key: 5, smith: 5, weapon: 30, seal: 10 },
+];
+
+pub const CHEST_ODDS: [RewardOdds; 3] = [
+    RewardOdds { gold: 20, vulnerary: 10, elixir: 10, key: 5, smith: 0, weapon: 55, seal: 0 },
+    RewardOdds { gold: 15, vulnerary: 5, elixir: 10, key: 5, smith: 0, weapon: 55, seal: 10 },
+    RewardOdds { gold: 10, vulnerary: 5, elixir: 10, key: 5, smith: 0, weapon: 55, seal: 15 },
+];
+
+/// Weapons a skirmish reward can be, by story stage (equal chance each).
+pub fn reward_weapons(stage: usize) -> &'static [ItemId] {
+    use ItemId::*;
+    match stage {
+        0 => &[SteelSword, SteelLance, SteelAxe, SteelBow, Blaze, Javelin, HandAxe],
+        1 => &[SilverSword, SilverLance, SilverAxe, Longbow, Blaze, Thunderbolt, Renew],
+        _ => &[SilverSword, SilverLance, SilverAxe, KeenSword, Longbow, Inferno, Stormcall, Renew],
+    }
+}
+
+/// Story stage of chapter `n` (0-based) for reward odds: 0 = Ch 1-7, 1 = Ch 8-13, 2 = Ch 14-24.
+pub fn reward_stage(n: usize) -> usize {
+    match n {
+        0..=6 => 0,
+        7..=12 => 1,
+        _ => 2,
+    }
+}
+
+/// A random skirmish reward for chapter `n` (0-based) and army level `lvl`, using
+/// the village or chest odds above.
+pub fn random_reward(n: usize, lvl: i32, chest: bool, rng: &mut Rng) -> Reward {
+    use ItemId::*;
+    let stage = reward_stage(n);
+    let o = if chest { CHEST_ODDS[stage] } else { VILLAGE_ODDS[stage] };
+    let mut roll = (rng.next_u64() % 100) as u32;
+    let mut pick = |chance: u32| {
+        if roll < chance {
+            true
+        } else {
+            roll -= chance;
+            false
+        }
+    };
+    if pick(o.gold) {
+        return Reward::Gold(300 + 50 * lvl + 50 * (rng.next_u64() % 6) as i32);
+    }
+    if pick(o.vulnerary) {
+        return Reward::Item(Vulnerary);
+    }
+    if pick(o.elixir) {
+        return Reward::Item(Elixir);
+    }
+    if pick(o.key) {
+        return Reward::Item(if rng.next_u64().is_multiple_of(2) { DoorKey } else { ChestKey });
+    }
+    if pick(o.smith) {
+        return Reward::Repair;
+    }
+    if pick(o.weapon) {
+        let list = reward_weapons(stage);
+        return Reward::Item(list[(rng.next_u64() % list.len() as u64) as usize]);
+    }
+    Reward::Item(MasterSeal)
+}
+
 /// Rewards for every chest tile on the map, in reading order.
 fn chest_rewards(n: usize, map: &Map) -> Vec<(Pos, Reward)> {
     use ItemId::*;
@@ -563,7 +647,13 @@ fn chapter_base(n: usize) -> ChapterDef {
                 e("Brigand", Brigand, 2, &[IronAxe], 13, 3),
                 Unit::generic("Grell", Fighter, Team::Enemy, 6, &[SteelAxe, HandAxe], p(14, 7)).boss(),
             ],
-            reinforcements: vec![(5, e("Brigand", Brigand, 3, &[IronAxe], 15, 10))],
+            // Three low-level brigands on Normal and Hard, two on Easy (see `battle`).
+            reinforcements: vec![
+                (4, e("Brigand", Brigand, 1, &[IronAxe], 15, 10)),
+                (4, e("Brigand", Brigand, 1, &[IronAxe], 15, 0)),
+                (5, e("Brigand", Brigand, 1, &[HandAxe], 15, 9)),
+                (5, e("Brigand", Brigand, 1, &[IronAxe], 15, 1)),
+            ],
             villages: vec![(p(6, 2), Reward::Item(Elixir)), (p(13, 8), Reward::Gold(1000))],
             },
             goal: Goal::Rout,
@@ -619,13 +709,14 @@ fn chapter_base(n: usize) -> ChapterDef {
                 e("Soldier", Soldier, 4, &[Javelin], 11, 0),
                 e("Archer", Archer, 3, &[ShortBow], 1, 2),
                 e("Archer", Archer, 3, &[ShortBow], 14, 2),
-                e("Knight", Knight, 3, &[IronLance], 8, 2),
-                Unit::generic("Sable", Mercenary, Team::Enemy, 5, &[IronSword], p(8, 0)),
+                e("Knight", Knight, 4, &[IronLance], 8, 2),
+                Unit::generic("Sable", Mercenary, Team::Enemy, 6, &[SteelSword], p(8, 0)),
             ],
             // Eased after playtesting: 5 reinforcements instead of 8, and only one from behind.
             reinforcements: vec![
                 (2, e("Brigand", Brigand, 3, &[IronAxe], 0, 5)),
                 (3, e("Soldier", Soldier, 3, &[IronLance], 15, 9)),
+                (3, e("Soldier", Soldier, 3, &[IronLance], 0, 9)),
                 (4, e("Brigand", Brigand, 3, &[IronAxe], 15, 5)),
                 (5, e("Fighter", Fighter, 3, &[HandAxe], 7, 11)),
                 (5, e("Mercenary", Mercenary, 4, &[IronSword], 0, 2)),
@@ -1219,12 +1310,18 @@ pub struct Campaign {
     /// Shared item storage at camp.
     #[serde(default)]
     pub convoy: Vec<Item>,
+    /// The arena bout being fought, if any.
+    #[serde(default)]
+    pub arena_pending: Option<ArenaBout>,
     /// Day number (days since 1970) whose Daily Challenge was won.
     #[serde(default)]
     pub daily_done: Option<u64>,
     /// The battle in progress is that day's Daily Challenge.
     #[serde(default)]
     pub daily_pending: Option<u64>,
+    /// Daily Challenges won on consecutive days (bonus on days 3 and 7 of each week).
+    #[serde(default)]
+    pub daily_streak: u32,
     /// A skirmish was already fought during this camp (one per chapter break).
     #[serde(default)]
     pub skirmish_used: bool,
@@ -1271,9 +1368,9 @@ impl Feature {
     pub fn opens_at(self) -> usize {
         match self {
             Feature::Skirmish => 2,
-            Feature::Arena => 4,
+            Feature::Arena => 2,
             Feature::Forge => 6,
-            Feature::Hire => 7,
+            Feature::Hire => 4,
         }
     }
 
@@ -1376,7 +1473,41 @@ pub fn toughen(u: &mut Unit, d: Difficulty, ng: u32, chapter: usize) {
     u.hp = u.stats.hp;
 }
 
-/// Result of one arena bout.
+/// One gladiator on offer: difficulty label, the foe and the bet.
+#[derive(Clone, Debug)]
+pub struct ArenaOffer {
+    pub label: &'static str,
+    pub foe: Unit,
+    pub bet: i32,
+}
+
+/// The arena bout in progress: who fights and the gold staked.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ArenaBout {
+    pub name: String,
+    pub bet: i32,
+}
+
+/// The arena: an oval wooden fighting floor with four posts for cover, ringed by
+/// tiered spectator stands (walls; the battle screen paints the planks and the crowd).
+pub fn arena_map() -> Map {
+    Map::from_rows(&[
+        "###############",
+        "###############",
+        "#####.....#####",
+        "###.........###",
+        "##..P.....P..##",
+        "##...........##",
+        "##..P.....P..##",
+        "###.........###",
+        "#####.....#####",
+        "###############",
+        "###############",
+    ])
+}
+
+/// Result of one instant arena bout (kept for the economy tests).
+#[cfg(test)]
 #[derive(Clone, Debug)]
 pub struct ArenaResult {
     pub won: bool,
@@ -1407,7 +1538,9 @@ impl Campaign {
             convoy: Vec::new(),
             skirmish_used: false,
             daily_done: None,
+            arena_pending: None,
             daily_pending: None,
+            daily_streak: 0,
             hired: Vec::new(),
             suspended: None,
             ratings: Vec::new(),
@@ -1673,12 +1806,16 @@ impl Campaign {
             units.push(u);
         }
         units.extend(enemies);
-        let chests = chest_rewards(self.chapter, &g.map);
+        // Skirmish (and Daily) rewards are a surprise: drawn at random from what suits
+        // this point in the story (the same seed always gives the same draws).
+        let chest_spots: Vec<Pos> = chest_rewards(self.chapter, &g.map).into_iter().map(|(p, _)| p).collect();
+        let villages: Vec<Village> = g.villages.iter().map(|p| Village { pos: *p, reward: random_reward(self.chapter, lvl, false, &mut rng), visited: false }).collect();
+        let chests: Vec<super::battle::Chest> = chest_spots.into_iter().map(|pos| super::battle::Chest { pos, reward: random_reward(self.chapter, lvl, true, &mut rng), opened: false }).collect();
         let mut b = Battle::new(g.map, units, seed, self.permadeath);
         b.objective = Objective::Rout;
         b.supports = self.support_list();
-        b.villages = g.villages.iter().map(|p| Village { pos: *p, reward: Reward::Gold(300 + 50 * lvl), visited: false }).collect();
-        b.chests = chests.into_iter().map(|(pos, reward)| super::battle::Chest { pos, reward, opened: false }).collect();
+        b.villages = villages;
+        b.chests = chests;
         b
     }
 
@@ -1689,7 +1826,19 @@ impl Campaign {
         // A won Daily Challenge pays its bonus once for that day.
         if let Some(day) = self.daily_pending.take() {
             if self.daily_done != Some(day) {
+                // Streak: one more if yesterday's was won too, otherwise start again.
+                self.daily_streak = if day > 0 && self.daily_done == Some(day - 1) { self.daily_streak + 1 } else { 1 };
                 self.daily_done = Some(day);
+                let bonus = match self.daily_streak % 7 {
+                    3 => Some(ItemId::Elixir),
+                    0 => Some(ItemId::MasterSeal),
+                    _ => None,
+                };
+                if let Some(b) = bonus {
+                    if self.convoy.len() < CONVOY_MAX {
+                        self.convoy.push(Item::new(b));
+                    }
+                }
                 self.gold += DAILY_GOLD_BASE + 150 * self.army_level();
                 let elixir = Item::new(ItemId::Elixir);
                 if self.convoy.len() < CONVOY_MAX {
@@ -1706,14 +1855,17 @@ impl Campaign {
         self.unlocked(Feature::Skirmish) && self.daily_done != Some(day)
     }
 
-    /// Today's Daily Challenge: the same map for everyone on `day`, with enemies two
+    /// Today's Daily Challenge: one map per day, chapter and difficulty, with enemies two
     /// levels stronger than a normal skirmish. Losing it may be retried the same day.
     pub fn start_daily(&mut self, day: u64) -> Option<Battle> {
         if !self.daily_open(day) {
             return None;
         }
         self.daily_pending = Some(day);
-        let mut b = self.skirmish(0xDA17_0000 ^ day.wrapping_mul(2_654_435_761));
+        // A generated map (never a chapter map) that changes with the day, the chapter
+        // the player has reached and the difficulty.
+        let key = day.wrapping_mul(2_654_435_761) ^ (self.chapter as u64) << 40 ^ (self.difficulty as u64) << 56;
+        let mut b = self.skirmish(0xDA17_0000 ^ key);
         let mut rng = Rng::new(day);
         for u in b.units.iter_mut().filter(|u| u.team == Team::Enemy) {
             for _ in 0..2 {
@@ -1730,6 +1882,95 @@ impl Campaign {
     }
 
     /// Fights a one-on-one arena bout. Losing costs the bet, never the unit.
+    /// The gladiator waiting for army unit `idx`: a class picked by `seed`, about the
+    /// unit's level (promoted classes face promoted foes).
+    pub fn arena_challenger(&self, idx: usize, seed: u64) -> Unit {
+        let mut rng = Rng::new(seed);
+        let me = &self.army[idx];
+        let picks: [(Class, ItemId); 5] = if me.class.is_promoted() {
+            [(Class::Hero, ItemId::SteelSword), (Class::Warrior, ItemId::SteelAxe), (Class::Halberdier, ItemId::SteelLance), (Class::Sage, ItemId::Blaze), (Class::Sniper, ItemId::SteelBow)]
+        } else {
+            [(Class::Mercenary, ItemId::IronSword), (Class::Fighter, ItemId::IronAxe), (Class::Soldier, ItemId::IronLance), (Class::Mage, ItemId::Ember), (Class::Archer, ItemId::ShortBow)]
+        };
+        let (class, item) = picks[rng.next_u64() as usize % picks.len()];
+        let lvl = (me.level + (rng.next_u64() % 3) as i32 - 1).clamp(1, super::unit::MAX_LEVEL);
+        let mut foe = Unit::generic("Gladiator", class, Team::Enemy, lvl, &[item], Pos::new(0, 0));
+        self.harden(&mut foe);
+        foe
+    }
+
+    /// Three gladiators to choose from: Easy (2 levels weaker, 60% bet), Even, and
+    /// Hard (2 levels stronger, 160% bet). Higher arena ranks face stronger foes for
+    /// bigger stakes (Silver: +2 levels, x1.5; Gold: +4 levels, x2).
+    pub fn arena_offers(&self, idx: usize, seed: u64) -> Vec<ArenaOffer> {
+        let rank = super::unit::arena_rank(self.army[idx].record.arena_wins);
+        let base = self.arena_bet(idx) * (2 + rank as i32) / 2;
+        [("Easy", -2, 60), ("Even", 0, 100), ("Hard", 2, 160)]
+            .into_iter()
+            .enumerate()
+            .map(|(k, (label, dl, pct))| {
+                let pick = self.arena_challenger(idx, seed.wrapping_add(k as u64 * 7_919));
+                let target = (pick.level + dl + 2 * rank as i32).clamp(1, super::unit::MAX_LEVEL);
+                let items: Vec<ItemId> = pick.items.iter().map(|i| i.id).collect();
+                let mut foe = Unit::generic("Gladiator", pick.class, Team::Enemy, target, &items, Pos::new(0, 0));
+                self.harden(&mut foe);
+                ArenaOffer { label, foe, bet: (base * pct / 100).max(50) }
+            })
+            .collect()
+    }
+
+    /// Starts a hand-played arena bout of unit `idx` against `foe` for `bet` gold on
+    /// the arena map. Takes the bet now; `finish_arena` pays out. None if it can't be paid.
+    pub fn start_arena(&mut self, idx: usize, mut foe: Unit, bet: i32, seed: u64) -> Option<Battle> {
+        let me = self.army.get(idx)?;
+        if self.gold < bet || me.weapon().is_none() {
+            return None;
+        }
+        self.gold -= bet;
+        let mut mine = me.clone();
+        mine.team = Team::Player;
+        mine.hp = mine.stats.hp;
+        mine.done = false;
+        mine.alive = true;
+        // In the arena the fighter's fall ends the bout (it never costs the unit).
+        mine.is_lord = true;
+        mine.pos = Pos::new(3, 5);
+        foe.pos = Pos::new(11, 5);
+        foe.ai = AiMode::Aggressive;
+        foe.is_boss = true;
+        self.arena_pending = Some(ArenaBout { name: mine.name.clone(), bet });
+        let mut b = Battle::new(arena_map(), vec![mine, foe], seed, false);
+        b.objective = Objective::Boss;
+        b.biome = super::terrain::Biome::Desert;
+        Some(b)
+    }
+
+    /// Ends an arena bout: the fighter keeps EXP, ranks and weapon wear, returns at full
+    /// HP whatever happened, and a win pays double the bet. Returns the gold won.
+    pub fn finish_arena(&mut self, b: &Battle, won: bool) -> i32 {
+        let Some(bout) = self.arena_pending.take() else { return 0 };
+        if let (Some(fought), Some(home)) = (b.units.iter().find(|u| u.team == Team::Player), self.army.iter_mut().find(|a| a.name == bout.name)) {
+            let lord = home.is_lord;
+            let pos = home.pos;
+            *home = fought.clone();
+            home.is_lord = lord;
+            home.pos = pos;
+            home.alive = true;
+            home.hp = home.stats.hp;
+            home.done = false;
+        }
+        if won {
+            if let Some(home) = self.army.iter_mut().find(|a| a.name == bout.name) {
+                home.record.arena_wins += 1;
+            }
+            self.gold += bout.bet * 2;
+            bout.bet * 2
+        } else {
+            0
+        }
+    }
+
+    #[cfg(test)]
     pub fn arena(&mut self, idx: usize, seed: u64) -> Option<ArenaResult> {
         use super::combat::{forecast, resolve, Combatant};
         let bet = self.arena_bet(idx);
@@ -1739,16 +1980,8 @@ impl Campaign {
         self.gold -= bet;
         let mut rng = Rng::new(seed);
         let me = self.army[idx].clone();
-        let promoted = me.class.is_promoted();
-        let picks: [(Class, ItemId); 5] = if promoted {
-            [(Class::Hero, ItemId::SteelSword), (Class::Warrior, ItemId::SteelAxe), (Class::Halberdier, ItemId::SteelLance), (Class::Sage, ItemId::Blaze), (Class::Sniper, ItemId::SteelBow)]
-        } else {
-            [(Class::Mercenary, ItemId::IronSword), (Class::Fighter, ItemId::IronAxe), (Class::Soldier, ItemId::IronLance), (Class::Mage, ItemId::Ember), (Class::Archer, ItemId::ShortBow)]
-        };
-        let (class, item) = picks[rng.next_u64() as usize % picks.len()];
-        let lvl = (me.level + (rng.next_u64() % 3) as i32 - 1).clamp(1, super::unit::MAX_LEVEL);
-        let mut foe = Unit::generic("Gladiator", class, Team::Enemy, lvl, &[item], Pos::new(0, 0));
-        self.harden(&mut foe);
+        let mut foe = self.arena_challenger(idx, seed);
+        let class = foe.class;
         let mut mine = me.clone();
         let dist = if mine.weapon().is_some_and(|w| w.min_range > 1) { 2 } else { 1 };
         mine.equip_for_range(dist);
@@ -1916,6 +2149,15 @@ impl Campaign {
         b.supports = self.support_list();
         b.objective = def.objective;
         b.reinforcements = def.reinforcements;
+        // Chapter 2's reinforcements scale with difficulty: 2 / 3 / 3 (Hard's bonus makes them tougher).
+        if self.chapter == 1 {
+            let keep = match self.difficulty {
+                Difficulty::Easy => 2,
+                Difficulty::Normal => 3,
+                Difficulty::Hard => 3,
+            };
+            b.reinforcements.truncate(keep);
+        }
         for (_, e) in b.reinforcements.iter_mut() {
             self.harden(e);
         }
@@ -2001,22 +2243,10 @@ impl Campaign {
         for st in &b.supports {
             self.store_support(st.clone());
         }
-        // Career records: one more battle for everyone who fought, MVP for the top scorer.
-        let kills_now = |u: &Unit| {
-            let before = self.army.iter().find(|a| a.name == u.name).map_or(0, |a| a.record.kills);
-            u.record.kills.saturating_sub(before)
-        };
-        let mvp = b
-            .units
-            .iter()
-            .filter(|u| u.team == Team::Player)
-            .map(|u| (kills_now(u), u.name.clone()))
-            .filter(|(k, _)| *k > 0)
-            .fold(None::<(u32, String)>, |best, cur| match best {
-                Some(b) if b.0 >= cur.0 => Some(b),
-                _ => Some(cur),
-            })
-            .map(|(_, n)| n);
+        // Career records: one more battle for everyone who fought, MVP for the most
+        // points this battle (kills, bosses, healing, saves, rescues).
+        let starts: Vec<(String, super::unit::Record)> = self.army.iter().map(|a| (a.name.clone(), a.record)).collect();
+        let mvp = battle_mvp(b, &starts);
         for u in b.units.iter().filter(|u| u.team == Team::Player) {
             let mut kept = u.clone();
             kept.record.battles += 1;
@@ -2066,6 +2296,137 @@ mod tests {
         assert!(c.convoy.iter().any(|i| i.id == ItemId::Elixir));
         assert!(!c.daily_open(day) && c.start_daily(day).is_none(), "once per day");
         assert!(c.daily_open(day + 1), "a new challenge tomorrow");
+        // Streak: days 2..7 in a row; day 3 adds an Elixir, day 7 a Master Seal.
+        for d in 1..=6 {
+            let b = c.start_daily(day + d).unwrap();
+            c.finish_skirmish(&b);
+        }
+        assert_eq!(c.daily_streak, 7);
+        assert!(c.convoy.iter().any(|i| i.id == ItemId::MasterSeal), "day-7 bonus");
+        let b = c.start_daily(day + 9).unwrap();
+        c.finish_skirmish(&b);
+        assert_eq!(c.daily_streak, 1, "a missed day restarts the streak");
+    }
+
+    #[test]
+    fn objectives_track_progress() {
+        let mut c = Campaign::new(false);
+        c.chapter = 1;
+        c.begin_chapter();
+        let mut b = c.battle(1);
+        let lines = objectives(Some(1), &b);
+        assert_eq!(lines[0].kind, "Main");
+        assert!(lines.iter().any(|l| l.kind == "Side"));
+        assert!(lines.iter().any(|l| l.kind == "Rank"));
+        b.turn = 99;
+        assert!(objectives(Some(1), &b).iter().any(|l| l.kind == "Rank" && l.state == GoalState::Failed));
+        assert_eq!(objectives(None, &b).len(), 1, "skirmish: main goal only");
+    }
+
+    #[test]
+    fn arena_bouts_are_played_and_never_cost_the_unit() {
+        let mut c = Campaign::new(true);
+        c.chapter = 3;
+        c.begin_chapter();
+        c.gold = 5000;
+        let foe = c.arena_challenger(0, 7);
+        let bet = c.arena_bet(0);
+        let mut b = c.start_arena(0, foe, bet, 7).unwrap();
+        assert_eq!(c.gold, 5000 - bet, "bet taken up front");
+        assert_eq!(b.map.width, arena_map().width);
+        assert_eq!(b.units.len(), 2);
+        // Lose: the fighter falls but comes home at full HP, even with permadeath.
+        let me = b.units.iter().position(|u| u.team == Team::Player).unwrap();
+        b.units[me].alive = false;
+        b.units[me].hp = 0;
+        assert_eq!(b.outcome(), Outcome::Defeat);
+        assert_eq!(c.finish_arena(&b, false), 0);
+        assert!(c.army[0].alive && c.army[0].hp == c.army[0].stats.hp && c.fallen.is_empty());
+        // Win: double the bet back.
+        let foe = c.arena_challenger(0, 8);
+        let mut b = c.start_arena(0, foe, bet, 8).unwrap();
+        let them = b.units.iter().position(|u| u.team == Team::Enemy).unwrap();
+        b.units[them].alive = false;
+        assert_eq!(b.outcome(), Outcome::Victory);
+        let gold = c.gold;
+        assert_eq!(c.finish_arena(&b, true), bet * 2);
+        assert_eq!(c.gold, gold + bet * 2);
+        assert!(c.arena_pending.is_none());
+        assert_eq!(c.army[0].record.arena_wins, 1);
+        // Three offers, easy to hard, with rising bets.
+        let offers = c.arena_offers(0, 3);
+        assert_eq!(offers.len(), 3);
+        assert!(offers[0].bet < offers[1].bet && offers[1].bet < offers[2].bet);
+        assert!(offers[0].foe.level <= offers[2].foe.level);
+        // Gold rank raises the stakes.
+        c.army[0].record.arena_wins = 6;
+        assert!(c.arena_offers(0, 3)[1].bet > offers[1].bet);
+    }
+
+    #[test]
+    fn skirmish_rewards_are_random_but_repeatable() {
+        let mut c = Campaign::new(false);
+        c.chapter = 8;
+        c.begin_chapter();
+        let rewards = |seed: u64| -> Vec<Reward> {
+            let b = c.skirmish(seed);
+            b.villages.iter().map(|v| v.reward).chain(b.chests.iter().map(|ch| ch.reward)).collect()
+        };
+        assert_eq!(rewards(5), rewards(5), "same seed, same rewards (the Daily stays fixed all day)");
+        let kinds: std::collections::HashSet<String> = (0..20).flat_map(rewards).map(|r| format!("{:?}", r)).collect();
+        assert!(kinds.len() > 4, "rewards vary between skirmishes: {kinds:?}");
+        let mut rng = Rng::new(1);
+        assert!((0..2000).all(|_| random_reward(2, 5, true, &mut rng) != Reward::Item(ItemId::MasterSeal)), "no seals before Chapter 8");
+    }
+
+    #[test]
+    fn reward_odds_add_up_and_hold() {
+        for o in VILLAGE_ODDS.iter().chain(CHEST_ODDS.iter()) {
+            assert_eq!(o.gold + o.vulnerary + o.elixir + o.key + o.smith + o.weapon + o.seal, 100, "{o:?}");
+        }
+        assert!(CHEST_ODDS.iter().all(|o| o.smith == 0), "chests never hold a smith");
+        // Over many draws the shares come out close to the table (Ch 15 chests).
+        let mut rng = Rng::new(42);
+        let n = 20_000;
+        let draws: Vec<Reward> = (0..n).map(|_| random_reward(14, 20, true, &mut rng)).collect();
+        let share = |f: &dyn Fn(&Reward) -> bool| draws.iter().filter(|r| f(r)).count() as f32 * 100.0 / n as f32;
+        let weapon = share(&|r| matches!(r, Reward::Item(i) if reward_weapons(2).contains(i)));
+        let seal = share(&|r| *r == Reward::Item(ItemId::MasterSeal));
+        let gold = share(&|r| matches!(r, Reward::Gold(_)));
+        assert!((weapon - 55.0).abs() < 2.0, "weapons {weapon}%");
+        assert!((seal - 15.0).abs() < 2.0, "seals {seal}%");
+        assert!((gold - 10.0).abs() < 2.0, "gold {gold}%");
+    }
+
+    #[test]
+    fn healers_can_be_mvp() {
+        use crate::logic::unit::Record;
+        let mut c = Campaign::new(false);
+        c.begin_chapter();
+        let mut b = c.battle(1);
+        let starts: Vec<(String, Record)> = c.army.iter().map(|a| (a.name.clone(), a.record)).collect();
+        let fighter = b.units.iter().position(|u| u.name == "Brenna").unwrap();
+        let healer = b.units.iter().position(|u| u.name == "Liese").unwrap();
+        b.units[fighter].record.kills += 4; // 12 points
+        b.units[healer].record.healed += 120; // 12 points
+        b.units[healer].record.saves += 2; // +4
+        assert_eq!(battle_mvp(&b, &starts).as_deref(), Some("Liese"));
+        c.finish_chapter(&b);
+        let l = c.army.iter().find(|u| u.name == "Liese").unwrap();
+        assert_eq!((l.record.mvp, l.record.healed, l.record.saves), (1, 120, 2));
+    }
+
+    #[test]
+    fn heals_are_recorded() {
+        let mut c = Campaign::new(false);
+        c.begin_chapter();
+        let mut b = c.battle(1);
+        let healer = b.units.iter().position(|u| u.name == "Liese").unwrap();
+        let hurt = b.units.iter().position(|u| u.name == "Kael").unwrap();
+        b.units[hurt].hp = 2; // below a third: a save
+        let rep = b.heal(healer, hurt);
+        let r = b.units[healer].record;
+        assert_eq!((r.heals, r.healed, r.saves), (1, rep.amount as u32, 1));
     }
 
     #[test]
@@ -3346,6 +3707,79 @@ pub fn battle_report(n: usize, b: &Battle) -> BattleReport {
         _ => 'D',
     };
     BattleReport { turns: b.turn, par, losses, quest, rating }
+}
+
+/// The unit that earned the most MVP points in battle `b`, given everyone's record
+/// at the start (`starts`: name and record; units missing from it start at zero).
+pub fn battle_mvp(b: &Battle, starts: &[(String, super::unit::Record)]) -> Option<String> {
+    b.units
+        .iter()
+        .filter(|u| u.team == Team::Player)
+        .map(|u| {
+            let before = starts.iter().find(|(n, _)| *n == u.name).map(|(_, r)| *r).unwrap_or_default();
+            (u.record.points_since(&before), u.name.clone())
+        })
+        .filter(|(p, _)| *p > 0)
+        .fold(None::<(u32, String)>, |best, cur| match best {
+            Some(b) if b.0 >= cur.0 => Some(b),
+            _ => Some(cur),
+        })
+        .map(|(_, n)| n)
+}
+
+/// How a goal stands right now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GoalState {
+    Open,
+    Done,
+    Failed,
+}
+
+/// One line of the battle's objectives with live progress.
+#[derive(Clone, Debug)]
+pub struct ObjectiveLine {
+    /// "Main", "Side" or "Rank".
+    pub kind: &'static str,
+    pub text: String,
+    pub progress: String,
+    pub state: GoalState,
+}
+
+/// The chapter's main goal, side quest and S-rank pace, with progress, for the
+/// in-battle Objectives screen and HUD. `n` is the chapter (None = skirmish).
+pub fn objectives(n: Option<usize>, b: &Battle) -> Vec<ObjectiveLine> {
+    let mut v = Vec::new();
+    let main_progress = match b.objective {
+        Objective::Rout => format!("{} left", b.enemies_left()),
+        Objective::Boss => if b.boss_name().is_some() { "still standing".into() } else { "defeated".into() },
+        Objective::Seize(_) => "move the leader onto the throne, then Seize".into(),
+        Objective::Survive(t) => format!("turn {} of {}", b.turn.min(t), t),
+    };
+    v.push(ObjectiveLine { kind: "Main", text: b.objective_text(), progress: main_progress, state: GoalState::Open });
+    let Some(n) = n else { return v };
+    if let Some((q, reward)) = side_quest(n) {
+        let losses = b.units.iter().filter(|u| u.team == Team::Player && !u.alive).count();
+        let (progress, state) = match q {
+            SideQuest::Villages => {
+                let seen = b.villages.iter().filter(|v| v.visited).count();
+                (format!("{} of {} visited", seen, b.villages.len()), if seen == b.villages.len() && seen > 0 { GoalState::Done } else { GoalState::Open })
+            }
+            SideQuest::Turns(t) => (format!("turn {} of {}", b.turn, t), if b.turn > t { GoalState::Failed } else { GoalState::Open }),
+            SideQuest::NoLosses => {
+                if losses == 0 { ("no one has fallen".into(), GoalState::Open) } else { (format!("{} fallen", losses), GoalState::Failed) }
+            }
+        };
+        let reward = match reward {
+            Reward::Gold(g) => format!("{} G", g),
+            Reward::Item(i) => i.name().to_string(),
+            Reward::Repair => "weapon repair".into(),
+        };
+        v.push(ObjectiveLine { kind: "Side", text: format!("{} (reward: {})", q.text(), reward), progress, state });
+    }
+    let par = par_turns(n);
+    let state = if b.turn > par { GoalState::Failed } else { GoalState::Open };
+    v.push(ObjectiveLine { kind: "Rank", text: format!("S rank: win by turn {} with no losses", par), progress: format!("turn {}", b.turn), state });
+    v
 }
 
 /// Better of two ratings.

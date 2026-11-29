@@ -354,7 +354,44 @@ pub struct Record {
     pub battles: u32,
     /// Battles where this unit defeated the most enemies.
     pub mvp: u32,
+    /// Arena bouts won (sets the arena rank).
+    #[serde(default)]
+    pub arena_wins: u32,
+    /// HP restored to allies with staves, and how many heals.
+    #[serde(default)]
+    pub healed: u32,
+    #[serde(default)]
+    pub heals: u32,
+    /// Heals on an ally below a third of their HP.
+    #[serde(default)]
+    pub saves: u32,
+    /// Allies carried out of danger (Rescue).
+    #[serde(default)]
+    pub rescues: u32,
+    /// Bosses defeated.
+    #[serde(default)]
+    pub boss_kills: u32,
 }
+
+impl Record {
+    /// MVP points earned between two snapshots of a unit's record: a defeated enemy
+    /// 3, a boss 5 more, every 10 HP healed 1, a save 2 more, a rescue 2.
+    pub fn points_since(&self, before: &Record) -> u32 {
+        let d = |a: u32, b: u32| a.saturating_sub(b);
+        3 * d(self.kills, before.kills) + 5 * d(self.boss_kills, before.boss_kills) + d(self.healed, before.healed) / 10 + 2 * d(self.saves, before.saves) + 2 * d(self.rescues, before.rescues)
+    }
+}
+
+/// Arena rank from bouts won: 0 = Bronze (0-2), 1 = Silver (3-5), 2 = Gold (6+).
+pub fn arena_rank(wins: u32) -> usize {
+    match wins {
+        0..=2 => 0,
+        3..=5 => 1,
+        _ => 2,
+    }
+}
+
+pub const ARENA_RANKS: [&str; 3] = ["Bronze", "Silver", "Gold"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Promotion {
@@ -476,10 +513,11 @@ impl Unit {
         let info = c.info();
         let mut v = Vec::new();
         let kinds: Vec<&str> = info.kinds.iter().map(|k| k.name()).collect();
+        // Move is shown beside HP on the Status screen, so it isn't repeated here.
         if self.mov() == 0 {
             v.push(format!("Can use: {}. Holds this position (does not move).", kinds.join(", ")));
         } else {
-            v.push(format!("Can use: {}. Move {}.", kinds.join(", "), info.mov));
+            v.push(format!("Can use: {}.", kinds.join(", ")));
         }
         if self.is_lord {
             v.push(format!("Leader: Talks and Seizes. If {} falls, the battle is lost.", self.name));

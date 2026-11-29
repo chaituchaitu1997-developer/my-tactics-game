@@ -7,6 +7,9 @@ use super::gfx::{self, rgb, UnitLook};
 use super::widgets::*;
 use crate::logic::unit::{Team, Unit, STAT_CAPS, STAT_NAMES};
 
+/// The right panel's tab (0 = Items, 1 = Skills & Class), kept while paging units.
+static PROFILE_TAB: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
 pub enum ProfileExit {
     Stay,
     Prev,
@@ -41,7 +44,15 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
     let lw = (w * 0.3).max(u * 13.0);
     let left = Rect::new(m, m, lw, h - m * 2.0 - u * 3.2);
     window(left, 0.97);
-    let ps = (left.w - u * 2.4).min(left.h * 0.5);
+    // Record lines under HP (healers get a healing line; arena fighters a medal):
+    // the portrait gives up room for each extra line.
+    let kinds = un.class.info().kinds;
+    let heals = kinds.contains(&crate::logic::unit::WeaponKind::Staff);
+    let extra = if un.team == Team::Player { 1 + (un.record.arena_wins > 0) as i32 } else { 0 };
+    // Everything under the portrait needs about 11.4 units plus the record lines;
+    // the portrait takes what is left (so nothing drops out of the panel).
+    let below = u * 9.8 + extra as f32 * u * 1.0;
+    let ps = (left.w - u * 2.4).min(left.h * 0.55).min(left.h - u * 1.2 - below).max(u * 3.0);
     let px = left.x + (left.w - ps) / 2.0;
     gfx::draw_portrait_of(&un.name, Some(UnitLook::of(un)), px, left.y + u * 1.2, ps);
     let mut y = left.y + u * 1.2 + ps + u * 0.6;
@@ -73,149 +84,257 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
     if un.team == Team::Player {
         let r = un.record;
         y += u * 1.15;
-        text(&format!("Kills {}   Battles {}   MVP {}", r.kills, r.battles, r.mvp), lx, y, u * 0.72, rgb(190, 214, 255));
+        let ink = rgb(190, 214, 255);
+        // Healers lead with their heals; everyone shows kills, battles and MVP.
+        let line = if heals {
+            format!("Heals {}  Kills {}  Battles {}  MVP {}", r.heals, r.kills, r.battles, r.mvp)
+        } else {
+            format!("Kills {}   Battles {}   MVP {}", r.kills, r.battles, r.mvp)
+        };
+        let size = (u * 0.72).min(u * 0.72 * (lr - lx) / text_w(&line, u * 0.72).max(1.0));
+        text(&line, lx, y, size, ink);
+        if r.arena_wins > 0 {
+            // Arena trophy: rank and bouts won.
+            let rank = crate::logic::unit::arena_rank(r.arena_wins);
+            let col = [rgb(205, 127, 50), rgb(200, 205, 215), rgb(250, 204, 70)][rank];
+            y += u * 0.95;
+            draw_circle(lx + u * 0.3, y - u * 0.25, u * 0.3, col);
+            text(&format!("Arena: {} ({} wins)", crate::logic::unit::ARENA_RANKS[rank], r.arena_wins), lx + u * 0.9, y, u * 0.68, col);
+        }
     }
 
-    // Middle: stats with bars.
+    // Middle: stats as a clean two-column grid (value and growth), then battle numbers.
     let mx = left.x + left.w + m;
     let mw = ((w - mx - m) * 0.52).floor();
     let mid = Rect::new(mx, m, mw, left.h);
     window(mid, 0.97);
     text("Stats", mid.x + u * 1.2, mid.y + u * 1.8, u, ACCENT);
     let st = un.stats.to_array();
-    let gr = un.growths.to_array();
-    let mut y = mid.y + u * 3.3;
-    let bar_x = mid.x + u * 5.2;
-    let bar_w = mid.w - u * 9.6;
-    let row = ((mid.h - u * 4.2) / 6.6).min(u * 1.9);
-    for i in 1..7 {
+    let inner_x = mid.x + u * 1.2;
+    let inner_w = mid.w - u * 2.4;
+    let col_gap = u * 1.0;
+    let half = (inner_w - col_gap) / 2.0;
+    let rh = ((mid.h - u * 13.0) / 3.0).clamp(u * 1.5, u * 2.1);
+    let rows_top = mid.y + u * 2.6;
+    // Two columns of three: Str/Mag, Skl, Spd | Lck, Def, Res. Name left, value right.
+    for k in 0..6 {
+        let i = k + 1;
+        let (c, row) = (k / 3, k % 3);
+        let cx = inner_x + c as f32 * (half + col_gap);
+        let ry = rows_top + row as f32 * rh;
+        let stripe = Rect::new(cx, ry + rh * 0.08, half, rh * 0.84);
+        draw_rectangle(stripe.x, stripe.y, stripe.w, stripe.h, Color::new(0.05, 0.07, 0.2, if row % 2 == 0 { 0.55 } else { 0.35 }));
+        let base = ry + rh * 0.66;
         let name = if i == 1 { un.pow_label() } else { STAT_NAMES[i] };
-        text(name, mid.x + u * 1.2, y + u * 0.3, u * 0.9, DIM);
-        text_right(&st[i].to_string(), bar_x - u * 0.5, y + u * 0.3, u * 0.95, INK);
-        let frac = (st[i] as f32 / STAT_CAPS[i] as f32).clamp(0.0, 1.0);
-        draw_rectangle(bar_x, y - u * 0.25, bar_w, u * 0.55, rgb(14, 18, 40));
-        gradient(Rect::new(bar_x + 1.0, y - u * 0.25 + 1.0, (bar_w - 2.0) * frac, u * 0.55 - 2.0), Color::new(0.98, 0.86, 0.42, 1.0), Color::new(0.82, 0.56, 0.18, 1.0));
-        if un.team == Team::Player {
-            text_right(&format!("{}%", gr[i]), mid.x + mid.w - u * 1.1, y + u * 0.3, u * 0.7, rgb(150, 170, 230));
-        }
-        y += row;
+        text(name, cx + u * 0.5, base, u * 0.85, rgb(170, 186, 230));
+        // A capped stat shows in gold.
+        let capped = st[i] >= STAT_CAPS[i];
+        text_right(&st[i].to_string(), cx + half - u * 0.5, base + u * 0.05, u * 1.1, if capped { ACCENT } else { INK });
     }
-    // Battle numbers with the equipped weapon (open ground, no foe).
+    let mut y = rows_top + 3.0 * rh + u * 0.6;
+    // Battle numbers with the equipped weapon (open ground, no foe), as small boxes.
     {
         let (atk, hit, avo, crit) = crate::logic::combat::sheet(un);
         let f = |v: Option<i32>| v.map_or("-".to_string(), |n| n.to_string());
-        let cells = [("Atk", f(atk)), ("Hit", f(hit)), ("Avo", avo.to_string()), ("Crit", f(crit))];
-        // Spread the four cells over the width, but never let one run into the next.
-        let widths: Vec<f32> = cells.iter().map(|(n, v)| text_w(n, u * 0.75) + u * 0.35 + text_w(v, u * 0.85)).collect();
-        let room = mid.w - u * 2.4;
-        let gap = ((room - widths.iter().sum::<f32>()) / 3.0).max(u * 0.6);
-        let by = y + u * 0.2;
-        let mut cx = mid.x + u * 1.2;
-        for ((name, v), wdt) in cells.iter().zip(&widths) {
-            text(name, cx, by, u * 0.75, DIM);
-            text(v, cx + text_w(name, u * 0.75) + u * 0.35, by, u * 0.85, ACCENT);
-            cx += wdt + gap;
+        // Healers who can't attack show how much their staff heals instead.
+        let heal = un.staff().map(|st| crate::logic::combat::heal_amount(un, &st));
+        let cells: Vec<(&str, String)> = match (atk, heal) {
+            (None, Some(hp)) => vec![("Heal", hp.to_string()), ("Avo", avo.to_string())],
+            (Some(_), Some(hp)) => vec![("Atk", f(atk)), ("Hit", f(hit)), ("Avo", avo.to_string()), ("Heal", hp.to_string())],
+            _ => vec![("Atk", f(atk)), ("Hit", f(hit)), ("Avo", avo.to_string()), ("Crit", f(crit))],
+        };
+        text("Battle", inner_x, y + u * 0.2, u * 0.8, ACCENT);
+        y += u * 0.7;
+        let gap = u * 0.5;
+        let n = cells.len().max(1) as f32;
+        let bw = (inner_w - gap * (n - 1.0)) / n;
+        let bh = u * 2.7;
+        for (k, (name, v)) in cells.iter().enumerate() {
+            let b = Rect::new(inner_x + k as f32 * (bw + gap), y, bw, bh);
+            draw_rectangle(b.x, b.y, b.w, b.h, Color::new(0.05, 0.07, 0.2, 0.75));
+            draw_rectangle_lines(b.x, b.y, b.w, b.h, 1.5, Color::new(0.6, 0.7, 1.0, 0.35));
+            // Label on top, value below, like a character sheet.
+            draw_rectangle(b.x, b.y, b.w, u * 0.95, Color::new(0.3, 0.38, 0.75, 0.35));
+            text_centered(name, b.x + b.w / 2.0, b.y + u * 0.7, u * 0.62, rgb(190, 206, 245));
+            text_centered(v, b.x + b.w / 2.0, b.y + u * 2.15, u * 1.1, ACCENT);
+        }
+        y += bh;
+    }
+    let battle_end = y;
+
+    // Under the stats: who this character is. It uses the room left below the
+    // battle boxes, shrinking (and at worst cutting with "...") rather than overlapping.
+    let bio = character_bio(un);
+    let room_top = battle_end + u * 1.3;
+    let room = (mid.y + mid.h - u * 0.6) - room_top;
+    let mut size = u * 0.74;
+    let mut lines = wrap(&bio, mid.w - u * 2.4, size);
+    while size > u * 0.56 && lines.len() as f32 * size * 1.28 > room {
+        size -= u * 0.04;
+        lines = wrap(&bio, mid.w - u * 2.4, size);
+    }
+    let lh = size * 1.28;
+    let fit = ((room / lh).floor() as usize).max(1);
+    if lines.len() > fit {
+        lines.truncate(fit);
+        if let Some(l) = lines.last_mut() {
+            l.push_str(" ...");
         }
     }
-
-    // Under the stats: who this character is.
-    let bio = character_bio(un);
-    let lines = wrap(&bio, mid.w - u * 2.4, u * 0.74);
-    let mut ty = mid.y + mid.h - u * 0.9 - (lines.len() as f32 - 1.0) * u * 0.95;
-    draw_line(mid.x + u * 1.2, ty - u * 1.15, mid.x + mid.w - u * 1.2, ty - u * 1.15, 1.0, rgb(90, 110, 170));
+    let mut ty = mid.y + mid.h - u * 0.9 - (lines.len() as f32 - 1.0) * lh;
+    draw_line(mid.x + u * 1.2, ty - size * 1.55, mid.x + mid.w - u * 1.2, ty - size * 1.55, 1.0, rgb(90, 110, 170));
     for l in lines {
-        text(&l, mid.x + u * 1.2, ty, u * 0.74, rgb(200, 218, 255));
-        ty += u * 0.95;
+        text(&l, mid.x + u * 1.2, ty, size, rgb(200, 218, 255));
+        ty += lh;
     }
 
-    // Right: items and bonds.
+    // Right: two tabs, Items (5 fixed slots + weapon ranks) and Skills & Class
+    // (skill, class notes, bonds), so a full bag or a long skill never overflows.
+    use std::sync::atomic::Ordering;
     let rx = mid.x + mid.w + m;
     let right = Rect::new(rx, m, w - rx - m, left.h);
     window(right, 0.97);
-    text("Items", right.x + u * 1.2, right.y + u * 1.8, u, ACCENT);
-    let mut y = right.y + u * 3.2;
-    let eq = un.weapon_index();
-    for (i, it) in un.items.iter().enumerate() {
-        let c = if Some(i) == eq { ACCENT } else if un.can_use(it.id) { INK } else { DIM };
-        let mark = if Some(i) == eq { "* " } else { "  " };
-        let label = format!("{}{}", mark, it.name());
-        let size = (u * 0.85).min(u * 0.85 * (right.w - u * 7.6) / text_w(&label, u * 0.85).max(1.0));
-        gfx::draw_item_icon(it.id, right.x + u * 1.0, y - u * 1.0, u * 1.25);
-        text(&label, right.x + u * 2.6, y, size, c);
-        text_right(&format!("{}/{}", it.uses, it.id.info().uses), right.x + right.w - u * 1.2, y, u * 0.8, c);
-        if it.weapon().is_some() {
-            // The weapon rank this item needs.
-            let need = crate::logic::unit::RANK_NAMES[crate::logic::items::rank_needed(it.id)];
-            text_right(&format!("({})", need), right.x + right.w - u * 4.4, y, u * 0.8, if c == DIM { DIM } else { rgb(150, 170, 230) });
+    let tab = PROFILE_TAB.load(Ordering::Relaxed);
+    let tab_h = (u * 2.0).floor();
+    let tab_w = (right.w - u * 2.4 - u * 0.3) / 2.0;
+    for (k, label) in ["Items", "Skills & Class"].iter().enumerate() {
+        let r = Rect::new(right.x + u * 1.2 + k as f32 * (tab_w + u * 0.3), right.y + u * 0.8, tab_w, tab_h);
+        let on = tab == k as u8;
+        let (top, bot) = if on { (rgb(96, 128, 226), rgb(50, 70, 160)) } else { (rgb(60, 66, 110), rgb(36, 40, 74)) };
+        gradient(r, top, bot);
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, if on { rgb(230, 210, 140) } else { rgb(120, 126, 170) });
+        let size = (u * 0.8).min(u * 0.8 * (r.w - u * 0.6) / text_w(label, u * 0.8).max(1.0));
+        text_centered(label, r.x + r.w / 2.0, r.y + r.h * 0.66, size, if on { INK } else { DIM });
+        if input.tapped_in(r) {
+            PROFILE_TAB.store(k as u8, Ordering::Relaxed);
         }
-        y += u * 1.25;
     }
-    if un.items.is_empty() {
-        text("No items", right.x + u * 1.2, y, u * 0.8, DIM);
-        y += u * 1.25;
-    }
-    y += u * 0.6;
-    text("Weapon Ranks", right.x + u * 1.2, y, u * 0.85, ACCENT);
-    y += u * 1.15;
-    for k in un.class.info().kinds {
-        let r = un.rank(*k);
-        text(k.name(), right.x + u * 1.2, y, u * 0.75, INK);
-        text(crate::logic::unit::RANK_NAMES[r], right.x + u * 5.6, y, u * 0.95, ACCENT);
-        let bx = right.x + u * 7.0;
-        let bw = right.w - u * 8.2;
-        draw_rectangle(bx, y - u * 0.5, bw, u * 0.4, rgb(14, 18, 40));
-        match un.rank_progress(*k) {
-            Some((cur, need)) => draw_rectangle(bx + 1.0, y - u * 0.5 + 1.0, (bw - 2.0) * cur as f32 / need.max(1) as f32, u * 0.4 - 2.0, rgb(120, 200, 255)),
-            None => draw_rectangle(bx + 1.0, y - u * 0.5 + 1.0, bw - 2.0, u * 0.4 - 2.0, rgb(250, 200, 80)),
-        }
-        y += u * 0.95;
-    }
-    let bottom = right.y + right.h - u * 0.5;
-    let sz = u * 0.68;
-    let lh = u * 0.82;
-    let tw = right.w - u * 2.4;
-    // Personal skill.
-    y += u * 0.5;
-    match un.skill {
-        Some(sk) => {
-            text(&format!("Skill: {}", sk.name()), right.x + u * 1.2, y, u * 0.85, ACCENT);
-            y += u * 1.0;
-            for l in wrap(sk.description(), tw, sz) {
-                if y < bottom {
-                    text(&l, right.x + u * 1.2, y, sz, INK);
-                }
-                y += lh;
+    let x0 = right.x + u * 1.2;
+    let x1 = right.x + right.w - u * 1.2;
+    let tw = x1 - x0;
+    let top = right.y + u * 0.8 + tab_h + u * 1.2;
+    let bottom = right.y + right.h - u * 0.6;
+    if tab == 0 {
+        // Five fixed slots: the layout never moves, empty ones say so.
+        let kinds = un.class.info().kinds;
+        let ranks_h = u * 1.3 + kinds.len() as f32 * u * 0.95;
+        let ih = ((bottom - top - ranks_h - u * 0.8) / crate::logic::items::MAX_ITEMS as f32).clamp(u * 0.95, u * 1.25);
+        let eq = un.weapon_index();
+        let mut y = top + u * 0.4;
+        for slot in 0..crate::logic::items::MAX_ITEMS {
+            let base = y + ih * 0.55;
+            if slot > 0 {
+                draw_line(x0, y - ih * 0.12, x1, y - ih * 0.12, 1.0, Color::new(0.6, 0.7, 1.0, 0.12));
             }
-        }
-        None => y -= u * 0.5, // no skill: nothing shown
-    }
-    // Class: weapons it can use and what is special about it.
-    y += u * 0.5;
-    if y < bottom {
-        text(&format!("Class: {}", un.class.name()), right.x + u * 1.2, y, u * 0.85, ACCENT);
-    }
-    y += u * 1.0;
-    for note in un.class_notes() {
-        for (k, l) in wrap(&note, tw - u * 0.6, sz).into_iter().enumerate() {
-            if y < bottom {
-                if k == 0 {
-                    draw_rectangle(right.x + u * 1.2, y - u * 0.4, u * 0.25, u * 0.25, rgb(150, 170, 230));
+            match un.items.get(slot) {
+                Some(it) => {
+                    let c = if Some(slot) == eq { ACCENT } else if un.can_use(it.id) { INK } else { DIM };
+                    let mark = if Some(slot) == eq { "* " } else { "" };
+                    let label = format!("{}{}", mark, it.name());
+                    let icon = (ih * 0.9).min(u * 1.25);
+                    gfx::draw_item_icon(it.id, x0 - u * 0.2, base - icon * 0.8, icon);
+                    // Right columns: rank needed, then uses; the name shrinks to fit before them.
+                    let uses = format!("{}/{}", it.uses, it.id.info().uses);
+                    let uses_w = text_w("60/60", u * 0.75);
+                    text_right(&uses, x1, base, u * 0.75, c);
+                    let rank_w = text_w("(E)", u * 0.75) + u * 0.5;
+                    if it.weapon().is_some() {
+                        let need = crate::logic::unit::RANK_NAMES[crate::logic::items::rank_needed(it.id)];
+                        text_right(&format!("({})", need), x1 - uses_w - u * 0.5, base, u * 0.75, if c == DIM { DIM } else { rgb(150, 170, 230) });
+                    }
+                    let name_x = x0 + icon + u * 0.3;
+                    let room = (x1 - uses_w - rank_w - u * 0.6) - name_x;
+                    // Shrink a long name a little, then shorten it with ".." rather than go tiny.
+                    let size = (u * 0.85).min(u * 0.85 * room / text_w(&label, u * 0.85).max(1.0)).max(u * 0.66);
+                    let mut shown = label.clone();
+                    if text_w(&shown, size) > room {
+                        let chars: Vec<char> = label.chars().collect();
+                        let mut n = chars.len();
+                        while n > 3 {
+                            n -= 1;
+                            let cut: String = chars[..n].iter().collect::<String>().trim_end().to_string() + "..";
+                            shown = cut;
+                            if text_w(&shown, size) <= room {
+                                break;
+                            }
+                        }
+                    }
+                    text(&shown, name_x, base, size, c);
                 }
-                text(&l, right.x + u * 1.8, y, sz, INK);
+                None => {
+                    let msg = if slot == 0 && un.items.is_empty() { "No items" } else { "(empty)" };
+                    text(msg, x0 + u * 1.4, base, u * 0.7, Color::new(0.6, 0.65, 0.85, 0.6));
+                }
             }
-            y += lh;
+            y += ih;
         }
-    }
-    if !bonds.is_empty() && y + u * 1.6 < bottom {
-        y += u * 0.5;
-        text("Bonds", right.x + u * 1.2, y, u * 0.85, ACCENT);
+        // Weapon ranks for every weapon type the class uses.
+        let mut y = (y + u * 0.8).min(bottom - ranks_h);
+        text("Weapon Ranks", x0, y, u * 0.85, ACCENT);
         y += u * 1.1;
-        for b in bonds {
-            if y > right.y + right.h - u * 0.8 {
+        for k in kinds {
+            let r = un.rank(*k);
+            text(k.name(), x0, y, u * 0.75, INK);
+            text(crate::logic::unit::RANK_NAMES[r], x0 + u * 4.4, y, u * 0.9, ACCENT);
+            let bx = x0 + u * 5.8;
+            let bw = x1 - bx;
+            draw_rectangle(bx, y - u * 0.5, bw, u * 0.4, rgb(14, 18, 40));
+            match un.rank_progress(*k) {
+                Some((cur, need)) => draw_rectangle(bx + 1.0, y - u * 0.5 + 1.0, (bw - 2.0) * cur as f32 / need.max(1) as f32, u * 0.4 - 2.0, rgb(120, 200, 255)),
+                None => draw_rectangle(bx + 1.0, y - u * 0.5 + 1.0, bw - 2.0, u * 0.4 - 2.0, rgb(250, 200, 80)),
+            }
+            y += u * 0.95;
+        }
+    } else {
+        // Skill, class notes and bonds; anything that would run past the panel is cut
+        // with an ellipsis rather than drawn outside it.
+        let sz = u * 0.7;
+        let lh = u * 0.85;
+        let mut lines: Vec<(String, f32, Color, bool, bool)> = Vec::new(); // text, size, colour, bullet, indent
+        if let Some(sk) = un.skill {
+            lines.push((format!("Skill: {}", sk.name()), u * 0.85, ACCENT, false, false));
+            for l in wrap(sk.description(), tw, sz) {
+                lines.push((l, sz, INK, false, false));
+            }
+            lines.push((String::new(), u * 0.4, INK, false, false));
+        }
+        // The class name, level and Move are on the left panel; here only what the class can do.
+        lines.push(("Class abilities".into(), u * 0.85, ACCENT, false, false));
+        for note in un.class_notes() {
+            for (k, l) in wrap(&note, tw - u * 0.6, sz).into_iter().enumerate() {
+                lines.push((l, sz, INK, k == 0, true));
+            }
+        }
+        if !bonds.is_empty() {
+            lines.push((String::new(), u * 0.4, INK, false, false));
+            lines.push(("Bonds".into(), u * 0.85, ACCENT, false, false));
+            // Partners on wrapped lines ("Brenna B · Tamsin C"), at most three lines.
+            let joined = bonds.iter().map(|b| b.split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join(",  ");
+            let mut wrapped = wrap(&joined, tw, sz);
+            if wrapped.len() > 3 {
+                wrapped.truncate(3);
+                if let Some(last) = wrapped.last_mut() {
+                    last.push_str(" ...");
+                }
+            }
+            for l in wrapped {
+                lines.push((l, sz, GOOD, false, false));
+            }
+        }
+        let mut y = top + u * 0.2;
+        for (k, (t, size, c, bullet, indent)) in lines.iter().enumerate() {
+            let step = if *size >= u * 0.85 { u * 1.05 } else { lh };
+            if y + step > bottom && k + 1 < lines.len() {
+                text("...", x0, y, sz, DIM);
                 break;
             }
-            text(b, right.x + u * 1.2, y, u * 0.75, GOOD);
-            y += u * 0.95;
+            if *bullet {
+                draw_rectangle(x0, y - u * 0.4, u * 0.25, u * 0.25, rgb(150, 170, 230));
+            }
+            if !t.is_empty() {
+                text(t, if *indent { x0 + u * 0.6 } else { x0 }, y, *size, *c);
+            }
+            y += if t.is_empty() { *size } else { step };
         }
     }
 

@@ -422,11 +422,17 @@ impl Battle {
             deaths.push(def);
             if self.units[att].team == Team::Player {
                 self.units[att].record.kills += 1;
+                if self.units[def].is_boss {
+                    self.units[att].record.boss_kills += 1;
+                }
             }
         }
         if outcome.attacker_hp == 0 {
             if self.units[def].team == Team::Player {
                 self.units[def].record.kills += 1;
+                if self.units[att].is_boss {
+                    self.units[def].record.boss_kills += 1;
+                }
             }
             self.kill(att);
             deaths.push(att);
@@ -453,8 +459,17 @@ impl Battle {
         let amount = combat::heal_amount(&self.units[healer], &staff);
         let t = &mut self.units[target];
         let healed = amount.min(t.stats.hp - t.hp);
+        let save = t.hp * 3 < t.stats.hp;
         t.hp += healed;
         let hp_after = t.hp;
+        if self.units[healer].team == Team::Player {
+            let r = &mut self.units[healer].record;
+            r.healed += healed.max(0) as u32;
+            r.heals += 1;
+            if save && healed > 0 {
+                r.saves += 1;
+            }
+        }
         self.units[healer].gain_wexp(WeaponKind::Staff, 3);
         let broken = self.units[healer].spend(idx);
         let xp = self.award_xp(healer, combat::HEAL_XP);
@@ -705,6 +720,9 @@ impl Battle {
         self.units[target].carried = true;
         self.units[target].pos = Pos::new(-100, -100);
         self.units[id].carrying = Some(target);
+        if self.units[id].team == Team::Player {
+            self.units[id].record.rescues += 1;
+        }
         true
     }
 

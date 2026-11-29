@@ -203,3 +203,21 @@ pub fn today() -> u64 {
     let s = now();
     ((s as i64 + utc_offset(s)).max(0) as u64) / 86_400
 }
+
+/// What the automatic save holds (shown read-only in Load Game), dated by the file.
+pub fn autosave_info() -> Option<SlotInfo> {
+    let p = path()?;
+    let c: Campaign = serde_json::from_str(&std::fs::read_to_string(&p).ok()?).ok()?;
+    let saved_at = std::fs::metadata(&p).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    Some(SlotInfo {
+        chapter: c.chapter,
+        title: crate::logic::campaign::chapter(c.chapter.min(crate::logic::campaign::CHAPTER_COUNT - 1)).title,
+        turn: c.suspended.as_ref().map(|s| s.battle.turn),
+        saved_at,
+    })
+}
+
+/// Removes manual save slot `n`.
+pub fn delete_slot(n: usize) -> bool {
+    slot_path(n).is_some_and(|p| std::fs::remove_file(p).is_ok())
+}

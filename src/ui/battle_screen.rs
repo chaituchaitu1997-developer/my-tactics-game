@@ -52,6 +52,8 @@ enum Fx {
     Heal { target: usize, amount: i32, hp_after: i32 },
     Die { unit: usize },
     Spawn { unit: usize },
+    /// Glide the camera back to where it was (after showing reinforcements).
+    CamBack(Vec2),
     Xp { unit: usize, from: i32, gained: i32 },
     LevelUp { unit: usize, lv: LevelUp },
     Promote { unit: usize, p: Promotion },
@@ -74,6 +76,7 @@ impl Fx {
             Fx::Heal { .. } => 0.8,
             Fx::Die { .. } => 0.7,
             Fx::Spawn { .. } => 0.5,
+            Fx::CamBack(_) => 0.45,
             Fx::Xp { .. } => 1.1,
             Fx::Recruit { .. } => 0.6,
             Fx::LevelUp { .. } | Fx::Promote { .. } | Fx::Say { .. } => return None,
@@ -185,6 +188,16 @@ pub struct BattleScreen {
     next_pick: Option<usize>,
     /// The Save / Load screen, when open.
     saves: Option<super::saves::SaveMenu>,
+    /// The Objectives panel is open.
+    objectives_open: bool,
+    /// An arena bout (one fighter each side; losing only costs the bet).
+    arena: bool,
+    /// Villages already warned about (side quest reminder).
+    warned_villages: Vec<usize>,
+    /// Gold staked on this arena bout (a win pays double).
+    arena_bet: i32,
+    /// Everyone's record when the battle began (for the battle's MVP).
+    start_records: Vec<(String, crate::logic::unit::Record)>,
     /// Where the trading unit started its move (Cancel returns there).
     trade_origin: Option<Pos>,
     /// First-battle tutorial step (0 = off, 1..=5 active, 6 = finished).
@@ -296,6 +309,11 @@ impl BattleScreen {
             tools_open: false,
             next_pick: None,
             saves: None,
+            objectives_open: false,
+            arena: false,
+            warned_villages: Vec::new(),
+            arena_bet: 0,
+            start_records: Vec::new(),
             trade_origin: None,
             show_minimap: true,
             checkpoint: true,
@@ -324,9 +342,12 @@ impl BattleScreen {
             let l = Layout::compute(s.b.map.width, s.b.map.height, s.zoom, Vec2::ZERO);
             s.cam = l.centred_loose(pv(lord.pos));
         }
+        s.start_records = s.b.units.iter().filter(|u| u.team == Team::Player).map(|u| (u.name.clone(), u.record)).collect();
         s.sync_vis();
-        for a in s.vis_alpha.iter_mut() {
-            *a = 1.0;
+        // Only the living are drawn: a battle loaded mid-way already has fallen units
+        // (theirs and ours), and they must stay gone.
+        for (a, u) in s.vis_alpha.iter_mut().zip(&s.b.units) {
+            *a = if u.alive && !u.carried { 1.0 } else { 0.0 };
         }
         let top = if s.skirmish { "SKIRMISH".to_string() } else { format!("CHAPTER {}", s.chapter + 1) };
         let title = if s.skirmish { "A Chance Encounter".to_string() } else { s.title.clone() };
@@ -432,6 +453,46 @@ impl BattleScreen {
         }
     }
 
+    /// Main goal, side quest and S-rank pace with progress. Any tap closes it.
+    fn objectives_panel(&mut self, input: &mut Input) {
+        use crate::logic::campaign::GoalState;
+        let (w, h) = (screen_width(), screen_height());
+        let u = ui_unit();
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.03, 0.1, 0.7));
+        let lines = crate::logic::campaign::objectives(if self.skirmish { None } else { Some(self.chapter) }, &self.b);
+        let pw = (u * 30.0).min(w - u * 2.0);
+        let iw = pw - u * 2.4;
+        let mut rows: Vec<(String, f32, Color)> = Vec::new();
+        for l in &lines {
+            let (mark, col) = match l.state {
+                GoalState::Done => ("Done", GOOD),
+                GoalState::Failed => ("Missed", BAD),
+                GoalState::Open => ("In progress", ACCENT),
+            };
+            rows.push((format!("{}: {}", l.kind, l.text), u * 0.85, INK));
+            for t in wrap(&format!("{} - {}", mark, l.progress), iw, u * 0.72) {
+                rows.push((t, u * 0.72, col));
+            }
+            rows.push((String::new(), u * 0.4, INK));
+        }
+        let ph = u * 4.6 + rows.iter().map(|r| r.1 * 1.35).sum::<f32>();
+        let panel = Rect::new((w - pw) / 2.0, ((h - ph) / 2.0).max(u * 0.4), pw, ph.min(h - u * 0.8));
+        window(panel, 0.98);
+        let title = if self.skirmish { "Skirmish".to_string() } else { format!("Chapter {}: {}", self.chapter + 1, self.title) };
+        text(&title, panel.x + u * 1.2, panel.y + u * 1.9, u, ACCENT);
+        let mut y = panel.y + u * 3.4;
+        for (t, size, c) in rows {
+            if !t.is_empty() {
+                text(&t, panel.x + u * 1.2, y, size, c);
+            }
+            y += size * 1.35;
+        }
+        text_centered("Tap anywhere to close", panel.x + panel.w / 2.0, panel.y + panel.h - u * 0.8, u * 0.62, DIM);
+        if input.take().is_some() {
+            self.objectives_open = false;
+        }
+    }
+
     fn open_saves(&mut self) {
         self.tools_open = false;
         self.saves = Some(super::saves::SaveMenu::new(super::saves::SaveMode::Save, true, false));
@@ -463,6 +524,21 @@ impl BattleScreen {
 
     pub fn is_skirmish(&self) -> bool {
         self.skirmish
+    }
+
+    /// Marks this battle as an arena bout: its own title card and result screen.
+    pub fn into_arena(mut self, bet: i32) -> Self {
+        self.arena = true;
+        self.arena_bet = bet;
+        self.title = "The Arena".into();
+        for fx in self.fx.iter_mut() {
+            if let Fx::Card { top, title, sub } = fx {
+                *top = "ARENA".into();
+                *title = "The Arena".into();
+                *sub = "Defeat the gladiator".into();
+            }
+        }
+        self
     }
 
     fn update_music(&self) {
@@ -543,6 +619,10 @@ impl BattleScreen {
                 SaveResult::Load(c) => return BattleExit::Load(c),
                 SaveResult::Stay => {}
             }
+            return BattleExit::Stay;
+        }
+        if self.objectives_open {
+            self.objectives_panel(&mut input);
             return BattleExit::Stay;
         }
         let mut exit = BattleExit::Stay;
@@ -778,6 +858,7 @@ impl BattleScreen {
                 self.vis_alpha[unit] = 1.0;
                 self.vis_hp[unit] = self.b.units[unit].hp;
             }
+            Fx::CamBack(cam) => self.cam_target = Some(cam),
             Fx::CombatEnd => {
                 self.combat_pair = None;
                 self.scene = None;
@@ -823,10 +904,14 @@ impl BattleScreen {
     fn push_phase_start(&mut self, start: PhaseStart) {
         self.sync_vis();
         if !start.spawned.is_empty() {
+            // Show where they arrive, hold a moment, then return to the previous view.
+            let back = self.cam;
             self.fx.push_back(Fx::Notice { text: "Enemy reinforcements!".into(), color: BAD });
             for id in start.spawned {
                 self.fx.push_back(Fx::Spawn { unit: id });
             }
+            self.fx.push_back(Fx::Pause(0.6));
+            self.fx.push_back(Fx::CamBack(back));
         }
         for h in start.heals {
             self.fx.push_back(Fx::Heal { target: h.unit, amount: h.amount, hp_after: h.hp_after });
@@ -887,8 +972,41 @@ impl BattleScreen {
             self.fx.push_back(Fx::Banner { text: format!("Player Phase - Turn {}", self.b.turn), color: ALLY });
         }
         self.push_phase_start(start);
+        if self.b.outcome() == Outcome::Ongoing {
+            self.phase_warnings();
+        }
         self.danger = None;
         Mode::Idle
+    }
+
+    /// Early warnings at the start of the player's turn: reinforcements due this
+    /// round, and side quests about to slip away.
+    fn phase_warnings(&mut self) {
+        let turn = self.b.turn;
+        if self.b.reinforcements.iter().any(|(t, _)| *t <= turn) {
+            self.fx.push_back(Fx::Notice { text: "Reinforcements arrive this enemy phase!".into(), color: BAD });
+        }
+        if self.skirmish {
+            return;
+        }
+        match crate::logic::campaign::side_quest(self.chapter).map(|q| q.0) {
+            Some(crate::logic::campaign::SideQuest::Turns(t)) if turn == t => {
+                self.fx.push_back(Fx::Notice { text: "Side quest: last turn to win!".into(), color: ACCENT });
+            }
+            Some(crate::logic::campaign::SideQuest::Turns(t)) if turn + 1 == t => {
+                self.fx.push_back(Fx::Notice { text: "Side quest: 2 turns left to win".into(), color: ACCENT });
+            }
+            Some(crate::logic::campaign::SideQuest::Villages) => {
+                let threatened = self.b.villages.iter().enumerate().find(|(i, v)| {
+                    !v.visited && !self.warned_villages.contains(i) && self.b.living(Team::Enemy).any(|e| self.b.units[e].pos.manhattan(v.pos) <= 3)
+                });
+                if let Some((i, _)) = threatened {
+                    self.warned_villages.push(i);
+                    self.fx.push_back(Fx::Notice { text: "Side quest: enemies are near a village you haven't visited!".into(), color: ACCENT });
+                }
+            }
+            _ => {}
+        }
     }
 
     fn move_with_fx(&mut self, id: usize, dest: Pos) {
@@ -1086,7 +1204,7 @@ impl BattleScreen {
     fn reward_text(&self, r: Reward) -> String {
         match r {
             Reward::Gold(g) => format!("The villagers give you {} gold.", g),
-            Reward::Item(i) => format!("The villagers give you a {}.", i.name()),
+            Reward::Item(i) => format!("The villagers give you a {}: {}.", i.name(), i.description()),
             Reward::Repair => "The village smith restores your weapons.".to_string(),
         }
     }
@@ -1184,7 +1302,7 @@ impl BattleScreen {
                     audio::sfx(audio::Sfx::Chest);
                     let t = match rw {
                         Reward::Gold(g) => format!("The chest holds {} gold.", g),
-                        Reward::Item(i) => format!("The chest holds a {}.", i.name()),
+                        Reward::Item(i) => format!("The chest holds a {}: {}.", i.name(), i.description()),
                         Reward::Repair => "The chest holds a whetstone: weapons restored.".to_string(),
                     };
                     self.fx.push_back(Fx::Say { speaker: String::new(), text: t });
@@ -1193,8 +1311,12 @@ impl BattleScreen {
                 Mode::Idle
             }
             Act::Visit => {
+                let overflow_before = self.b.overflow.len();
                 if let Some(r) = self.b.visit(unit) {
-                    let t = self.reward_text(r);
+                    let mut t = self.reward_text(r);
+                    if self.b.overflow.len() > overflow_before {
+                        t.push_str(&format!(" {}'s bag is full: it goes to the convoy after the battle.", self.b.units[unit].name));
+                    }
                     self.fx.push_back(Fx::Say { speaker: String::new(), text: t });
                 }
                 self.b.finish_action(unit);
@@ -1252,12 +1374,36 @@ impl BattleScreen {
         } else {
             self.b.objective_text()
         };
-        let cw = (text_w(&line2, u * 0.75).max(text_w("Turn 00  Player Phase", u * 0.85)) + u * 2.6).min(w * 0.5);
-        let chip = Rect::new(m, m, cw, u * 3.1);
+        // Side quest with live progress, under the main goal.
+        let side = if self.skirmish || self.b.phase == Phase::Enemy {
+            None
+        } else {
+            crate::logic::campaign::objectives(Some(self.chapter), &self.b).into_iter().find(|l| l.kind == "Side")
+        };
+        let line3 = side.as_ref().map(|l| {
+            let mark = match l.state {
+                crate::logic::campaign::GoalState::Done => " - done",
+                crate::logic::campaign::GoalState::Failed => " - missed",
+                crate::logic::campaign::GoalState::Open => "",
+            };
+            let short = l.text.split(" (reward").next().unwrap_or(&l.text).to_string();
+            (format!("Side: {}: {}{}", short, l.progress, mark), l.state)
+        });
+        let widest = line3.as_ref().map_or(0.0, |(t, _)| text_w(t, u * 0.62));
+        let cw = (text_w(&line2, u * 0.75).max(text_w("Turn 00  Player Phase", u * 0.85)).max(widest) + u * 2.6).min(w * 0.55);
+        let chip = Rect::new(m, m, cw, if line3.is_some() { u * 3.9 } else { u * 3.1 });
         window(chip, 0.92);
         text(&format!("Turn {}", self.b.turn), chip.x + u * 1.1, chip.y + u * 1.45, u * 0.85, INK);
         text_right(phase_text, chip.x + chip.w - u * 1.1, chip.y + u * 1.45, u * 0.85, phase_color);
         text(&line2, chip.x + u * 1.1, chip.y + u * 2.45, u * 0.72, ACCENT);
+        if let Some((t, st)) = &line3 {
+            let c = match st {
+                crate::logic::campaign::GoalState::Done => GOOD,
+                crate::logic::campaign::GoalState::Failed => BAD,
+                crate::logic::campaign::GoalState::Open => rgb(190, 214, 255),
+            };
+            text(t, chip.x + u * 1.1, chip.y + u * 3.3, u * 0.62, c);
+        }
 
         // Minimap on maps bigger than the screen.
         if lay.scrollable() && self.show_minimap {
@@ -1305,6 +1451,11 @@ impl BattleScreen {
                 if button(input, Rect::new(x, y, bw, bh), label, ButtonStyle::Normal, u * 0.9) {
                     self.show_danger = !self.show_danger;
                     self.danger = None;
+                }
+                y += bh + u * 0.35;
+                if button(input, Rect::new(x, y, bw, bh), "Objectives", ButtonStyle::Normal, u * 0.9) {
+                    self.tools_open = false;
+                    self.objectives_open = true;
                 }
                 y += bh + u * 0.35;
                 if button(input, Rect::new(x, y, bw, bh), "Save / Load", ButtonStyle::Normal, u * 0.9) {
@@ -1942,6 +2093,11 @@ impl BattleScreen {
     fn draw_backdrop(&self, lay: &Layout) {
         let m = &self.b.map;
         let v = lay.view();
+        if self.arena {
+            // Beyond the arena: the dim upper stands.
+            draw_rectangle(v.x, v.y, v.w, v.h, rgb(38, 24, 15));
+            return;
+        }
         let (cw, ch) = (v.w / m.width as f32, v.h / m.height as f32);
         // Three offset passes blend the blocks into each other (a cheap blur).
         for (pass, (dx, dy, a)) in [(0.0, 0.0, 1.0), (0.5, 0.35, 0.45), (-0.4, -0.5, 0.35)].into_iter().enumerate() {
@@ -1956,6 +2112,12 @@ impl BattleScreen {
             }
         }
         draw_rectangle(v.x, v.y, v.w, v.h, Color::new(0.03, 0.04, 0.1, 0.55));
+    }
+
+    /// Arena look (see `paint_arena`); the crowd cheers harder during a fight.
+    fn draw_arena_dressing(&self, lay: &Layout) {
+        let won = matches!(self.mode, Mode::Over { victory: true });
+        paint_arena(&self.b.map, lay.visible(), |x, y| lay.tile_rect(x as f32, y as f32), self.time, self.combat_pair.is_some() || won);
     }
 
     fn draw_map(&self, lay: &Layout) {
@@ -1975,6 +2137,9 @@ impl BattleScreen {
             },
             self.time,
         );
+        if self.arena {
+            self.draw_arena_dressing(lay);
+        }
         if let Objective::Seize(p) = self.b.objective {
             let a = 0.5 + 0.5 * (self.time * 3.0).sin();
             let r = lay.tile_rect(p.x as f32, p.y as f32);
@@ -1991,6 +2156,18 @@ impl BattleScreen {
                         draw_rectangle(r.x, r.y, r.w + 1.0, r.h + 1.0, Color::new(0.02, 0.03, 0.08, 0.55));
                     }
                 }
+            }
+        }
+
+        // Where this round's reinforcements will appear.
+        if self.b.phase == Phase::Player {
+            let turn = self.b.turn;
+            let pulse = 0.5 + 0.5 * (self.time * 5.0).sin();
+            for (_, u) in self.b.reinforcements.iter().filter(|(t, _)| *t <= turn) {
+                let r = lay.tile_rect(u.pos.x as f32, u.pos.y as f32);
+                draw_rectangle(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h - 4.0, Color::new(0.9, 0.15, 0.15, 0.18 + 0.2 * pulse));
+                draw_rectangle_lines(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h - 4.0, 3.0, Color::new(1.0, 0.3, 0.3, 0.6 + 0.4 * pulse));
+                text_centered("!", r.x + r.w / 2.0, r.y + r.h * 0.68, r.h * 0.6, Color::new(1.0, 0.85, 0.85, 0.9));
             }
         }
 
@@ -2629,24 +2806,56 @@ impl BattleScreen {
     fn over_screen(&mut self, lay: &Layout, input: &mut Input, victory: bool) -> BattleExit {
         let u = lay.u;
         let map = Rect::new(lay.ox, lay.oy, lay.map_w, lay.map_h);
+        if self.arena && victory {
+            // The crowd throws flowers; the winnings float up.
+            let petals = [rgb(240, 90, 110), rgb(250, 210, 80), rgb(250, 250, 250), rgb(200, 120, 220)];
+            for i in 0..60u32 {
+                let seed = i.wrapping_mul(2_654_435_761);
+                let x0 = map.x + (seed % 1000) as f32 / 1000.0 * map.w;
+                let speed = 0.25 + ((seed >> 10) % 100) as f32 / 300.0;
+                let t = (self.time * speed + (seed >> 20) as f32 / 4096.0) % 1.0;
+                let x = x0 + (self.time * 2.0 + i as f32).sin() * u * 0.8;
+                let y = map.y + t * map.h;
+                let c = petals[(i % 4) as usize];
+                draw_circle(x, y, u * 0.18, c);
+                draw_circle(x + u * 0.15, y + u * 0.05, u * 0.12, c);
+            }
+            let rise = (self.time * 0.6) % 1.0;
+            let gy = map.y + map.h * (0.32 - rise * 0.12);
+            text_outlined(&format!("+{} G", self.arena_bet * 2), map.x + map.w / 2.0, gy, u * 2.0, Color::new(1.0, 0.85, 0.3, 1.0 - rise * 0.5));
+        }
         draw_rectangle(map.x, map.y, map.w, map.h, Color::new(0.0, 0.0, 0.0, 0.45));
         let players: Vec<usize> = (0..self.b.units.len()).filter(|&i| self.b.units[i].team == Team::Player).collect();
         let w = (map.w * 0.7).max(u * 16.0).min(screen_width() - u);
         let report = (victory && !self.skirmish).then(|| crate::logic::campaign::battle_report(self.chapter, &self.b));
         let extra = if report.is_some() { u * 3.2 } else { 0.0 };
-        let h = (u * 8.5 + extra + players.len() as f32 * u * 1.0).min(screen_height() - u);
+        let h = (u * 9.2 + extra + players.len() as f32 * u * 1.0).min(screen_height() - u);
         let r = Rect::new(map.x + (map.w - w) / 2.0, (map.y + (map.h - h) / 2.0).max(0.0), w, h);
         frame(r);
-        let (title, c) = if victory { ("CHAPTER CLEAR", ACCENT) } else { ("DEFEAT", BAD) };
+        let (title, c) = match (victory, self.arena) {
+            (true, true) => ("ARENA VICTORY", ACCENT),
+            (true, false) => ("CHAPTER CLEAR", ACCENT),
+            (false, _) => ("DEFEAT", BAD),
+        };
         text_centered(title, r.x + w / 2.0, r.y + u * 2.0, u * 1.8, c);
         let sub = if victory {
             format!("{} - {} turns", self.title, self.b.turn)
         } else {
             let lord = self.b.units.iter().find(|u| u.is_lord).map(|u| u.name.as_str()).unwrap_or("The lord");
-            format!("{} has fallen.", lord)
+            if self.arena {
+                format!("{} is carried from the arena. The bet is lost.", lord)
+            } else {
+                format!("{} has fallen.", lord)
+            }
         };
         text_centered(&sub, r.x + w / 2.0, r.y + u * 3.3, u * 0.8, INK);
         let mut y = r.y + u * 4.6;
+        if victory && !self.arena {
+            if let Some(name) = crate::logic::campaign::battle_mvp(&self.b, &self.start_records) {
+                text_centered(&format!("MVP of the battle: {}", name), r.x + w / 2.0, r.y + u * 4.3, u * 0.8, ACCENT);
+                y += u * 0.7;
+            }
+        }
         if let Some(rep) = &report {
             // Rating badge and side quest result.
             let bs = u * 2.6;
@@ -2694,7 +2903,7 @@ impl BattleScreen {
                 exit = BattleExit::Victory;
             }
         } else if self.skirmish {
-            if button(input, Rect::new(r.x + u, by, w - u * 2.0, bh), "Retreat to Camp", ButtonStyle::Primary, u) {
+            if button(input, Rect::new(r.x + u, by, w - u * 2.0, bh), if self.arena { "Back to Camp" } else { "Retreat to Camp" }, ButtonStyle::Primary, u) {
                 exit = BattleExit::Camp;
             }
         } else {
@@ -2854,5 +3063,166 @@ fn mini_color(t: Terrain, biome: crate::logic::terrain::Biome) -> Color {
         Terrain::Floor | Terrain::Gate | Terrain::Chest => rgb(128, 132, 146),
         Terrain::Door => rgb(110, 76, 44),
         Terrain::Throne => rgb(200, 160, 60),
+    }
+}
+
+/// Arena look: an oval wooden floor (worn in the middle, sawdust in the cracks) with
+/// a rail, posts for cover, and tiered stands packed with spectators (hair, shirts,
+/// some waving banners) and torches at the bends. The crowd cheers during fights.
+pub fn paint_arena(m: &crate::logic::map::Map, visible: (i32, i32, i32, i32), tile: impl Fn(i32, i32) -> Rect, time: f32, fighting: bool) {
+    let (vx0, vy0, vx1, vy1) = visible;
+    let hash = |x: i32, y: i32, k: u32| -> u32 {
+        let mut h = (x as u32).wrapping_mul(73_856_093) ^ (y as u32).wrapping_mul(19_349_663) ^ k.wrapping_mul(83_492_791);
+        h ^= h >> 13;
+        h = h.wrapping_mul(0x5bd1_e995);
+        h ^ (h >> 15)
+    };
+    let is_stand = |x: i32, y: i32| !m.in_bounds(Pos::new(x, y)) || m.at(Pos::new(x, y)) == Terrain::Wall;
+    // Rows back from the floor (1 = front row).
+    let depth = |x: i32, y: i32| -> i32 {
+        for d in 1..4 {
+            for dy in -d..=d {
+                for dx in -d..=d {
+                    if !is_stand(x + dx, y + dy) {
+                        return d;
+                    }
+                }
+            }
+        }
+        4
+    };
+    // Floor centre, for the worn patch.
+    let (mut cx, mut cy, mut n) = (0.0, 0.0, 0.0);
+    for y in 0..m.height {
+        for x in 0..m.width {
+            if !is_stand(x, y) {
+                cx += x as f32;
+                cy += y as f32;
+                n += 1.0;
+            }
+        }
+    }
+    let (cx, cy) = if n > 0.0 { (cx / n, cy / n) } else { (0.0, 0.0) };
+    let shirts = [rgb(178, 52, 46), rgb(52, 92, 170), rgb(206, 168, 62), rgb(66, 126, 70), rgb(132, 70, 140), rgb(196, 118, 52), rgb(86, 88, 100), rgb(214, 210, 196), rgb(120, 40, 40), rgb(40, 70, 110)];
+    let skins = [rgb(240, 202, 162), rgb(212, 160, 118), rgb(164, 112, 76), rgb(112, 74, 50)];
+    let hairs = [rgb(40, 28, 20), rgb(92, 60, 32), rgb(170, 120, 60), rgb(200, 190, 170), rgb(20, 20, 24), rgb(140, 50, 30)];
+    let banners = [rgb(190, 40, 40), rgb(40, 80, 170), rgb(220, 180, 60), rgb(60, 130, 60)];
+    let shade = |c: Color, k: f32| Color::new(c.r * k, c.g * k, c.b * k, 1.0);
+    for y in vy0..=vy1 {
+        for x in vx0..=vx1 {
+            let r = tile(x, y);
+            let px = r.w / 16.0;
+            let t = m.at(Pos::new(x, y));
+            if t == Terrain::Wall {
+                let d = depth(x, y);
+                let dim = [1.0, 0.86, 0.72, 0.6][(d as usize - 1).min(3)];
+                // Tier: bench seat, back board, shadow.
+                draw_rectangle(r.x, r.y, r.w + 1.0, r.h + 1.0, shade(rgb(84, 54, 32), dim));
+                draw_rectangle(r.x, r.y + r.h * 0.74, r.w + 1.0, r.h * 0.14, shade(rgb(132, 88, 50), dim));
+                draw_rectangle(r.x, r.y + r.h * 0.88, r.w + 1.0, r.h * 0.12, shade(rgb(58, 36, 22), dim));
+                // Torches at the bends of the front row.
+                let torch = d == 1 && hash(x, y, 99) % 7 == 0;
+                if torch {
+                    let fx = r.x + r.w * 0.5;
+                    draw_rectangle(fx - px, r.y + r.h * 0.35, px * 2.0, r.h * 0.5, rgb(70, 46, 28));
+                    let flick = (time * 13.0 + x as f32).sin() * 0.5 + 0.5;
+                    draw_circle(fx, r.y + r.h * 0.3, r.w * (0.42 + 0.06 * flick), Color::new(1.0, 0.6, 0.2, 0.18));
+                    draw_circle(fx, r.y + r.h * 0.3, r.w * 0.12, rgb(255, 150, 40));
+                    draw_circle(fx, r.y + r.h * 0.27, r.w * (0.06 + 0.02 * flick), rgb(255, 230, 140));
+                    continue;
+                }
+                for k in 0..2u32 {
+                    let h = hash(x, y, 10 + k);
+                    let jitter = ((h >> 4) % 5) as f32 - 2.0;
+                    let fx = r.x + r.w * (0.27 + 0.46 * k as f32) + jitter * px * 0.4;
+                    let phase = (h % 628) as f32 / 100.0;
+                    let cheer = fighting && h % 2 == 0;
+                    let bob = (time * if fighting { 9.0 } else { 2.5 } + phase).sin().max(0.0) * px * if fighting { 2.2 } else { 0.8 };
+                    let size = 1.0 - 0.06 * (d - 1) as f32;
+                    let body = shade(shirts[(h % shirts.len() as u32) as usize], dim);
+                    let skin = shade(skins[((h >> 8) % skins.len() as u32) as usize], dim);
+                    let hair = shade(hairs[((h >> 12) % hairs.len() as u32) as usize], dim);
+                    let base = r.y + r.h * 0.76 - bob;
+                    // Torso with a shaded side and shoulders.
+                    let tw = px * 5.0 * size;
+                    let th = px * 5.0 * size;
+                    draw_rectangle(fx - tw / 2.0, base - th, tw, th, body);
+                    draw_rectangle(fx + tw * 0.2, base - th, tw * 0.3, th, shade(body, 0.8));
+                    draw_rectangle(fx - tw / 2.0 - px * 0.6, base - th, tw + px * 1.2, px * 1.2, body);
+                    // Head and hair.
+                    let hw = px * 3.2 * size;
+                    let hy = base - th - hw;
+                    draw_rectangle(fx - hw / 2.0, hy, hw, hw, skin);
+                    draw_rectangle(fx - hw / 2.0, hy, hw, hw * 0.35, hair);
+                    if h % 5 == 0 {
+                        draw_rectangle(fx - hw / 2.0 - px * 0.3, hy + hw * 0.2, px * 0.6, hw * 0.6, hair);
+                    }
+                    // Arms: up when cheering, otherwise at the sides.
+                    if cheer {
+                        draw_line(fx - tw / 2.0, base - th + px, fx - tw * 0.9, base - th - px * 4.0, px * 1.1, skin);
+                        draw_line(fx + tw / 2.0, base - th + px, fx + tw * 0.9, base - th - px * 4.0, px * 1.1, skin);
+                    } else {
+                        draw_rectangle(fx - tw / 2.0 - px, base - th + px, px, th * 0.7, skin);
+                        draw_rectangle(fx + tw / 2.0, base - th + px, px, th * 0.7, skin);
+                    }
+                    // A few wave banners on poles.
+                    if h % 23 == 0 {
+                        let pole_x = fx + tw / 2.0 + px;
+                        draw_line(pole_x, base - th, pole_x, base - th - px * 8.0, px * 0.7, rgb(90, 70, 50));
+                        let wave = (time * 4.0 + phase).sin() * px;
+                        let c = banners[((h >> 3) % banners.len() as u32) as usize];
+                        draw_triangle(vec2(pole_x, base - th - px * 8.0), vec2(pole_x, base - th - px * 5.0), vec2(pole_x + px * 5.0, base - th - px * 6.5 + wave), c);
+                    }
+                }
+            } else {
+                // Floor: four boards per tile, sawdust, worn towards the middle.
+                let boards = 4;
+                let bh = r.h / boards as f32;
+                let wear = 1.0 - ((x as f32 - cx).powi(2) / 30.0 + (y as f32 - cy).powi(2) / 12.0).min(1.0);
+                for k in 0..boards {
+                    let tone = 0.86 + (hash(x, y * boards + k, 1) % 22) as f32 / 100.0 - wear * 0.1;
+                    draw_rectangle(r.x, r.y + k as f32 * bh, r.w + 1.0, bh + 1.0, Color::new(0.56 * tone, 0.38 * tone, 0.21 * tone, 1.0));
+                    draw_line(r.x, r.y + k as f32 * bh, r.x + r.w, r.y + k as f32 * bh, 1.0, Color::new(0.24, 0.14, 0.07, 0.75));
+                    let joint = r.x + r.w * (0.2 + (hash(x, y * boards + k, 2) % 60) as f32 / 100.0);
+                    draw_line(joint, r.y + k as f32 * bh, joint, r.y + (k + 1) as f32 * bh, 1.0, Color::new(0.24, 0.14, 0.07, 0.55));
+                }
+                for s in 0..5u32 {
+                    let h = hash(x, y, 50 + s);
+                    let sx = r.x + (h % 100) as f32 / 100.0 * r.w;
+                    let sy = r.y + ((h >> 7) % 100) as f32 / 100.0 * r.h;
+                    draw_rectangle(sx, sy, px * 0.8, px * 0.5, Color::new(0.86, 0.74, 0.5, 0.55));
+                }
+                if t == Terrain::Pillar {
+                    // A thick wooden post with iron bands.
+                    let pw = r.w * 0.42;
+                    let ppx = r.x + (r.w - pw) / 2.0;
+                    draw_rectangle(ppx + 3.0, r.y + r.h * 0.12, pw, r.h * 0.84, Color::new(0.0, 0.0, 0.0, 0.3));
+                    draw_rectangle(ppx, r.y + r.h * 0.08, pw, r.h * 0.84, rgb(112, 72, 38));
+                    draw_rectangle(ppx + pw * 0.62, r.y + r.h * 0.08, pw * 0.22, r.h * 0.84, rgb(140, 94, 52));
+                    for band in [0.22, 0.78] {
+                        draw_rectangle(ppx - 1.0, r.y + r.h * band, pw + 2.0, r.h * 0.06, rgb(70, 70, 78));
+                    }
+                    draw_rectangle(ppx - pw * 0.1, r.y + r.h * 0.04, pw * 1.2, r.h * 0.08, rgb(90, 58, 30));
+                }
+                // Rail and its shadow where the floor meets the stands.
+                let th = (r.w * 0.09).max(2.0);
+                let rail = rgb(150, 98, 52);
+                let dark = Color::new(0.0, 0.0, 0.0, 0.25);
+                if is_stand(x, y - 1) {
+                    draw_rectangle(r.x, r.y + th, r.w + 1.0, th, dark);
+                    draw_rectangle(r.x, r.y, r.w + 1.0, th, rail);
+                }
+                if is_stand(x, y + 1) {
+                    draw_rectangle(r.x, r.y + r.h - th, r.w + 1.0, th, rail);
+                }
+                if is_stand(x - 1, y) {
+                    draw_rectangle(r.x + th, r.y, th, r.h + 1.0, dark);
+                    draw_rectangle(r.x, r.y, th, r.h + 1.0, rail);
+                }
+                if is_stand(x + 1, y) {
+                    draw_rectangle(r.x + r.w - th, r.y, th, r.h + 1.0, rail);
+                }
+            }
+        }
     }
 }

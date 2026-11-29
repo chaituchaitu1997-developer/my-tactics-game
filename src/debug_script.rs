@@ -207,3 +207,57 @@ pub async fn render_sprite_files(dir: &str) {
         k0 += per_row;
     }
 }
+
+/// `EMBERFALL_EXTRA_MAPS=<dir>`: renders the maps that aren't story chapters, terrain
+/// only: the arena (with its floor and crowd), sample skirmish maps (early and late
+/// army) and today's Daily Challenge at a few chapters. Then exits.
+pub async fn render_extra_maps(dir: &str) {
+    use crate::logic::campaign::{Campaign, Difficulty, CHAPTER_COUNT};
+    use crate::logic::map::Map;
+    use crate::ui::gfx;
+    let army_at = |n: usize| {
+        let mut c = Campaign::new_with(false, Difficulty::Normal);
+        for k in 0..=n.min(CHAPTER_COUNT - 1) {
+            c.chapter = k;
+            c.begin_chapter();
+        }
+        c
+    };
+    let mut jobs: Vec<(String, Map, crate::logic::terrain::Biome, bool)> = Vec::new();
+    jobs.push(("arena".into(), crate::logic::campaign::arena_map(), crate::logic::terrain::Biome::Desert, true));
+    for (label, n) in [("early", 3), ("late", 14)] {
+        let c = army_at(n);
+        for k in 1..=2u64 {
+            let b = c.skirmish(1000 * k + n as u64);
+            jobs.push((format!("skirmish_{}_{}", label, k), b.map.clone(), b.biome, false));
+        }
+    }
+    let day = crate::ui::storage::today();
+    for n in [3usize, 10, 18] {
+        let mut c = army_at(n);
+        if let Some(b) = c.start_daily(day) {
+            jobs.push((format!("daily_today_ch{:02}", n + 1), b.map.clone(), b.biome, false));
+        }
+    }
+    for (name, map, biome, arena) in jobs {
+        gfx::set_biome(biome);
+        let (mw, mh) = (map.width, map.height);
+        let tile = (screen_width() / mw as f32).min(screen_height() / mh as f32).floor();
+        let (ox, oy) = ((screen_width() - tile * mw as f32) / 2.0, (screen_height() - tile * mh as f32) / 2.0);
+        let rect = |x: i32, y: i32| Rect::new(ox + x as f32 * tile, oy + y as f32 * tile, tile, tile);
+        let draw = || {
+            clear_background(Color::from_rgba(16, 16, 30, 255));
+            gfx::draw_terrain_map(mw, mh, (0, 0, mw - 1, mh - 1), |x, y| map.at(crate::logic::Pos::new(x, y)), rect, |_, _| false, 0.0);
+            if arena {
+                crate::ui::battle_screen::paint_arena(&map, (0, 0, mw - 1, mh - 1), rect, 0.3, false);
+            }
+        };
+        for _ in 0..3 {
+            draw();
+            next_frame().await;
+        }
+        draw();
+        get_screen_data().export_png(&format!("{}/{}.png", dir, name));
+        next_frame().await;
+    }
+}
