@@ -1811,6 +1811,7 @@ impl Campaign {
         let chest_spots: Vec<Pos> = chest_rewards(self.chapter, &g.map).into_iter().map(|(p, _)| p).collect();
         let villages: Vec<Village> = g.villages.iter().map(|p| Village { pos: *p, reward: random_reward(self.chapter, lvl, false, &mut rng), visited: false }).collect();
         let chests: Vec<super::battle::Chest> = chest_spots.into_iter().map(|pos| super::battle::Chest { pos, reward: random_reward(self.chapter, lvl, true, &mut rng), opened: false }).collect();
+        self.give_loot(&mut units, seed);
         let mut b = Battle::new(g.map, units, seed, self.permadeath);
         b.objective = Objective::Rout;
         b.supports = self.support_list();
@@ -2127,6 +2128,37 @@ impl Campaign {
         self.deploy = Some(Vec::new());
     }
 
+    /// 1-2 random ordinary enemies carry an item (thieves can take it; the bearer may drink
+    /// a potion when hurt). What they carry depends on how far the story has come.
+    fn give_loot(&self, units: &mut [Unit], seed: u64) {
+        use ItemId::*;
+        let n = self.chapter;
+        let mut rng = Rng::new(seed ^ 0x5eed_1007 ^ ((n as u64 + 1) << 32));
+        rng.next_u64();
+        let picks: Vec<usize> = (0..units.len()).filter(|&i| units[i].team == Team::Enemy && !units[i].is_boss && units[i].items.len() < MAX_ITEMS).collect();
+        if picks.is_empty() {
+            return;
+        }
+        let count = 1 + (rng.next_u64() % 2) as usize;
+        let mut taken = Vec::new();
+        for _ in 0..count.min(picks.len()) {
+            let mut i = picks[(rng.next_u64() % picks.len() as u64) as usize];
+            while taken.contains(&i) {
+                i = picks[(rng.next_u64() % picks.len() as u64) as usize];
+            }
+            taken.push(i);
+            let roll = (rng.next_u64() % 100) as i32;
+            let item = match roll {
+                _ if n >= 7 && roll < 4 => MasterSeal,
+                _ if n >= 5 && roll < 16 => Elixir,
+                _ if roll < 26 => DoorKey,
+                _ if roll < 36 => ChestKey,
+                _ => Vulnerary,
+            };
+            units[i].items.push(Item::new(item));
+        }
+    }
+
     pub fn battle(&self, seed: u64) -> Battle {
         let def = setup(self.chapter);
         let mut units = Vec::new();
@@ -2145,6 +2177,7 @@ impl Campaign {
         }
         units.extend(enemies);
         units.extend(def.allies);
+        self.give_loot(&mut units, seed);
         let mut b = Battle::new(def.map, units, seed, self.permadeath);
         b.supports = self.support_list();
         b.objective = def.objective;
@@ -2279,6 +2312,31 @@ mod tests {
     use super::*;
     use crate::logic::battle::Outcome;
     use std::collections::HashSet;
+
+    #[test]
+    fn some_enemies_carry_loot() {
+        let mut c = Campaign::new(false);
+        c.begin_chapter();
+        let plain = setup(0).enemies;
+        for seed in 1..20 {
+            let b = c.battle(seed);
+            let foes: Vec<&Unit> = b.units.iter().filter(|u| u.team == Team::Enemy).collect();
+            let carrying = foes.iter().zip(&plain).filter(|(u, p)| u.items.len() > p.items.len()).count();
+            assert!((1..=2).contains(&carrying), "1-2 enemies carry loot, got {}", carrying);
+            assert!(carrying < foes.len(), "not every enemy carries something");
+        }
+    }
+
+    #[test]
+    fn hurt_enemy_drinks_a_vulnerary() {
+        use crate::logic::ai::{decide, AiAction};
+        let map = Map::from_rows(&["......", "......", "......"]);
+        let mut foe = Unit::generic("F", Class::Brigand, Team::Enemy, 1, &[ItemId::IronAxe, ItemId::Vulnerary], Pos::new(0, 0));
+        foe.hp = 3;
+        let me = Unit::generic("K", Class::Knight, Team::Player, 10, &[ItemId::IronLance], Pos::new(5, 2));
+        let b = Battle::new(map, vec![foe, me], 1, true);
+        assert_eq!(decide(&b, 0), AiAction::Heal { item: 1 });
+    }
 
     #[test]
     fn daily_challenge_pays_once_per_day() {
@@ -3115,6 +3173,9 @@ mod sim {
                             if b.can_seize(id) {
                                 b.seize(id);
                             }
+                        }
+                        AiAction::Heal { item } => {
+                            b.use_item(id, item);
                         }
                         AiAction::Wait => {}
                     }

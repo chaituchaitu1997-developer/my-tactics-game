@@ -12,7 +12,24 @@ use super::Pos;
 pub enum AiAction {
     Attack { dest: Pos, target: usize },
     Move { dest: Pos },
+    /// Drink a healing item (bag index) where it stands.
+    Heal { item: usize },
     Wait,
+}
+
+/// Bag index of a healing item `id` would drink: below 40% HP, with no kill on offer.
+fn heal_choice(b: &Battle, id: usize) -> Option<usize> {
+    let u = &b.units[id];
+    if u.hp * 100 >= u.stats.hp * 40 {
+        return None;
+    }
+    // Prefer the Vulnerary; save an Elixir for when it is really needed.
+    let heal_of = |i: usize| match u.items[i].id {
+        crate::logic::items::ItemId::Vulnerary => Some(1),
+        crate::logic::items::ItemId::Elixir => Some(2),
+        _ => None,
+    };
+    (0..u.items.len()).filter_map(|i| heal_of(i).map(|r| (r, i))).min().map(|(_, i)| i)
 }
 
 /// Heuristic value of an attack (higher is better).
@@ -49,6 +66,16 @@ pub fn decide(b: &Battle, id: usize) -> AiAction {
             if best.as_ref().map_or(true, |b| score > b.0) {
                 best = Some((score, dest, target));
             }
+        }
+    }
+    // Badly hurt and carrying a potion: drink it, unless a kill is on offer.
+    if let Some(item) = heal_choice(b, id) {
+        let can_kill = best.as_ref().is_some_and(|(_, dest, target)| {
+            let f = b.forecast_best(id, *dest, *target);
+            f.attacker.damage >= f.defender.hp && f.attacker.hit >= 70
+        });
+        if !can_kill {
+            return AiAction::Heal { item };
         }
     }
     if let Some((_, dest, target)) = best {

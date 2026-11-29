@@ -573,7 +573,27 @@ fn grass_patch(cv: &mut Canvas, v: u8) {
 
 /// `alt` marks a visited village.
 #[allow(clippy::too_many_arguments)]
+/// Hand-made art for this region's ground or forest, if any (see `sprites::tile`).
+fn art_tile(kind: &str) -> Option<Texture2D> {
+    let region = match biome() {
+        Biome::Meadow => "meadow",
+        Biome::Autumn => "autumn",
+        Biome::Snow => "snow",
+        Biome::Desert => "desert",
+        Biome::Marsh => "marsh",
+        Biome::Ash => "ash",
+    };
+    super::sprites::tile(&format!("{}_{}", region, kind))
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn draw_terrain(t: Terrain, x: f32, y: f32, size: f32, tx: i32, ty: i32, time: f32, alt: bool) {
+    if t == Terrain::Plains {
+        if let Some(tex) = art_tile("ground") {
+            blit(&tex, x, y, size, size, false, 1.0);
+            return;
+        }
+    }
     let v = (hash(tx, ty, 1) % 4) as u8;
     let frame = if matches!(t, Terrain::Water | Terrain::Bridge) { ((time * 2.5) as i32).rem_euclid(4) as u8 } else { 0 };
     let tex = cached(Key::Tile(t as u8, v, frame + if alt { 8 } else { 0 }, biome() as u8), || paint_tile(t, v, frame, alt).texture(false));
@@ -592,7 +612,7 @@ pub fn draw_terrain_icon(t: Terrain, x: f32, y: f32, size: f32, tx: i32, ty: i32
     let v = (hash(tx, ty, 1) % 4) as u8;
     let tex = match t {
         Terrain::Village if HOUSE_SPRITES => Some(cached(Key::Tile(202, v, alt as u8, biome() as u8), || paint_house(v, alt).texture(false))),
-        Terrain::Forest => Some(cached(Key::Tile(200, v, 0, biome() as u8), || paint_trees(v).texture(false))),
+        Terrain::Forest => Some(art_tile("forest").unwrap_or_else(|| cached(Key::Tile(200, v, 0, biome() as u8), || paint_trees(v).texture(false)))),
         Terrain::Mountain => Some(cached(Key::Tile(201, v, 0, biome() as u8), || paint_mountain(v).texture(false))),
         _ => None,
     };
@@ -952,9 +972,16 @@ pub fn draw_terrain_map(
             let r = rect(x, y);
             match t {
                 Terrain::Forest => {
-                    let tex = cached(Key::Tile(200, v, 0, biome() as u8), || paint_trees(v).texture(false));
-                    let s = r.w * 1.25;
-                    blit(&tex, r.x - (s - r.w) / 2.0, r.y + r.h - s + r.h * 0.06, s, s, false, 1.0);
+                    if let Some(tex) = art_tile("forest") {
+                        // Hand-made trees: a little taller than the tile, mirrored on some tiles for variety.
+                        let s = r.w * 1.15;
+                        let hgt = s * tex.height() / tex.width();
+                        blit(&tex, r.x - (s - r.w) / 2.0, r.y + r.h - hgt + r.h * 0.04, s, hgt, v % 2 == 1, 1.0);
+                    } else {
+                        let tex = cached(Key::Tile(200, v, 0, biome() as u8), || paint_trees(v).texture(false));
+                        let s = r.w * 1.25;
+                        blit(&tex, r.x - (s - r.w) / 2.0, r.y + r.h - s + r.h * 0.06, s, s, false, 1.0);
+                    }
                 }
                 Terrain::Village if HOUSE_SPRITES => {
                     let used = alt(x, y);
@@ -993,6 +1020,8 @@ pub struct UnitLook {
     pub hair: u8,
     pub skin: u8,
     pub style: Hair,
+    /// Hand-made sprite sheet (see `sprites`), used instead of the painted sprite.
+    pub hero: Option<&'static str>,
 }
 
 const LONG_HAIR: [&str; 14] = ["Tamsin", "Liese", "Ilse", "Wren", "Maeve", "Rhea", "Seren", "Skye", "Toma", "Ysolde", "Vex", "Nadira", "Khadra", "Sandmaw"];
@@ -1000,7 +1029,7 @@ const BEARDS: [&str; 11] = ["Malek", "Varga", "Grell", "Thorne", "Aldous", "Toma
 
 impl UnitLook {
     pub fn plain(class: Class, team: Team, weapon: WeaponKind) -> UnitLook {
-        UnitLook { class, team, weapon, boss: false, pale: false, hair: 0, skin: 0, style: Hair::Short }
+        UnitLook { class, team, weapon, boss: false, pale: false, hair: 0, skin: 0, style: Hair::Short, hero: None }
     }
 
     pub fn of(u: &Unit) -> UnitLook {
@@ -1066,7 +1095,10 @@ impl UnitLook {
             _ => ((h % 6) as u8, ((h >> 4) % 4) as u8),
         };
         let pale = u.name.starts_with("Pale") || u.name == "Vaelith" || u.name == "Ysolde";
-        UnitLook { class: u.class, team: u.team, weapon, boss: u.is_boss, pale, hair, skin, style }
+        // Generic soldiers sharing a hero's name (none today) would not borrow the sheet:
+        // only player-side heroes use hand-made art.
+        let hero = if u.team != Team::Enemy { super::sprites::has(&u.name) } else { None };
+        UnitLook { class: u.class, team: u.team, weapon, boss: u.is_boss, pale, hair, skin, style, hero }
     }
 }
 
@@ -1714,6 +1746,20 @@ pub fn draw_unit(look: UnitLook, x: f32, y: f32, size: f32, done: bool, alpha: f
 /// Like `draw_unit` but with explicit facing (`face_left`).
 #[allow(clippy::too_many_arguments)]
 pub fn draw_unit_facing(look: UnitLook, x: f32, y: f32, size: f32, done: bool, alpha: f32, bob: bool, face_left: bool) {
+    draw_unit_posed(look, x, y, size, done, alpha, bob, face_left, super::sprites::Pose::Idle);
+}
+
+/// Like `draw_unit_facing`, with a pose for heroes that have hand-made sprites
+/// (painted units ignore it).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_unit_posed(look: UnitLook, x: f32, y: f32, size: f32, done: bool, alpha: f32, bob: bool, face_left: bool, pose: super::sprites::Pose) {
+    if let Some(key) = look.hero {
+        // Promoted units keep the painted look until their own sheet exists.
+        if !look.class.is_promoted() {
+            super::sprites::draw(key, pose, get_time() as f32, x, y, size, face_left, done, alpha);
+            return;
+        }
+    }
     draw_ellipse(x + size * 0.5, y + size * 0.93, size * 0.3, size * 0.07, 0.0, Color::new(0.0, 0.0, 0.0, 0.28 * alpha));
     let tex = cached(Key::Unit(look, bob, done), || paint_unit(&look, bob).texture(done));
     blit(&tex, x, y, size, size, face_left, alpha);

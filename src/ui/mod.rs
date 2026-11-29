@@ -8,6 +8,7 @@ pub mod portraits;
 pub mod profile;
 pub mod prep;
 pub mod saves;
+pub mod sprites;
 pub mod storage;
 pub mod story;
 pub mod widgets;
@@ -20,7 +21,7 @@ use prep::{PrepExit, PrepScreen};
 use story::StoryScreen;
 use widgets::*;
 
-use crate::logic::campaign::{chapter, Campaign, Difficulty, CHAPTER_COUNT, EPILOGUE};
+use crate::logic::campaign::{chapter, Campaign, Difficulty, EPILOGUE};
 use crate::logic::profile::{Profile, ACHIEVEMENTS};
 use crate::logic::unit::{Class, Team, WeaponKind};
 
@@ -268,6 +269,14 @@ impl App {
                 BattleExit::Load(c) => {
                     self.pending_load = Some(c);
                     None
+                }
+                BattleExit::SuspendToTitle => {
+                    if let Some(c) = self.campaign.as_mut() {
+                        c.suspended = Some(crate::logic::campaign::Suspended { battle: b.battle().clone(), chapter: if b.is_skirmish() { None } else { Some(b.chapter()) } });
+                        storage::save(c);
+                    }
+                    self.saved = storage::load();
+                    Some(Screen::Title)
                 }
                 BattleExit::Title => {
                     if let Some(c) = self.campaign.as_mut() {
@@ -728,7 +737,7 @@ impl App {
         if let Some(saved) = &self.saved {
             let ng = if saved.ng_plus > 0 { format!(" (NG+{})", saved.ng_plus) } else { String::new() };
             let mid = if saved.suspended.is_some() { " (in battle)" } else { "" };
-            let label = format!("Continue - Chapter {}/{}{}{}", saved.chapter + 1, CHAPTER_COUNT, mid, ng);
+            let label = format!("Continue - Chapter {}{}{}", saved.chapter + 1, mid, ng);
             if button(&mut input, Rect::new(bx, y, full, bh), &label, ButtonStyle::Primary, u) {
                 let mut c = saved.clone();
                 c.begin_chapter();

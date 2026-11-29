@@ -598,14 +598,40 @@ impl Battle {
     }
 
     /// Item a thief could steal from `target`: anything but the equipped weapon.
-    pub fn stealable(&self, thief: usize, target: usize) -> Option<usize> {
-        let t = &self.units[target];
-        let th = &self.units[thief];
-        if !th.class.is_thief() || th.stats.spd < t.stats.spd || th.items.len() >= MAX_ITEMS {
-            return None;
+    /// Items a thief can try to take from `target`, best first: spare items by value,
+    /// then the equipped weapon (harder to take).
+    pub fn steal_options(&self, thief: usize, target: usize) -> Vec<usize> {
+        if !self.units[thief].class.is_thief() {
+            return Vec::new();
         }
+        let t = &self.units[target];
         let eq = t.weapon_index();
-        (0..t.items.len()).find(|i| Some(*i) != eq)
+        let mut spare: Vec<usize> = (0..t.items.len()).filter(|i| Some(*i) != eq).collect();
+        spare.sort_by_key(|i| (std::cmp::Reverse(super::items::shop_price(t.items[*i].id)), *i));
+        spare.extend(eq);
+        spare
+    }
+
+    /// The item a thief would try for by default (see `steal_options`).
+    pub fn stealable(&self, thief: usize, target: usize) -> Option<usize> {
+        self.steal_options(thief, target).first().copied()
+    }
+
+    /// Chance (%) that `thief` takes item `idx` from `target`: 40 + Skill + 4 per point of
+    /// Speed over the target (minus below it), halved against bosses, 10-95. The equipped
+    /// weapon is held tight: half that, 5-60.
+    pub fn steal_chance(&self, thief: usize, target: usize, idx: usize) -> i32 {
+        let th = &self.units[thief];
+        let t = &self.units[target];
+        let mut c = 40 + th.stats.skl + 4 * (th.stats.spd - t.stats.spd);
+        if t.is_boss {
+            c /= 2;
+        }
+        if t.weapon_index() == Some(idx) {
+            (c / 2).clamp(5, 60)
+        } else {
+            c.clamp(10, 95)
+        }
     }
 
     /// Adjacent allies that `id` can trade items with (either side has something to pass).
@@ -648,12 +674,25 @@ impl Battle {
             .collect()
     }
 
-    pub fn steal(&mut self, thief: usize, target: usize) -> Option<ItemId> {
-        let idx = self.stealable(thief, target)?;
+    /// Tries to steal item `idx`; `Ok(item)` on success (into the bag, or the convoy if it
+    /// is full), `Err(())` if the target noticed. Either way the thief's turn is over.
+    #[allow(clippy::result_unit_err)]
+    pub fn steal(&mut self, thief: usize, target: usize, idx: usize) -> Result<ItemId, ()> {
+        if !self.steal_options(thief, target).contains(&idx) {
+            return Err(());
+        }
+        let chance = self.steal_chance(thief, target, idx);
+        if !self.rng.roll(chance) {
+            return Err(());
+        }
         let it = self.units[target].items.remove(idx);
-        self.units[thief].items.push(it);
+        if self.units[thief].items.len() < MAX_ITEMS {
+            self.units[thief].items.push(it);
+        } else {
+            self.overflow.push(it);
+        }
         self.stats.steals += 1;
-        Some(it.id)
+        Ok(it.id)
     }
 
     /// Tiles the player can see. Without fog, everything.
@@ -943,7 +982,7 @@ mod tests {
         assert!(!b.units[1].alive);
         assert_eq!(b.unit_at(Pos::new(1, 0)), None);
         assert_eq!(r.xp.expect("player gets xp").gained, 30);
-        assert_eq!(b.units[0].items[0].uses, 45, "one strike, one use");
+        assert_eq!(b.units[0].items[0].uses, 24, "one strike, one use");
     }
 
     #[test]
@@ -1001,7 +1040,7 @@ mod tests {
         assert_eq!(r.amount, 10, "heal capped at missing HP");
         assert_eq!(b.units[1].hp, b.units[1].stats.hp);
         assert!(r.xp.is_some());
-        assert_eq!(b.units[0].items[0].uses, 29);
+        assert_eq!(b.units[0].items[0].uses, 14);
     }
 
     #[test]
@@ -1209,9 +1248,12 @@ mod tests {
         assert!(b.unlock(0, Pos::new(2, 1)));
         assert_eq!(b.map.at(Pos::new(2, 1)), Terrain::Floor);
         assert_eq!(b.steal_targets_from(0, Pos::new(1, 1)), vec![2]);
-        assert_eq!(b.steal(0, 2), Some(ItemId::Vulnerary));
-        assert_eq!(b.units[2].items.len(), 1, "equipped weapon can't be stolen");
-        assert!(b.steal_targets_from(0, Pos::new(1, 1)).is_empty());
+        assert_eq!(b.steal_options(0, 2), vec![1, 0], "spare item first, then the weapon in hand");
+        assert_eq!(b.steal_chance(0, 2, 1), 95, "fast, skilled thief: capped");
+        assert_eq!(b.steal_chance(0, 2, 0), 49, "the weapon in hand: half the chance");
+        assert_eq!(b.steal(0, 2, 1), Ok(ItemId::Vulnerary));
+        assert_eq!(b.units[2].items.len(), 1);
+        assert_eq!(b.steal_options(0, 2), vec![0], "only the weapon is left");
         assert_eq!((b.stats.chests, b.stats.steals), (1, 1));
     }
 

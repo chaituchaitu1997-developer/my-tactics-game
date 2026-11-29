@@ -32,6 +32,8 @@ pub enum BattleExit {
     Victory,
     Retry,
     Title,
+    /// Menu > Back to Title: save the battle as it stands (Continue resumes it), then the title.
+    SuspendToTitle,
     /// Leave a lost skirmish and return to camp.
     Camp,
 }
@@ -172,6 +174,9 @@ pub struct BattleScreen {
     fx_started: bool,
     vis_pos: Vec<Vec2>,
     vis_hp: Vec<i32>,
+    /// Level and max HP to show while a level-up is still waiting to play
+    /// (the rules apply it at once; the screen catches up when its popup shows).
+    pre_level: Vec<Option<(i32, i32)>>,
     vis_alpha: Vec<f32>,
     vis_team: Vec<Team>,
     floats: Vec<Float>,
@@ -190,6 +195,10 @@ pub struct BattleScreen {
     saves: Option<super::saves::SaveMenu>,
     /// The Objectives panel is open.
     objectives_open: bool,
+    /// Menu > Back to Title is asking "are you sure?".
+    title_confirm: bool,
+    /// Steal: (target, choice) = which of `steal_options` the thief goes for.
+    steal_pick: (usize, usize),
     /// An arena bout (one fighter each side; losing only costs the bet).
     arena: bool,
     /// Villages already warned about (side quest reminder).
@@ -298,6 +307,7 @@ impl BattleScreen {
             fx_started: false,
             vis_pos: Vec::new(),
             vis_hp: Vec::new(),
+            pre_level: Vec::new(),
             vis_alpha: Vec::new(),
             vis_team: Vec::new(),
             floats: Vec::new(),
@@ -310,6 +320,8 @@ impl BattleScreen {
             next_pick: None,
             saves: None,
             objectives_open: false,
+            title_confirm: false,
+            steal_pick: (usize::MAX, 0),
             arena: false,
             warned_villages: Vec::new(),
             arena_bet: 0,
@@ -454,6 +466,35 @@ impl BattleScreen {
     }
 
     /// Main goal, side quest and S-rank pace with progress. Any tap closes it.
+    /// "Back to Title?" with Yes / No. Yes saves the battle so Continue picks it up.
+    fn title_confirm_panel(&mut self, input: &mut Input) -> BattleExit {
+        let (w, h) = (screen_width(), screen_height());
+        let u = ui_unit();
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.03, 0.1, 0.7));
+        let pw = (u * 24.0).min(w - u * 2.0);
+        let body = wrap("Your battle is saved as it stands. Choose Continue on the title screen to carry on from this turn.", pw - u * 2.4, u * 0.75);
+        let ph = u * 7.4 + body.len() as f32 * u * 1.0;
+        let panel = Rect::new((w - pw) / 2.0, (h - ph) / 2.0, pw, ph);
+        window(panel, 0.98);
+        text("Back to the title screen?", panel.x + u * 1.2, panel.y + u * 1.9, u, ACCENT);
+        let mut y = panel.y + u * 3.3;
+        for l in body {
+            text(&l, panel.x + u * 1.2, y, u * 0.75, INK);
+            y += u * 1.0;
+        }
+        let bw = (pw - u * 3.4) / 2.0;
+        let bh = (u * 2.0).floor();
+        let by = panel.y + panel.h - bh - u * 1.0;
+        if button(input, Rect::new(panel.x + u * 1.2, by, bw, bh), "No", ButtonStyle::Normal, u * 0.9) {
+            self.title_confirm = false;
+        }
+        if button(input, Rect::new(panel.x + panel.w - u * 1.2 - bw, by, bw, bh), "Yes", ButtonStyle::Primary, u * 0.9) {
+            self.title_confirm = false;
+            return BattleExit::SuspendToTitle;
+        }
+        BattleExit::Stay
+    }
+
     fn objectives_panel(&mut self, input: &mut Input) {
         use crate::logic::campaign::GoalState;
         let (w, h) = (screen_width(), screen_height());
@@ -563,6 +604,7 @@ impl BattleScreen {
             let u = &self.b.units[self.vis_pos.len()];
             self.vis_pos.push(pv(u.pos));
             self.vis_hp.push(u.hp);
+            self.pre_level.push(None);
             self.vis_alpha.push(0.0);
             self.vis_team.push(u.team);
         }
@@ -624,6 +666,9 @@ impl BattleScreen {
         if self.objectives_open {
             self.objectives_panel(&mut input);
             return BattleExit::Stay;
+        }
+        if self.title_confirm {
+            return self.title_confirm_panel(&mut input);
         }
         let mut exit = BattleExit::Stay;
         if let Mode::Status { unit, back } = self.mode {
@@ -830,7 +875,16 @@ impl BattleScreen {
                 self.vis_hp[target] = hp_after;
             }
             Fx::Die { .. } => audio::sfx(audio::Sfx::Death),
-            Fx::LevelUp { .. } | Fx::Promote { .. } => {
+            Fx::LevelUp { unit, .. } => {
+                // The popup is up: level and max HP may now show their new values.
+                if let Some(slot) = self.pre_level.get_mut(unit) {
+                    *slot = None;
+                }
+                self.vis_hp[unit] = self.b.units[unit].hp;
+                audio::sfx(audio::Sfx::LevelUp);
+                super::haptics::buzz(45);
+            }
+            Fx::Promote { .. } => {
                 audio::sfx(audio::Sfx::LevelUp);
                 super::haptics::buzz(45);
             }
@@ -951,6 +1005,14 @@ impl BattleScreen {
                     self.push_combat(&r);
                 }
                 AiAction::Move { dest } => self.move_with_fx(id, dest),
+                AiAction::Heal { item } => {
+                    let name = self.b.units[id].items.get(item).map(|it| it.name()).unwrap_or_default();
+                    if let crate::logic::battle::ItemUse::Healed { amount, hp_after } = self.b.use_item(id, item) {
+                        self.look_at(pv(self.b.units[id].pos));
+                        self.fx.push_back(Fx::Notice { text: format!("{} drinks a {}.", self.b.units[id].name, name), color: BAD });
+                        self.fx.push_back(Fx::Heal { target: id, amount, hp_after });
+                    }
+                }
                 AiAction::Wait => {
                     self.b.finish_action(id);
                     continue;
@@ -1019,6 +1081,11 @@ impl BattleScreen {
     fn push_xp(&mut self, x: &XpEvent) {
         self.fx.push_back(Fx::Xp { unit: x.unit, from: x.before, gained: x.gained });
         if let Some(lv) = &x.level_up {
+            if let Some(slot) = self.pre_level.get_mut(x.unit) {
+                if slot.is_none() {
+                    *slot = Some((lv.new_level - 1, lv.after.hp - lv.gains.hp));
+                }
+            }
             self.fx.push_back(Fx::LevelUp { unit: x.unit, lv: lv.clone() });
         }
     }
@@ -1172,10 +1239,22 @@ impl BattleScreen {
                 self.push_combat(&r);
             }
             TargetKind::Steal => {
-                if let Some(item) = self.b.steal(unit, target) {
-                    audio::sfx(audio::Sfx::Steal);
-                    self.fx.push_back(Fx::Notice { text: format!("Stole a {}!", item.name()), color: GOOD });
+                let bag_full = self.b.units[unit].items.len() >= crate::logic::items::MAX_ITEMS;
+                let foe = self.b.units[target].name.clone();
+                if let Some(idx) = self.steal_item(unit, target) {
+                    match self.b.steal(unit, target, idx) {
+                        Ok(item) => {
+                            audio::sfx(audio::Sfx::Steal);
+                            let to = if bag_full { " (bag full: sent to the convoy)" } else { "" };
+                            self.fx.push_back(Fx::Notice { text: format!("Stole a {} from {}!{}", item.name(), foe, to), color: GOOD });
+                        }
+                        Err(()) => {
+                            audio::sfx(audio::Sfx::Miss);
+                            self.fx.push_back(Fx::Notice { text: format!("{} noticed! Steal failed.", foe), color: BAD });
+                        }
+                    }
                 }
+                self.steal_pick = (usize::MAX, 0);
             }
             TargetKind::Talk => {
                 let name = self.b.units[target].name.clone();
@@ -1314,8 +1393,11 @@ impl BattleScreen {
                 let overflow_before = self.b.overflow.len();
                 if let Some(r) = self.b.visit(unit) {
                     let mut t = self.reward_text(r);
+                    let name = self.b.units[unit].name.clone();
                     if self.b.overflow.len() > overflow_before {
-                        t.push_str(&format!(" {}'s bag is full: it goes to the convoy after the battle.", self.b.units[unit].name));
+                        t.push_str(&format!(" {}'s bag is full: it goes to the convoy after the battle.", name));
+                    } else if matches!(r, Reward::Item(_)) {
+                        t.push_str(&format!(" {} puts it in their bag.", name));
                     }
                     self.fx.push_back(Fx::Say { speaker: String::new(), text: t });
                 }
@@ -1462,6 +1544,14 @@ impl BattleScreen {
                     self.open_saves();
                 }
                 y += bh + u * 0.35;
+                // Not offered in an arena bout, which can't be resumed later.
+                if !self.arena && button(input, Rect::new(x, y, bw, bh), "Back to Title", ButtonStyle::Normal, u * 0.9) {
+                    self.tools_open = false;
+                    self.title_confirm = true;
+                }
+                if !self.arena {
+                    y += bh + u * 0.35;
+                }
                 self.zoom_buttons(lay, input, x + bw, y, bw);
                 if lay.scrollable() {
                     y += (u * 1.9).floor() + u * 0.35;
@@ -1611,9 +1701,9 @@ impl BattleScreen {
             let x = r.x + ps + u * 1.3;
             let iw = r.x + r.w - u * 0.9 - x;
             text(&un.name, x, r.y + u * 1.6, u * 0.9, team_ink(self.vis_team[id]));
-            text(&format!("Lv{} {}", un.level, un.class.name()), x, r.y + u * 2.55, u * 0.65, DIM);
-            hp_bar(x, r.y + u * 3.0, iw, u * 0.45, self.vis_hp[id], un.stats.hp);
-            text_right(&format!("HP {}/{}", self.vis_hp[id], un.stats.hp), x + iw, r.y + th - u * 0.55, u * 0.65, INK);
+            text(&format!("Lv{} {}", self.shown_level(id), un.class.name()), x, r.y + u * 2.55, u * 0.65, DIM);
+            hp_bar(x, r.y + u * 3.0, iw, u * 0.45, self.vis_hp[id], self.shown_max_hp(id));
+            text_right(&format!("HP {}/{}", self.vis_hp[id], self.shown_max_hp(id)), x + iw, r.y + th - u * 0.55, u * 0.65, INK);
             return Some((r, id));
         }
         None
@@ -1663,9 +1753,15 @@ impl BattleScreen {
                     }
                     TargetKind::Steal => {
                         text_centered("Steal", inner.x + inner.w / 2.0, y, u * 0.9, ACCENT);
-                        let item = self.b.stealable(*unit, *t).map(|i| self.b.units[*t].items[i].name()).unwrap_or_default();
-                        text_centered(&item, inner.x + inner.w / 2.0, y + u * 1.5, u * 1.1, GOOD);
-                        text_centered(&format!("from {}", self.b.units[*t].name), inner.x + inner.w / 2.0, y + u * 2.8, u * 0.75, DIM);
+                        if let Some(i) = self.steal_item(*unit, *t) {
+                            let tu = &self.b.units[*t];
+                            let held = tu.weapon_index() == Some(i);
+                            let name = format!("{}{}", tu.items[i].name(), if held { " (in hand)" } else { "" });
+                            text_centered(&name, inner.x + inner.w / 2.0, y + u * 1.5, u * 1.0, GOOD);
+                            text_centered(&format!("from {}", tu.name), inner.x + inner.w / 2.0, y + u * 2.6, u * 0.75, DIM);
+                            let ch = self.b.steal_chance(*unit, *t, i);
+                            text_centered(&format!("Chance {}%", ch), inner.x + inner.w / 2.0, y + u * 3.9, u * 0.95, ACCENT);
+                        }
                     }
                     TargetKind::Rescue => {
                         text_centered("Rescue", inner.x + inner.w / 2.0, y, u * 0.9, ACCENT);
@@ -1861,6 +1957,13 @@ impl BattleScreen {
                 if button(input, col.next(), label, ButtonStyle::Primary, u) {
                     return self.execute(unit, t, kind);
                 }
+                if kind == TargetKind::Steal {
+                    let n = self.b.steal_options(unit, t).len();
+                    if n > 1 && button(input, col.next(), "Other item >", ButtonStyle::Normal, u) {
+                        let cur = if self.steal_pick.0 == t { self.steal_pick.1 } else { 0 };
+                        self.steal_pick = (t, (cur + 1) % n);
+                    }
+                }
                 if kind == TargetKind::Attack {
                     let dist = self.b.units[unit].pos.manhattan(self.b.units[t].pos);
                     let options: Vec<usize> = self.b.units[unit].attack_weapons().into_iter().filter(|(_, w)| w.in_range(dist)).map(|(i, _)| i).collect();
@@ -1880,11 +1983,28 @@ impl BattleScreen {
         }
     }
 
+    /// The item index (in the target's bag) the thief is going for.
+    fn steal_item(&self, thief: usize, target: usize) -> Option<usize> {
+        let opts = self.b.steal_options(thief, target);
+        let k = if self.steal_pick.0 == target { self.steal_pick.1 } else { 0 };
+        opts.get(k.min(opts.len().saturating_sub(1))).copied()
+    }
+
+    /// Level shown for unit `id` (the old one while its level-up hasn't played yet).
+    fn shown_level(&self, id: usize) -> i32 {
+        self.pre_level.get(id).copied().flatten().map_or(self.b.units[id].level, |p| p.0)
+    }
+
+    /// Max HP shown for unit `id` (see `shown_level`).
+    fn shown_max_hp(&self, id: usize) -> i32 {
+        self.pre_level.get(id).copied().flatten().map_or(self.b.units[id].stats.hp, |p| p.1)
+    }
+
     fn unit_info(&self, x: f32, mut y: f32, w: f32, u: f32, id: usize, bottom: f32) -> f32 {
         let un = &self.b.units[id];
         let hp = self.vis_hp[id];
         text(&un.name, x, y, u * 1.15, team_ink(self.vis_team[id]));
-        text_right(&format!("Lv {}", un.level), x + w, y, u, INK);
+        text_right(&format!("Lv {}", self.shown_level(id)), x + w, y, u, INK);
         y += u * 1.05;
         let role = if un.is_lord {
             format!("{} (Lord)", un.class.name())
@@ -1915,8 +2035,9 @@ impl BattleScreen {
             text(&format!("Support: {}", bonds.join(", ")), x, y, u * 0.65, GOOD);
         }
         y += u * 0.6;
-        hp_bar(x, y, w * 0.6, u * 0.55, hp, un.stats.hp);
-        text_right(&format!("HP {}/{}", hp, un.stats.hp), x + w, y + u * 0.55, u * 0.85, INK);
+        let max = self.shown_max_hp(id);
+        hp_bar(x, y, w * 0.6, u * 0.55, hp, max);
+        text_right(&format!("HP {}/{}", hp, max), x + w, y + u * 0.55, u * 0.85, INK);
         y += u * 1.75;
         let s = un.stats;
         let vals = [(un.pow_label(), s.pow), ("Skl", s.skl), ("Spd", s.spd), ("Lck", s.lck), ("Def", s.def), ("Res", s.res)];
@@ -2241,7 +2362,14 @@ impl BattleScreen {
             let inset = r.w * 0.06;
             let mut lk = UnitLook::of(un);
             lk.team = self.vis_team[i];
-            gfx::draw_unit(lk, r.x + inset, r.y + inset * 1.5, r.w - inset * 2.0, un.done, alpha, bob);
+            // Walking while its move animation plays; standing otherwise.
+            let walking = self.fx_started && matches!(self.fx.front(), Some(Fx::Move { unit, .. }) if *unit == i);
+            let pose = if walking { crate::ui::sprites::Pose::Walk } else { crate::ui::sprites::Pose::Idle };
+            let face_left = lk.team == Team::Enemy || (walking && matches!(self.fx.front(), Some(Fx::Move { path, .. }) if path.len() >= 2 && {
+                let step = ((self.fx_t / STEP_TIME) as usize).min(path.len() - 2);
+                path[step + 1].x < path[step].x
+            }));
+            gfx::draw_unit_posed(lk, r.x + inset, r.y + inset * 1.5, r.w - inset * 2.0, un.done, alpha, bob, face_left, pose);
             if un.is_boss || un.is_lord || un.talk {
                 let c = if un.is_boss {
                     ACCENT
@@ -2253,7 +2381,7 @@ impl BattleScreen {
                 draw_rectangle(r.x + r.w * 0.06, r.y + r.h * 0.06, r.w * 0.12, r.w * 0.12, Color::new(c.r, c.g, c.b, alpha));
             }
             let bw = r.w * 0.8;
-            hp_bar(r.x + (r.w - bw) / 2.0, r.y + r.h - r.h * 0.1, bw, (r.h * 0.09).max(3.0), self.vis_hp[i], un.stats.hp);
+            hp_bar(r.x + (r.w - bw) / 2.0, r.y + r.h - r.h * 0.1, bw, (r.h * 0.09).max(3.0), self.vis_hp[i], self.shown_max_hp(i));
             if un.carrying.is_some() {
                 // Carry badge: a small blue shield with a plus.
                 let (bx, by, bs) = (r.x + r.w * 0.68, r.y + r.h * 0.04, r.w * 0.26);
@@ -2326,7 +2454,7 @@ impl BattleScreen {
                 let bw = w / 2.0 - u * 2.0;
                 text(&un.name, x, r.y + u * 1.4, u, team_ink(self.vis_team[id]));
                 text_right(&format!("{}", self.vis_hp[id]), x + bw, r.y + u * 1.4, u, INK);
-                hp_bar(x, r.y + u * 2.0, bw, u * 0.6, self.vis_hp[id], un.stats.hp);
+                hp_bar(x, r.y + u * 2.0, bw, u * 0.6, self.vis_hp[id], self.shown_max_hp(id));
             }
             text_centered("vs", r.x + w / 2.0, r.y + u * 1.4, u * 0.8, DIM);
         }
@@ -2663,7 +2791,13 @@ impl BattleScreen {
                     }
                 }
             }
-            gfx::draw_unit_facing(lk, x + shake.0, base_y + shake.1 + sink, size, false, alphas[slot], bob, *id == right_id);
+            // Hand-made sprites swing on the strike and flinch when struck.
+            let pose = match strike {
+                Some((by, ..)) if by == *id && k < impact + 0.25 => crate::ui::sprites::Pose::Attack((k / (impact + 0.25)).min(0.999)),
+                Some((_, target, true, ..)) if target == *id && k > impact && k < impact + 0.35 => crate::ui::sprites::Pose::Hit,
+                _ => crate::ui::sprites::Pose::Idle,
+            };
+            gfx::draw_unit_posed(lk, x + shake.0, base_y + shake.1 + sink, size, false, alphas[slot], bob, *id == right_id, pose);
             if let Some((_, target, true, _, _, _)) = strike {
                 if target == *id && k > impact && k < impact + 0.1 && ((t * 40.0) as i32) % 2 == 0 {
                     draw_rectangle(x + size * 0.2, base_y + size * 0.1, size * 0.6, size * 0.85, Color::new(1.0, 0.2, 0.2, 0.25));
@@ -2798,7 +2932,7 @@ impl BattleScreen {
                 }
             }
             text(&format!("HP {}", hp), x, r.y + ph - u * 1.0, u * 1.1, INK);
-            hp_bar(x + u * 4.2, r.y + ph - u * 1.7, r.w - u * 5.5, u * 0.8, hp, un.stats.hp);
+            hp_bar(x + u * 4.2, r.y + ph - u * 1.7, r.w - u * 5.5, u * 0.8, hp, self.shown_max_hp(id));
         }
         text_right("Tap to skip", w - u * 0.5, u * 1.2, u * 0.7, Color::new(1.0, 1.0, 1.0, 0.6));
     }
@@ -2878,6 +3012,18 @@ impl BattleScreen {
             if let Some((q, done)) = rep.quest {
                 let (mark, qc) = if done { ("Side quest complete!", GOOD) } else { ("Side quest missed", DIM) };
                 text(&format!("{}  {}", mark, q.text()), r.x + u, y, u * 0.75, qc);
+                // Say what the side quest pays and where it goes, so it isn't mistaken for village loot.
+                if done && !self.skirmish {
+                    if let Some((_, reward)) = crate::logic::campaign::side_quest(self.chapter) {
+                        let t = match reward {
+                            Reward::Gold(g) => format!("Side quest reward: {} gold", g),
+                            Reward::Item(i) => format!("Side quest reward: {} (sent to the convoy)", i.name()),
+                            Reward::Repair => "Side quest reward: weapons restored".to_string(),
+                        };
+                        y += u * 1.0;
+                        text(&t, r.x + u, y, u * 0.7, ACCENT);
+                    }
+                }
             }
             y += u * 1.4;
         }

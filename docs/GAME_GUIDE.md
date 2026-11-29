@@ -135,7 +135,7 @@ Class lines by class:
 | Cleric, Bishop, Sage | Heals allies with staves. |
 | Cavalier, Paladin | Mounted: can Rescue. Slow in forests, no mountains. |
 | Pegasus Knight, Falcon Knight | Flies over water and mountains. Can Rescue. Weak to bows. |
-| Thief, Rogue | Steals items. Opens doors and chests. |
+| Thief, Rogue | Steals items (chance shown first; even the weapon in hand, at half the chance). Opens doors and chests. |
 
 **MVP of the battle** (shown on the chapter-clear screen and counted in the record) goes to the unit with the most points: 3 per enemy defeated, 5 more for the boss, 1 per 10 HP healed, 2 more per save (healing an ally below a third of their HP), 2 per Rescue. Item descriptions in the shop and menus include the rank too, e.g. "Lance (Rank E) Mt 6 Hit 65".
 
@@ -157,7 +157,7 @@ The army holds up to 50 characters and 100 items in the convoy; 8 to 14 of them 
 | Forge | +5 per weapon | Each level +1 Might, +5 Hit, +3 Crit |
 | Support bonds | C, B, A | 3, 8 and 14 points; bonus within 3 tiles |
 | Skirmishes | 1 per camp | Resets after the next chapter |
-| Weapon uses | Per weapon (e.g. Iron Sword 46) | A weapon breaks at 0 |
+| Weapon uses | Per weapon (e.g. Iron Sword 25) | A weapon breaks at 0 |
 
 ### Who fights (Deploy)
 
@@ -196,25 +196,48 @@ The game has 32 items: 27 weapons and staves (4 of them enemy or story only) and
 
 ### Classes and their weapons
 
-Promotion at level 10 (Master Seal) adds a second weapon type and more movement.
+There are 26 classes: 13 base classes, 11 promoted classes and 2 boss-only classes. Promotion at level 10 (Master Seal) adds a weapon type and more movement.
 
-| Class | Weapons | Move | Promotes to | Promoted weapons | Promoted move |
+**Base classes (13)**
+
+| # | Class | Weapons | Move | Type | Promotes to |
 | --- | --- | --- | --- | --- | --- |
-| Lord | Sword | 5 | Highlord | Sword, Lance | 6 |
-| Mercenary | Sword | 5 | Hero | Sword, Axe | 6 |
-| Lancer | Lance | 5 | Halberdier | Lance, Sword | 6 |
-| Soldier | Lance | 5 | Halberdier | Lance, Sword | 6 |
-| Fighter | Axe | 5, climbs mountains | Warrior | Axe, Bow | 6 |
-| Brigand | Axe | 5, climbs mountains | Warrior | Axe, Bow | 6 |
-| Knight | Lance | 4 | General | Lance, Axe | 5 |
-| Archer | Bow | 5 | Sniper | Bow, Sword | 6 |
-| Mage | Tome | 5 | Sage | Tome, Staff | 6 |
-| Cleric | Staff | 5 | Bishop | Staff, Tome | 6 |
-| Cavalier | Sword, Lance | 7, horse | Paladin | Sword, Lance, Axe | 8 |
-| Pegasus Knight | Lance | 7, flies | Falcon Knight | Lance, Sword | 8 |
-| Thief | Sword | 6 | Rogue | Sword | 7 |
+| 1 | Lord | Sword | 5 | Foot (leader) | Highlord |
+| 2 | Mercenary | Sword | 5 | Foot | Hero |
+| 3 | Lancer | Lance | 5 | Foot | Halberdier |
+| 4 | Soldier | Lance | 5 | Foot | Halberdier |
+| 5 | Fighter | Axe | 5 | Foot, climbs mountains | Warrior |
+| 6 | Brigand | Axe | 5 | Foot, climbs mountains | Warrior |
+| 7 | Knight | Lance | 4 | Heavy armour | General |
+| 8 | Archer | Bow | 5 | Foot | Sniper |
+| 9 | Mage | Tome (fire, thunder) | 5 | Foot | Sage |
+| 10 | Cleric | Staff (heals) | 5 | Foot | Bishop |
+| 11 | Cavalier | Sword, Lance | 7 | Horse | Paladin |
+| 12 | Pegasus Knight | Lance | 7 | Flying horse | Falcon Knight |
+| 13 | Thief | Sword | 6 | Foot (steals, opens locks) | Rogue |
 
-Boss-only classes: Warlord (Axe, Sword) and Sorcerer (Tome).
+**Promoted classes (11)**
+
+| # | Class | Weapons | Move | Type | From |
+| --- | --- | --- | --- | --- | --- |
+| 14 | Highlord | Sword, Lance | 6 | Foot (leader) | Lord |
+| 15 | Hero | Sword, Axe | 6 | Foot | Mercenary |
+| 16 | Halberdier | Lance, Sword | 6 | Foot | Lancer, Soldier |
+| 17 | Warrior | Axe, Bow | 6 | Foot, climbs mountains | Fighter, Brigand |
+| 18 | General | Lance, Axe | 5 | Heavy armour | Knight |
+| 19 | Sniper | Bow, Sword | 6 | Foot | Archer |
+| 20 | Sage | Tome, Staff | 6 | Foot | Mage |
+| 21 | Bishop | Staff, Tome | 6 | Foot | Cleric |
+| 22 | Paladin | Sword, Lance, Axe | 8 | Horse | Cavalier |
+| 23 | Falcon Knight | Lance, Sword | 8 | Flying horse | Pegasus Knight |
+| 24 | Rogue | Sword | 7 | Foot (steals, opens locks) | Thief |
+
+**Boss-only classes (2)**
+
+| # | Class | Weapons | Move | Used by |
+| --- | --- | --- | --- | --- |
+| 25 | Warlord | Axe, Sword | 6 | Boss chiefs (e.g. Varga, Thorne) |
+| 26 | Sorcerer | Dark tome | 5 | Morvaine, Vaelith |
 
 ### Tome schools
 
@@ -232,29 +255,29 @@ Inferno and Stormcall need Tome rank C. Ilse starts with Spark; desert sages and
 
 | Item | Type | Might | Hit | Crit | Range | Uses | Price (G) | In shop from |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Iron Sword | Sword | 5 | 90 | 0 | 1 | 46 | 460 | Ch 1 |
-| Steel Sword | Sword | 8 | 75 | 0 | 1 | 30 | 600 | Ch 3 |
-| Silver Sword | Sword (rank C) | 13 | 80 | 0 | 1 | 20 | 1,500 | Ch 8 |
-| Keen Sword | Sword (rank C) | 4 | 80 | 25 | 1 | 20 | 1,300 | Ch 14 |
-| Oathblade | Sword, Kael only | 6 | 95 | 10 | 1 | 60 | not sold | Story |
-| Iron Lance | Lance | 7 | 80 | 0 | 1 | 45 | 360 | Ch 1 |
-| Javelin | Lance | 6 | 65 | 0 | 1-2 | 20 | 400 | Ch 1 |
-| Steel Lance | Lance | 10 | 70 | 0 | 1 | 30 | 480 | Ch 3 |
-| Silver Lance | Lance (rank C) | 14 | 75 | 0 | 1 | 20 | 1,200 | Ch 8 |
-| Iron Axe | Axe | 8 | 75 | 0 | 1 | 45 | 270 | Ch 1 |
-| Hand Axe | Axe | 7 | 60 | 0 | 1-2 | 20 | 300 | Ch 1 |
-| Steel Axe | Axe | 11 | 65 | 0 | 1 | 30 | 360 | Ch 3 |
-| Silver Axe | Axe (rank C) | 15 | 70 | 0 | 1 | 20 | 1,000 | Ch 8 |
-| Short Bow | Bow | 6 | 85 | 0 | 2 | 45 | 400 | Ch 1 |
-| Steel Bow | Bow | 9 | 75 | 0 | 2 | 30 | 560 | Ch 3 |
-| Longbow | Bow (rank C) | 7 | 65 | 0 | 2-3 | 20 | 900 | Ch 8 |
-| Ember | Tome | 5 | 90 | 0 | 1-2 | 40 | 500 | Ch 1 |
-| Blaze | Tome | 8 | 80 | 5 | 1-2 | 30 | 800 | Ch 3 |
-| Inferno | Tome (rank C) | 13 | 70 | 10 | 1-2 | 20 | 1,800 | Ch 14 |
-| Spark | Thunder tome | 4 | 80 | 15 | 1-2 | 40 | 500 | Ch 3 |
-| Thunderbolt | Thunder tome | 7 | 70 | 25 | 1-2 | 30 | 850 | Ch 8 |
-| Stormcall | Thunder tome (rank C) | 11 | 65 | 35 | 1-2 | 20 | 1,800 | Ch 14 |
-| Mend Staff | Staff | heals 10 + Mag | | | 1 | 30 | 600 | Ch 1 |
+| Iron Sword | Sword | 5 | 90 | 0 | 1 | 25 | 460 | Ch 1 |
+| Steel Sword | Sword | 8 | 75 | 0 | 1 | 20 | 600 | Ch 3 |
+| Silver Sword | Sword (rank C) | 13 | 80 | 0 | 1 | 15 | 1,500 | Ch 8 |
+| Keen Sword | Sword (rank C) | 4 | 80 | 25 | 1 | 15 | 1,300 | Ch 14 |
+| Oathblade | Sword, Kael only | 6 | 95 | 10 | 1 | 30 | not sold | Story |
+| Iron Lance | Lance | 7 | 80 | 0 | 1 | 25 | 360 | Ch 1 |
+| Javelin | Lance | 6 | 65 | 0 | 1-2 | 15 | 400 | Ch 1 |
+| Steel Lance | Lance | 10 | 70 | 0 | 1 | 20 | 480 | Ch 3 |
+| Silver Lance | Lance (rank C) | 14 | 75 | 0 | 1 | 15 | 1,200 | Ch 8 |
+| Iron Axe | Axe | 8 | 75 | 0 | 1 | 25 | 270 | Ch 1 |
+| Hand Axe | Axe | 7 | 60 | 0 | 1-2 | 15 | 300 | Ch 1 |
+| Steel Axe | Axe | 11 | 65 | 0 | 1 | 20 | 360 | Ch 3 |
+| Silver Axe | Axe (rank C) | 15 | 70 | 0 | 1 | 15 | 1,000 | Ch 8 |
+| Short Bow | Bow | 6 | 85 | 0 | 2 | 25 | 400 | Ch 1 |
+| Steel Bow | Bow | 9 | 75 | 0 | 2 | 20 | 560 | Ch 3 |
+| Longbow | Bow (rank C) | 7 | 65 | 0 | 2-3 | 15 | 900 | Ch 8 |
+| Ember | Tome | 5 | 90 | 0 | 1-2 | 15 | 500 | Ch 1 |
+| Blaze | Tome | 8 | 80 | 5 | 1-2 | 15 | 800 | Ch 3 |
+| Inferno | Tome (rank C) | 13 | 70 | 10 | 1-2 | 15 | 1,800 | Ch 14 |
+| Spark | Thunder tome | 4 | 80 | 15 | 1-2 | 15 | 500 | Ch 3 |
+| Thunderbolt | Thunder tome | 7 | 70 | 25 | 1-2 | 15 | 850 | Ch 8 |
+| Stormcall | Thunder tome (rank C) | 11 | 65 | 35 | 1-2 | 15 | 1,800 | Ch 14 |
+| Mend Staff | Staff | heals 10 + Mag | | | 1 | 15 | 600 | Ch 1 |
 | Renew Staff | Staff (rank C) | heals 20 + Mag | | | 1 | 15 | 1,200 | Ch 8 |
 | Vulnerary | Potion | heals 10 HP | | | | 3 | 300 | Ch 1 |
 | Elixir | Potion | full heal | | | | 1 | 900 | Ch 3 |
@@ -354,7 +377,8 @@ Fliers move 1 per tile anywhere except walls and doors, ignore terrain bonuses, 
 
 - **Green allies:** computer-controlled, fight the enemy, never join the army; your units can walk through them.
 - **Fog of war** (Ch 5, 19, 21): you see only near your units; thieves and fliers see further.
-- **Thieves** steal unequipped items and open doors and chests without keys.
+- **Thieves** open doors and chests without keys, and can **Steal** from an adjacent enemy who carries something. Pick the item (spare items first, or the weapon in hand) and see the chance before confirming. Chance = 40 + Skill + 4 per point of Speed over the target (minus when slower), halved against bosses, 10-95%; the weapon in hand is half that (5-60%). Success or failure, the thief waits. A full bag sends the loot to the convoy.
+- **Enemy loot:** 1-2 random ordinary enemies per battle carry an item (most often a Vulnerary; also Door / Chest Keys, and from later chapters Elixirs and the odd Master Seal). An enemy below 40% HP drinks its Vulnerary or Elixir instead of attacking, unless it can finish someone off.
 - **Rescue:** a mounted or flying unit carries an adjacent foot ally (-15 Hit and Avoid while carrying) and Drops them on a free tile.
 - **Supports:** pairs that fight side by side build C, B and A bonds: bonus Hit, Avoid and Crit within 3 tiles.
 - **Villages:** visiting heals 10 HP and gives a reward; a village smith (four chapters) restores the visitor's weapons to full uses.
@@ -415,8 +439,8 @@ The game saves on its own, and on Android it resumes a battle exactly where you 
 | Auto End Turn | On (the turn ends once every unit has acted), Off (wait for End Turn) |
 | Battle Scenes | On, Off (at camp) |
 
-- **Save / Load:** three manual save slots, from **Save / Load** at camp (which also has Quit to Title), from **Menu > Save / Load** in battle, and **Load Game** on the title screen. A mid-battle save keeps the exact turn. Each slot shows the chapter, camp or battle turn, and when it was saved (local time); tap a used slot twice to overwrite it or load it. Load also lists the automatic save (**Auto**, read-only), and each used slot has a **Delete** button (tap twice).
-- **Battle buttons:** End Turn, **Next Unit** (jumps to the next unit still to act) and **Menu** sit top right; Menu opens Range, Save / Load, zoom and the minimap. Drag the map a few tiles past any edge to uncover tiles under the buttons (a dimmed, blurred map shows beyond the edge).
+- **Save / Load:** three manual save slots, from **Save / Load** at camp (which also has Quit to Title), from **Menu > Save / Load** in battle, and **Load Game** on the title screen. A mid-battle save keeps the exact turn. Each slot shows the chapter number and name (never how many chapters there are), camp or battle turn, and when it was saved (local time); tap a used slot twice to overwrite it or load it. Load also lists the automatic save (**Auto**, read-only), and each used slot has a **Delete** button (tap twice).
+- **Battle buttons:** End Turn, **Next Unit** (jumps to the next unit still to act) and **Menu** sit top right; Menu opens Range, Objectives, Save / Load, **Back to Title** (asks Yes / No; the battle is saved so Continue resumes that turn; not in Arena bouts), zoom and the minimap. Drag the map a few tiles past any edge to uncover tiles under the buttons (a dimmed, blurred map shows beyond the edge).
 - **Autosave:** before every battle and at the start of every player turn. The last 3 chapters are kept as backups; a damaged save loads the newest one. If the phone closes the app, **Continue (in battle)** on the title screen resumes that turn.
 - **Tips:** the Chapter 1 tutorial and camp tips each show once, ever.
 - **Android:** 18 MB APK, Android 5.0 or newer, installed by sideloading (not on Google Play yet). The phone's volume buttons set the game's music and sound volume.

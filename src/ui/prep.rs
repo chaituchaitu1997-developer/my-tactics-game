@@ -1311,12 +1311,12 @@ impl PrepScreen {
             draw_rectangle_lines(pr.x, pr.y, pr.w, pr.h, 2.0, rgb(240, 200, 120));
             let ptxt = if self.selling && *price == 0 { "Keep".to_string() } else { format!("{} G", price) };
             text_centered(&ptxt, pr.x + pr.w / 2.0, pr.y + pr.h * 0.7, u * 0.78, INK);
-            if input.tapped_in(r) {
-                if sel {
-                    self.shop_confirm(c, &stock);
-                } else {
-                    self.shop_item = k;
-                }
+            // Only the price button buys (or sells); tapping the row just selects it.
+            if input.tapped_in(pr) {
+                self.shop_item = k;
+                self.shop_confirm(c, &stock);
+            } else if input.tapped_in(r) {
+                self.shop_item = k;
             }
         }
 

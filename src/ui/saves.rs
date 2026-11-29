@@ -4,7 +4,7 @@ use macroquad::prelude::*;
 
 use super::storage::{self, SLOTS};
 use super::widgets::*;
-use crate::logic::campaign::{Campaign, CHAPTER_COUNT};
+use crate::logic::campaign::Campaign;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SaveMode {
@@ -108,7 +108,7 @@ impl SaveMenu {
             let label = match &self.auto {
                 Some(i) => {
                     let where_ = i.turn.map_or("camp".to_string(), |t| format!("battle, turn {}", t));
-                    format!("Auto. Ch {}/{} {} ({})", i.chapter + 1, CHAPTER_COUNT, i.title, where_)
+                    format!("Auto. Ch {} {} ({})", i.chapter + 1, i.title, where_)
                 }
                 None => "Auto. Empty".to_string(),
             };
@@ -151,7 +151,7 @@ impl SaveMenu {
                         Some(t) => format!("battle, turn {}", t),
                         None => "camp".to_string(),
                     };
-                    format!("{}. Ch {}/{} {} ({})", n + 1, i.chapter + 1, CHAPTER_COUNT, i.title, where_)
+                    format!("{}. Ch {} {} ({})", n + 1, i.chapter + 1, i.title, where_)
                 }
                 None => format!("{}. Empty", n + 1),
             };
