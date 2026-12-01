@@ -66,6 +66,8 @@ pub struct PrepScreen {
     time: f32,
     /// (chapter, deploy slots, objective, map size) computed once per chapter.
     info: Option<(usize, usize, String, String)>,
+    /// Chapter and its scouting hint (see `Campaign::scout_report`).
+    scout: Option<(usize, Option<String>)>,
     /// Support conversation being shown: (lines, index, time on line).
     convo: Option<(Vec<Line>, usize, f32)>,
     /// Last arena bout's log.
@@ -94,7 +96,7 @@ pub struct PrepScreen {
 
 impl PrepScreen {
     pub fn new() -> PrepScreen {
-        PrepScreen { tab: Tab::Main, unit: 0, item: None, shop_item: 0, shop_tab: 0, selling: false, msg: None, time: 0.0, info: None, convo: None, arena_log: Vec::new(), partner: 1, page: 0, offer: 0, backdrop: None, tip: None, tip_fade: None, saves: None, usable_only: false, arena_offer: None, arena_pick: None, tip_picked: false }
+        PrepScreen { tab: Tab::Main, unit: 0, item: None, shop_item: 0, shop_tab: 0, selling: false, msg: None, time: 0.0, info: None, scout: None, convo: None, arena_log: Vec::new(), partner: 1, page: 0, offer: 0, backdrop: None, tip: None, tip_fade: None, saves: None, usable_only: false, arena_offer: None, arena_pick: None, tip_picked: false }
     }
 
     fn say(&mut self, s: impl Into<String>) {
@@ -297,6 +299,17 @@ impl PrepScreen {
             };
             text(&format!("Side quest: {} ({}){}", q.text(), rw, if done { " - done" } else { "" }), left.x + u, y, u * 0.75, if done { GOOD } else { rgb(190, 214, 255) });
             y += u * 1.0;
+        }
+        // Scouting hint: what the enemy is heavy in, and which shop weapon answers it.
+        if self.scout.as_ref().is_none_or(|s| s.0 != c.chapter) {
+            self.scout = Some((c.chapter, c.scout_report()));
+        }
+        if let Some((_, Some(hint))) = &self.scout {
+            for line in wrap(hint, left.w - u * 2.0, u * 0.72) {
+                text(&line, left.x + u, y, u * 0.72, rgb(250, 204, 70));
+                y += u * 0.9;
+            }
+            y += u * 0.1;
         }
         let best = c.ratings.get(c.chapter).copied().filter(|r| *r != ' ');
         if let Some(r) = best {
@@ -835,6 +848,23 @@ impl PrepScreen {
                             self.say(format!("{} became a {}!", c.army[self.unit].name, p.to.name()));
                         } else {
                             self.say("Needs level 10 or higher.");
+                        }
+                    }
+                }
+                ItemKind::Boost(stat, n) => {
+                    if button(input, col.next(), "Use", ButtonStyle::Primary, u) {
+                        let names = ["HP", c.army[self.unit].pow_label(), "Skl", "Spd", "Lck", "Def", "Res"];
+                        let label = names[stat.min(6)];
+                        let un = &mut c.army[self.unit];
+                        match un.boost(stat, n) {
+                            Some(gain) => {
+                                un.spend(i);
+                                un.hp = un.stats.hp;
+                                super::audio::sfx(super::audio::Sfx::LevelUp);
+                                self.item = None;
+                                self.say(format!("{}: {} +{}!", un.name, label, gain));
+                            }
+                            None => self.say("That stat is already at its limit."),
                         }
                     }
                 }

@@ -1575,6 +1575,17 @@ impl Campaign {
                 u.skill = super::skills::hero_skill(&u.name);
             }
         }
+        // Weapon uses were lowered (29 Nov 2026): items saved before keep at most the new maximum.
+        let cap = |it: &mut Item| it.uses = it.uses.min(it.id.info().uses);
+        for u in self.army.iter_mut() {
+            u.items.iter_mut().for_each(cap);
+        }
+        self.convoy.iter_mut().for_each(cap);
+        if let Some(s) = self.suspended.as_mut() {
+            for u in s.battle.units.iter_mut() {
+                u.items.iter_mut().for_each(cap);
+            }
+        }
     }
 
     /// Camp conversations available now: both speakers in the army and the story far enough.
@@ -1723,6 +1734,7 @@ impl Campaign {
                 ItemKind::Heal(_) => (1, 0),
                 ItemKind::Seal => (2, 0),
                 ItemKind::Key(_) => (3, 0),
+                ItemKind::Boost(s, _) => (4, s as u8),
             };
             (group, sub, it.id as usize, -it.uses)
         };
@@ -2148,11 +2160,14 @@ impl Campaign {
             }
             taken.push(i);
             let roll = (rng.next_u64() % 100) as i32;
+            // From Chapter 9 some carry a slayer weapon they can wield (and will use on you).
+            let slayer = [Armorslayer, Hammer, Horseslayer, WingSpear, WyvernBow].into_iter().find(|id| units[i].can_use(*id));
             let item = match roll {
                 _ if n >= 7 && roll < 4 => MasterSeal,
                 _ if n >= 5 && roll < 16 => Elixir,
                 _ if roll < 26 => DoorKey,
                 _ if roll < 36 => ChestKey,
+                _ if n >= 8 && roll < 46 && slayer.is_some() => slayer.unwrap_or(Vulnerary),
                 _ => Vulnerary,
             };
             units[i].items.push(Item::new(item));
@@ -2199,6 +2214,51 @@ impl Campaign {
         b.fog = def.fog;
         b.biome = biome(self.chapter);
         b
+    }
+
+    /// Camp hint about the next battle: the enemy type it is heavy in (3+ foes, or the
+    /// boss) and the slayer weapons the shop sells against it. None if nothing stands out.
+    pub fn scout_report(&self) -> Option<String> {
+        use super::terrain::MoveType;
+        use ItemId::*;
+        let b = self.battle(0);
+        let foes: Vec<&Unit> = b.units.iter().filter(|u| u.team == Team::Enemy).chain(b.reinforcements.iter().map(|(_, u)| u)).collect();
+        let armour = |u: &Unit| matches!(u.class, Class::Knight | Class::General);
+        let mounted = |u: &Unit| u.class.move_type() == MoveType::Mounted;
+        let flying = |u: &Unit| u.class.is_flying();
+        let dark = |u: &Unit| u.class == Class::Sorcerer || u.weapon().is_some_and(|w| w.element == super::unit::Element::Dark);
+        type Kind<'a> = (&'a str, &'a dyn Fn(&Unit) -> bool, &'a [ItemId]);
+        // (plural, one of them, check, weapons that answer it)
+        let kinds: [Kind; 4] = [
+            ("armoured knights", &armour, &[Armorslayer, Hammer]),
+            ("cavalry", &mounted, &[Horseslayer, WingSpear]),
+            ("fliers", &flying, &[WyvernBow, WingSpear, Gale]),
+            ("dark mages", &dark, &[Lumen]),
+        ];
+        let single = |name: &str| match name {
+            "armoured knights" => "an armoured knight",
+            "cavalry" => "a cavalry rider",
+            "fliers" => "a flier",
+            _ => "a dark mage",
+        };
+        let stock = super::items::shop_for(self.chapter);
+        let mut best: Option<(usize, bool, &str, &[ItemId])> = None;
+        for (name, test, weapons) in kinds {
+            let n = foes.iter().filter(|u| test(u)).count();
+            let boss = foes.iter().any(|u| u.is_boss && test(u));
+            if (n >= 3 || boss) && best.is_none_or(|b| n > b.0) {
+                best = Some((n, boss, name, weapons));
+            }
+        }
+        let (n, boss, name, weapons) = best?;
+        let sold: Vec<&str> = weapons.iter().filter(|w| stock.contains(w)).map(|w| w.name()).collect();
+        let what = if boss && n < 3 { format!("the enemy commander is {}", single(name)) } else { format!("{} {} ahead{}", n, name, if boss { ", their commander among them" } else { "" }) };
+        let tip = match sold.as_slice() {
+            [] => String::new(),
+            [one] => format!(" The shop's {} would help.", one),
+            [rest @ .., last] => format!(" The shop's {} or {} would help.", rest.join(", "), last),
+        };
+        Some(format!("Scouts report {}.{}", what, tip))
     }
 
     /// Support bonds between current army members (missing ones start at zero).
@@ -2312,6 +2372,53 @@ mod tests {
     use super::*;
     use crate::logic::battle::Outcome;
     use std::collections::HashSet;
+
+    #[test]
+    fn slayers_triple_might_against_their_prey() {
+        use crate::logic::combat::effectiveness;
+        let p = Pos::new(0, 0);
+        let knight = Unit::generic("K", Class::Knight, Team::Enemy, 5, &[ItemId::IronLance], p);
+        let cav = Unit::generic("C", Class::Cavalier, Team::Enemy, 5, &[ItemId::IronLance], p);
+        let peg = Unit::generic("P", Class::PegasusKnight, Team::Enemy, 5, &[ItemId::IronLance], p);
+        let sorc = Unit::generic("S", Class::Sorcerer, Team::Enemy, 5, &[ItemId::Gloom], p);
+        let w = |id: ItemId| id.weapon().unwrap();
+        assert_eq!(effectiveness(&w(ItemId::Armorslayer), &knight), 3);
+        assert_eq!(effectiveness(&w(ItemId::Armorslayer), &cav), 1);
+        assert_eq!(effectiveness(&w(ItemId::Hammer), &knight), 3);
+        assert_eq!(effectiveness(&w(ItemId::Horseslayer), &cav), 3);
+        assert_eq!(effectiveness(&w(ItemId::WingSpear), &peg), 3);
+        assert_eq!(effectiveness(&w(ItemId::WingSpear), &cav), 3);
+        assert_eq!(effectiveness(&w(ItemId::Gale), &peg), 3);
+        assert_eq!(effectiveness(&w(ItemId::Lumen), &sorc), 3);
+        assert_eq!(effectiveness(&w(ItemId::WyvernBow), &peg), 4);
+        assert_eq!(effectiveness(&w(ItemId::ShortBow), &peg), 3);
+        assert_eq!(effectiveness(&w(ItemId::IronSword), &knight), 1);
+    }
+
+    #[test]
+    fn stat_boosters_raise_a_stat_up_to_its_cap() {
+        let mut u = Unit::generic("U", Class::Mercenary, Team::Player, 1, &[ItemId::IronSword, ItemId::Speedwing, ItemId::SeraphRobe], Pos::new(0, 0));
+        let spd = u.stats.spd;
+        assert_eq!(u.boost(3, 2), Some(2));
+        assert_eq!(u.stats.spd, spd + 2);
+        let (hp, max) = (u.hp, u.stats.hp);
+        assert_eq!(u.boost(0, 5), Some(5));
+        assert_eq!((u.hp, u.stats.hp), (hp + 5, max + 5), "max HP and current HP both rise");
+        u.stats.spd = 29;
+        assert_eq!(u.boost(3, 2), Some(1), "only up to the cap");
+        assert_eq!(u.boost(3, 2), None, "already capped");
+    }
+
+    #[test]
+    fn camp_scouts_point_to_the_right_shop_weapon() {
+        let mut c = Campaign::new(false);
+        for n in 0..CHAPTER_COUNT {
+            c.chapter = n;
+            if let Some(r) = c.scout_report() {
+                assert!(r.starts_with("Scouts report"), "{}", r);
+            }
+        }
+    }
 
     #[test]
     fn some_enemies_carry_loot() {

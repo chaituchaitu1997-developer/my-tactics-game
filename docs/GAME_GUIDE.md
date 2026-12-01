@@ -12,7 +12,7 @@ Emberfall Tactics is a retro, turn-based tactical RPG with 24 story chapters, bu
 | Platforms | Android 5.0+ (APK, 18 MB), web browser, Mac / Windows / Linux |
 | Length | 24 chapters in 4 acts, plus optional skirmishes and arena bouts |
 | Characters | 23 heroes, 2 allied leaders, 19 bosses, hireable mercenaries |
-| Art | Hand-made portraits and backgrounds; pixel-art maps and font drawn in code |
+| Art | Hand-made portraits and backgrounds; hand-made pixel sprites for Kael (Lord, Highlord), Lancer, Halberdier, Fighter, Warrior and Archer in team colours (blue, red, green); Meadow grass and forest tiles; the rest drawn in code |
 
 Every chapter follows the same loop: a **story scene**, then **camp** (prepare the army), then the **battle**, then a short ending scene. Progress saves automatically before each battle and at the start of every turn.
 
@@ -273,10 +273,10 @@ Inferno and Stormcall need Tome rank C. Ilse starts with Spark; desert sages and
 | Longbow | Bow (rank C) | 7 | 65 | 0 | 2-3 | 15 | 900 | Ch 8 |
 | Ember | Tome | 5 | 90 | 0 | 1-2 | 15 | 500 | Ch 1 |
 | Blaze | Tome | 8 | 80 | 5 | 1-2 | 15 | 800 | Ch 3 |
-| Inferno | Tome (rank C) | 13 | 70 | 10 | 1-2 | 15 | 1,800 | Ch 14 |
+| Inferno | Tome (rank C) | 13 | 70 | 10 | 1-2 | 12 | 1,800 | Ch 14 |
 | Spark | Thunder tome | 4 | 80 | 15 | 1-2 | 15 | 500 | Ch 3 |
 | Thunderbolt | Thunder tome | 7 | 70 | 25 | 1-2 | 15 | 850 | Ch 8 |
-| Stormcall | Thunder tome (rank C) | 11 | 65 | 35 | 1-2 | 15 | 1,800 | Ch 14 |
+| Stormcall | Thunder tome (rank C) | 11 | 65 | 35 | 1-2 | 12 | 1,800 | Ch 14 |
 | Mend Staff | Staff | heals 10 + Mag | | | 1 | 15 | 600 | Ch 1 |
 | Renew Staff | Staff (rank C) | heals 20 + Mag | | | 1 | 15 | 1,200 | Ch 8 |
 | Vulnerary | Potion | heals 10 HP | | | | 3 | 300 | Ch 1 |
@@ -284,6 +284,32 @@ Inferno and Stormcall need Tome rank C. Ilse starts with Spark; desert sages and
 | Door Key | Key | opens a door | | | | 1 | 300 | Ch 3 |
 | Chest Key | Key | opens a chest | | | | 1 | 400 | Ch 3 |
 | Master Seal | Promotion | level 10+ | | | | 1 | 10,000 | Ch 16 (after clearing Ch 15) |
+
+**Slayer weapons** deal triple Might against one kind of foe (the battle preview shows "Effective x3!"). Carry one as a second weapon for the chapters that need it. From Chapter 9, a few enemies carry one too.
+
+| Weapon | Type | Might | Hit | Crit | Range | Uses | Rank | Price (G) | x3 Might against | In shop from |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Armorslayer | Sword | 8 | 80 | 0 | 1 | 18 | D | 1,200 | Knight, General | Ch 4 |
+| Hammer | Axe | 10 | 55 | 0 | 1 | 18 | D | 1,000 | Knight, General | Ch 4 |
+| Horseslayer | Lance | 7 | 70 | 0 | 1 | 16 | D | 1,300 | Cavalier, Paladin | Ch 8 |
+| Gale | Wind tome | 6 | 85 | 10 | 1-2 | 15 | D | 1,200 | Fliers | Ch 10 |
+| Wing Spear | Lance | 9 | 75 | 0 | 1 | 15 | C | 1,800 | Cavalry and fliers | Ch 12 |
+| Wyvern Bow | Bow | 8 | 70 | 0 | 2 | 15 | C | 1,600 | Fliers (x4) | Ch 12 |
+| Lumen | Light tome | 6 | 85 | 5 | 1-2 | 15 | C | 1,400 | Sorcerers and dark magic | Ch 16 |
+
+**Stat boosters** (one use, permanent, up to the stat's cap; use from Items in battle, which ends the unit's turn, or from Army & Items at camp):
+
+| Item | Effect | Price (G) | In shop from |
+| --- | --- | --- | --- |
+| Seraph Robe | +5 max HP | 2,500 | Ch 6 |
+| Goddess Icon | +2 Luck | 2,500 | Ch 6 |
+| Power Ring | +2 Str / Mag | 3,500 | Ch 9 |
+| Secret Book | +2 Skill | 3,000 | Ch 9 |
+| Speedwing | +2 Speed | 3,500 | Ch 9 |
+| Dragonshield | +2 Defence | 3,000 | Ch 9 |
+| Talisman | +2 Resistance | 3,000 | Ch 9 |
+
+**Scout report:** the camp briefing names what the next battle is heavy in (3+ armoured knights, cavalry, fliers or dark mages, or a boss of that kind) and which shop weapon answers it, e.g. "Scouts report the enemy commander is an armoured knight. The shop's Armorslayer or Hammer would help."
 
 Enemy-only weapons: Cleaver (axe), Gloom and Umbra (dark tomes).
 

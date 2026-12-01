@@ -176,3 +176,22 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 - [x] Side quest reminders; reinforcement warning with spawn markers
 - [x] Load Game lists the autosave; Delete for save slots
 - [x] Shop: gold star on upgrades for the selected unit
+- [x] Healer record line: Heals, Kills, Battles, MVP; Status screen stats grid (no bars or growth) and two-tab right panel (Items / Skills & Class)
+- [x] Hire opens at Chapter 5 (camp buttons in unlock order)
+- [x] Battle Menu > Back to Title (battle saved, Continue resumes it); saves no longer show the chapter total
+- [x] Level and max HP update only when the level-up popup shows
+- [x] Shop buys only from the price button
+- [x] Steal by chance (weapon in hand at half the chance); 1-2 enemies per battle carry loot; hurt enemies drink potions
+- [x] Weapon uses lowered (iron 25, steel 20, silver 15, top tomes 12, other tomes and staves 15, Oathblade 30); old saves capped
+- [x] Victory screen names the side-quest reward; village message says whose bag the item went into
+- [x] 7 slayer weapons, 7 stat boosters, camp scout report
+- [x] Art: Kael's hand-made sprites; Meadow grass and forest tiles
+
+## Added 1 Dec 2026
+- [x] docs/SPRITE_BRIEF.md (prompt brief for class sprites) and docs/HANDOVER.md (project handover)
+- [x] Team tinting (blue cloth recoloured to red / green) and class sprite sets: Lancer, Halberdier, Fighter, Warrior, Archer; Kael (Lord) and Highlord; battle close-up uses detailed 128-px frames with a critical strike
+- [ ] Remaining 17 class sprite sets (Mage and Sniper prompts ready)
+- [ ] Decide late-game weapon wear (Chapter 24 runs longer with the new uses)
+- [ ] APK rebuild (version code 11) and emulator check
+- [x] Meadow tiles: mountain, village (2 designs + visited), fort, bridge, drifting water
+- [ ] Castle tiles, then Snow / Autumn / Marsh / Ash / Desert tiles; optional roads, paving, fences, shorelines, arena (docs/ART_SPEC.md section 1)

@@ -8,7 +8,7 @@
 
 use super::rng::Rng;
 use super::terrain::Terrain;
-use super::unit::{Unit, Weapon, WeaponKind};
+use super::unit::{Class, Unit, Weapon, WeaponKind};
 
 pub const TRIANGLE_HIT: i32 = 15;
 pub const TRIANGLE_DMG: i32 = 1;
@@ -93,9 +93,29 @@ pub fn defense_against(u: &Unit, terrain: Terrain, foe_w: &Weapon) -> i32 {
     base + terrain.defense()
 }
 
-/// Bows are deadly against flying units (triple might).
+/// Might multiplier against `foe`: bows triple against fliers; slayer weapons triple
+/// against their prey (the Wyvern Bow quadruples against fliers). 1 = no bonus.
+pub fn effectiveness(w: &Weapon, foe: &Unit) -> i32 {
+    use super::terrain::MoveType;
+    use super::unit::Slay;
+    let flying = foe.class.is_flying();
+    let mounted = foe.class.move_type() == MoveType::Mounted;
+    let bow = if w.kind == WeaponKind::Bow && flying { 3 } else { 1 };
+    let slay = match w.slay {
+        Slay::None => 1,
+        Slay::Armour if matches!(foe.class, Class::Knight | Class::General) => 3,
+        Slay::Horse if mounted => 3,
+        Slay::HorseWing if mounted || flying => 3,
+        Slay::Wing if flying => if w.kind == WeaponKind::Bow { 4 } else { 3 },
+        Slay::Dark if foe.class == Class::Sorcerer || foe.weapon().is_some_and(|fw| fw.element == super::unit::Element::Dark) => 3,
+        _ => 1,
+    };
+    bow.max(slay)
+}
+
+/// True when `w` gets a bonus against `foe` (see `effectiveness`).
 pub fn effective(w: &Weapon, foe: &Unit) -> bool {
-    w.kind == WeaponKind::Bow && foe.class.is_flying()
+    effectiveness(w, foe) > 1
 }
 
 /// Fliers get no terrain bonuses.
@@ -110,7 +130,7 @@ fn terrain_for(u: &Unit, t: Terrain) -> Terrain {
 pub fn damage(a: &Combatant, d: &Combatant) -> i32 {
     match &a.weapon {
         Some(w) => {
-            let bonus = if effective(w, d.unit) { w.might * 2 } else { 0 };
+            let bonus = w.might * (effectiveness(w, d.unit) - 1);
             (attack_power(a.unit, w, d.weapon.as_ref()) + bonus + a.bonus.might - defense_against(d.unit, terrain_for(d.unit, d.terrain), w) - d.bonus.guard).max(0)
         }
         None => 0,

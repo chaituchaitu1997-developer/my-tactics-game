@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::unit::{Element, Weapon, WeaponKind};
+use super::unit::{Element, Slay, Weapon, WeaponKind};
 
 pub const MAX_ITEMS: usize = 5;
 
@@ -40,6 +40,22 @@ pub enum ItemId {
     MasterSeal,
     DoorKey,
     ChestKey,
+    // Slayer weapons (shop): triple might against one kind of foe.
+    Armorslayer,
+    Hammer,
+    Horseslayer,
+    WingSpear,
+    Gale,
+    Lumen,
+    WyvernBow,
+    // Stat boosters (shop): one use, a permanent stat gain.
+    SeraphRobe,
+    PowerRing,
+    SecretBook,
+    Speedwing,
+    GoddessIcon,
+    Dragonshield,
+    Talisman,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -51,6 +67,9 @@ pub enum ItemKind {
     /// Promotes a unit of level 10 or higher.
     Seal,
     Key(KeyKind),
+    /// Permanently raises one stat (index into `Stats::to_array`: 0 HP, 1 Str/Mag,
+    /// 2 Skl, 3 Spd, 4 Lck, 5 Def, 6 Res) by this much, up to its cap.
+    Boost(usize, i32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,12 +90,18 @@ pub struct ItemInfo {
 }
 
 const fn w(name: &'static str, kind: WeaponKind, might: i32, hit: i32, crit: i32, min_range: i32, max_range: i32) -> Weapon {
-    Weapon { name, kind, element: Element::None, might, hit, crit, min_range, max_range }
+    Weapon { name, kind, element: Element::None, might, hit, crit, min_range, max_range, slay: Slay::None }
+}
+
+/// A slayer weapon: `w` with triple might against `slay`.
+const fn slayer(mut wp: Weapon, slay: Slay) -> Weapon {
+    wp.slay = slay;
+    wp
 }
 
 /// A tome of the given element (range 1-2).
 const fn t(name: &'static str, element: Element, might: i32, hit: i32, crit: i32) -> Weapon {
-    Weapon { name, kind: WeaponKind::Magic, element, might, hit, crit, min_range: 1, max_range: 2 }
+    Weapon { name, kind: WeaponKind::Magic, element, might, hit, crit, min_range: 1, max_range: 2, slay: Slay::None }
 }
 
 impl ItemId {
@@ -103,12 +128,12 @@ impl ItemId {
             Longbow => ("Longbow", 15, 900, ItemKind::Weapon(w("Longbow", Bow, 7, 65, 0, 2, 3))),
             Ember => ("Ember", 15, 500, ItemKind::Weapon(t("Ember", Element::Fire, 5, 90, 0))),
             Blaze => ("Blaze", 15, 800, ItemKind::Weapon(t("Blaze", Element::Fire, 8, 80, 5))),
-            Inferno => ("Inferno", 15, 1800, ItemKind::Weapon(t("Inferno", Element::Fire, 13, 70, 10))),
+            Inferno => ("Inferno", 12, 1800, ItemKind::Weapon(t("Inferno", Element::Fire, 13, 70, 10))),
             Spark => ("Spark", 15, 500, ItemKind::Weapon(t("Spark", Element::Thunder, 4, 80, 15))),
             Thunderbolt => ("Thunderbolt", 15, 850, ItemKind::Weapon(t("Thunderbolt", Element::Thunder, 7, 70, 25))),
-            Stormcall => ("Stormcall", 15, 1800, ItemKind::Weapon(t("Stormcall", Element::Thunder, 11, 65, 35))),
+            Stormcall => ("Stormcall", 12, 1800, ItemKind::Weapon(t("Stormcall", Element::Thunder, 11, 65, 35))),
             Gloom => ("Gloom", 15, 0, ItemKind::Weapon(t("Gloom", Element::Dark, 6, 80, 5))),
-            Umbra => ("Umbra", 15, 0, ItemKind::Weapon(t("Umbra", Element::Dark, 14, 85, 10))),
+            Umbra => ("Umbra", 12, 0, ItemKind::Weapon(t("Umbra", Element::Dark, 14, 85, 10))),
             Mend => ("Mend Staff", 15, 600, ItemKind::Weapon(w("Mend Staff", Staff, 10, 100, 0, 1, 1))),
             Renew => ("Renew Staff", 15, 1200, ItemKind::Weapon(w("Renew Staff", Staff, 20, 100, 0, 1, 1))),
             Vulnerary => ("Vulnerary", 3, 300, ItemKind::Heal(10)),
@@ -116,6 +141,20 @@ impl ItemId {
             MasterSeal => ("Master Seal", 1, 2500, ItemKind::Seal),
             DoorKey => ("Door Key", 1, 300, ItemKind::Key(KeyKind::Door)),
             ChestKey => ("Chest Key", 1, 400, ItemKind::Key(KeyKind::Chest)),
+            Armorslayer => ("Armorslayer", 18, 1200, ItemKind::Weapon(slayer(w("Armorslayer", Sword, 8, 80, 0, 1, 1), Slay::Armour))),
+            Hammer => ("Hammer", 18, 1000, ItemKind::Weapon(slayer(w("Hammer", Axe, 10, 55, 0, 1, 1), Slay::Armour))),
+            Horseslayer => ("Horseslayer", 16, 1300, ItemKind::Weapon(slayer(w("Horseslayer", Lance, 7, 70, 0, 1, 1), Slay::Horse))),
+            WingSpear => ("Wing Spear", 15, 1800, ItemKind::Weapon(slayer(w("Wing Spear", Lance, 9, 75, 0, 1, 1), Slay::HorseWing))),
+            Gale => ("Gale", 15, 1200, ItemKind::Weapon(slayer(t("Gale", Element::Wind, 6, 85, 10), Slay::Wing))),
+            Lumen => ("Lumen", 15, 1400, ItemKind::Weapon(slayer(t("Lumen", Element::Light, 6, 85, 5), Slay::Dark))),
+            WyvernBow => ("Wyvern Bow", 15, 1600, ItemKind::Weapon(slayer(w("Wyvern Bow", Bow, 8, 70, 0, 2, 2), Slay::Wing))),
+            SeraphRobe => ("Seraph Robe", 1, 2500, ItemKind::Boost(0, 5)),
+            PowerRing => ("Power Ring", 1, 3500, ItemKind::Boost(1, 2)),
+            SecretBook => ("Secret Book", 1, 3000, ItemKind::Boost(2, 2)),
+            Speedwing => ("Speedwing", 1, 3500, ItemKind::Boost(3, 2)),
+            GoddessIcon => ("Goddess Icon", 1, 2500, ItemKind::Boost(4, 2)),
+            Dragonshield => ("Dragonshield", 1, 3000, ItemKind::Boost(5, 2)),
+            Talisman => ("Talisman", 1, 3000, ItemKind::Boost(6, 2)),
         };
         ItemInfo { name, uses, price, kind }
     }
@@ -137,13 +176,22 @@ impl ItemId {
             ItemKind::Weapon(w) => {
                 let kind = if w.element != Element::None { format!("{} tome", w.element.name()) } else { w.kind.name().to_string() };
                 let rank = super::unit::RANK_NAMES[rank_needed(self)];
-                format!("{} (Rank {}) Mt {} Hit {} Crt {} Rng {}", kind, rank, w.might, w.hit, w.crit, w.range_label())
+                let slay = match (w.slay, w.kind) {
+                    (Slay::None, _) => String::new(),
+                    (Slay::Wing, WeaponKind::Bow) => " x4 vs fliers.".to_string(),
+                    (s, _) => format!(" x3 vs {}.", s.label()),
+                };
+                format!("{} (Rank {}) Mt {} Hit {} Crt {} Rng {}{}", kind, rank, w.might, w.hit, w.crit, w.range_label(), slay)
             }
             ItemKind::Heal(99) => "Fully restores HP.".into(),
             ItemKind::Heal(n) => format!("Restores {} HP.", n),
             ItemKind::Seal => "Promotes a unit of Lv 10+.".into(),
             ItemKind::Key(KeyKind::Door) => "Opens one locked door.".into(),
             ItemKind::Key(KeyKind::Chest) => "Opens one treasure chest.".into(),
+            ItemKind::Boost(stat, n) => {
+                let names = ["max HP", "Str/Mag", "Skill", "Speed", "Luck", "Defence", "Resistance"];
+                format!("Permanently raises {} by {}.", names[stat.min(6)], n)
+            }
         }
     }
 }
@@ -153,7 +201,8 @@ impl ItemId {
 pub fn rank_needed(id: ItemId) -> usize {
     use ItemId::*;
     match id {
-        SilverSword | SilverLance | SilverAxe | Longbow | KeenSword | Inferno | Stormcall | Renew => 2,
+        SilverSword | SilverLance | SilverAxe | Longbow | KeenSword | Inferno | Stormcall | Renew | WingSpear | Lumen | WyvernBow => 2,
+        Armorslayer | Hammer | Horseslayer | Gale => 1,
         _ => 0,
     }
 }
@@ -185,8 +234,26 @@ pub fn shop_for(chapter: usize) -> Vec<ItemId> {
     if chapter >= 2 {
         v.extend([Elixir, SteelSword, SteelLance, SteelAxe, SteelBow, Blaze, Spark, DoorKey, ChestKey]);
     }
+    if chapter >= 3 {
+        v.extend([Armorslayer, Hammer]);
+    }
+    if chapter >= 5 {
+        v.extend([SeraphRobe, GoddessIcon]);
+    }
+    if chapter >= 8 {
+        v.extend([PowerRing, SecretBook, Speedwing, Dragonshield, Talisman]);
+    }
     if chapter >= 7 {
-        v.extend([SilverSword, SilverLance, SilverAxe, Longbow, Thunderbolt, Renew]);
+        v.extend([SilverSword, SilverLance, SilverAxe, Longbow, Thunderbolt, Renew, Horseslayer]);
+    }
+    if chapter >= 9 {
+        v.push(Gale);
+    }
+    if chapter >= 11 {
+        v.extend([WingSpear, WyvernBow]);
+    }
+    if chapter >= 15 {
+        v.push(Lumen);
     }
     if chapter >= 13 {
         v.extend([KeenSword, Inferno, Stormcall]);

@@ -102,6 +102,32 @@ Also optional: promoted versions of heroes (e.g. Kael as a Highlord). The game s
 - Generic soldiers and ally troops (Hollowmere Militia, Sand Riders, Ashen Knights, ...).
 - Hired mercenaries (random names each playthrough).
 
+## Unit sprite sheets (hand-made, added 1 Dec 2026)
+
+Common class sprites drawn with blue cloth; the game recolours them red (enemy) or green (ally). Full status and rules: `docs/ART_SPEC.md` section 2 and `docs/SPRITE_BRIEF.md`.
+
+| Sprite set | Covers | Folder | Status |
+|---|---|---|---|
+| Lord (Kael) | Kael | `assets/units/kael/` | Done |
+| Highlord | Kael after promotion | `assets/units/class_highlord/` | Done |
+| Lancer | Lancer, Soldier | `assets/units/class_lancer/` | Done |
+| Halberdier | promoted Lancer / Soldier | `assets/units/class_halberdier/` | Done |
+| Fighter | Fighter, Brigand | `assets/units/class_fighter/` | Done |
+| Warrior | promoted Fighter / Brigand | `assets/units/class_warrior/` | Done |
+| Archer | Archer | `assets/units/class_archer/` | Done |
+| 17 other classes | | | To make |
+
+## Map tiles (hand-made)
+
+| Tile | File | Status |
+|---|---|---|
+| Meadow grass | `assets/tiles/meadow_ground.png` | Done (29 Nov) |
+| Meadow forest | `assets/tiles/meadow_forest.png` | Done (29 Nov) |
+| Meadow mountain, village in 2 designs (+ visited), fort, bridge, water (8 drifting frames) | `assets/tiles/meadow_*.png` | Done (1 Dec) |
+| Castle and indoor tiles (floor, wall, pillar, gate, door, throne, chest, carpet) | `assets/tiles/castle_*.png` | To make (priority 1) |
+| Other 5 regions (Snow, Autumn, Marsh, Ash, Desert): ground, forest, mountain, village, water | `assets/tiles/<region>_*.png` | To make (priority 2) |
+| Optional: roads, village paving, fences, shorelines, arena | | Optional |
+
 ## Exported game graphics (generated in code)
 
 - `docs/maps` — every chapter map with its starting units; `docs/maps_terrain` — the same 24 maps without characters.

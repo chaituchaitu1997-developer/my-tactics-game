@@ -101,6 +101,8 @@ pub struct HealReport {
 pub enum ItemUse {
     Healed { amount: i32, hp_after: i32 },
     Promoted(Promotion),
+    /// A stat booster: stat index (as in `Stats::to_array`) and the gain.
+    Boosted { stat: usize, gain: i32 },
     Equipped,
     CannotUse,
 }
@@ -500,6 +502,13 @@ impl Battle {
                 ItemUse::Healed { amount, hp_after }
             }
             ItemKind::Key(_) => ItemUse::CannotUse,
+            ItemKind::Boost(stat, n) => match u.boost(stat, n) {
+                Some(gain) => {
+                    u.spend(idx);
+                    ItemUse::Boosted { stat, gain }
+                }
+                None => ItemUse::CannotUse,
+            },
             ItemKind::Seal => {
                 if !u.can_promote() {
                     return ItemUse::CannotUse;

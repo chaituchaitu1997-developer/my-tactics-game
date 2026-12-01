@@ -1,0 +1,131 @@
+# Handover: Emberfall Tactics
+
+Written 1 Dec 2026, for an agent or developer taking over this project. Read this first, then `docs/GAME_GUIDE.md`.
+
+## 1. What it is
+
+**Emberfall Tactics** is an original 2D pixel-art tactics RPG: grid battles, turn-based, with a close-up fight scene.
+- **Content:** a 24-chapter story campaign, plus Skirmish, a Daily Challenge, an Arena, supports, a shop, forge and hiring.
+- **Platforms:** **Android first** (phones), plus a web (WebAssembly) build for quick testing and a desktop build for development.
+- **Stack:** Rust with macroquad 0.4 (miniquad is vendored in `vendor/`), serde for saves. No game engine, and everything is drawn by code except the image assets in `assets/`.
+
+## 2. Working rules (from the owner, must follow)
+
+| Rule | Detail |
+|---|---|
+| **No builds until asked** | Never start a web or APK build until the owner says "build web", "build apk" or similar. Code changes, `cargo test`, clippy, desktop debug runs and balance simulations are fine. |
+| **The owner commits** | Never `git commit` or push. The owner commits by hand. |
+| **Keep both guides in sync** | Every gameplay or UI change updates **both** `docs/GAME_GUIDE.md` and the online Claude Doc "Emberfall Tactics: Game Guide" (https://claude.ai/artifact/2Q1soouTNmid6RiBnr4kxR). Also update `ROADMAP.md` and `docs/ART_TRACKER.md` when relevant. |
+| **Plan first for big changes** | For redesigns or balance changes, show the plan or table first and implement after the owner approves. |
+| **Never reveal the chapter total** | The UI must not show how many chapters there are (e.g. "Ch 5", never "5/24"). |
+| **Mobile first** | Check layouts at phone sizes (see section 5); text must not overlap or be cut off. |
+| **Original content only** | Original names, art and story; no copying of existing games. |
+
+## 3. Code map
+
+| Path | What |
+|---|---|
+| `src/main.rs` | Window setup (`EMBERFALL_WINDOW=WxH` overrides the size for testing), main loop |
+| `src/logic/` | **Game rules, all unit-tested, no drawing** |
+| `logic/campaign.rs` | Chapters, setup, rewards, shop unlocks, arena, daily, skirmish, enemy loot (`give_loot`), scout report, saves upgrade (`upgrade`), balance simulation test |
+| `logic/battle.rs` | Battle state: move, attack, heal, steal, visit, chests, phases, item use |
+| `logic/combat.rs` | Damage, hit, crit, forecast, slayer effectiveness (`effectiveness`) |
+| `logic/unit.rs` | Classes, stats, growth, level up, promotion, records, stat boosters (`boost`) |
+| `logic/items.rs` | Item catalogue (uses, price, stats), shop stock by chapter (`shop_for`), ranks |
+| `logic/ai.rs` | Enemy AI (attack, move, drink a potion when hurt) |
+| `logic/mapgen.rs`, `map.rs`, `terrain.rs`, `pathfinding.rs` | Maps and movement |
+| `logic/stories.rs`, `supports.rs`, `skills.rs` | Dialogue, support bonds, personal skills |
+| `src/ui/` | **Screens and drawing** |
+| `ui/mod.rs` | App and screen switching (title, camp, battle), save and exit handling |
+| `ui/battle_screen.rs` | Battle UI: HUD, menus, effects queue (`Fx`), fight scene, victory screen |
+| `ui/prep.rs` | Camp: briefing, shop, army and items, convoy, forge, hire, arena, deploy |
+| `ui/profile.rs` | Unit Status screen |
+| `ui/gfx.rs` | All code-drawn art: tiles, units, icons, map layers |
+| `ui/sprites.rs` | Hand-made unit sprite sheets and map tiles (`assets/units`, `assets/tiles`) |
+| `ui/portraits.rs` | Portrait and background images (`assets/portraits`, `assets/backgrounds`) |
+| `ui/saves.rs`, `ui/storage.rs` | Save / Load screens and files |
+| `src/debug_script.rs` | Desktop automation and image exports (section 5) |
+| `web/` | Web build output (`emberfall.wasm` + html), served locally |
+| `scripts/` | APK build, web server, portrait and sprite clean-up helpers |
+
+**Saves:**
+- Desktop: `~/.emberfall/` (`save.json` autosave, `save.bak1-3`, `slot1-3.json`, `profile.json`).
+- Android: `/data/data/com.tactics.emberfall/files`.
+- Old saves are brought up to date in `Campaign::upgrade()`.
+
+## 4. Commands
+
+```sh
+cargo test                      # 144 tests, must pass
+cargo clippy                    # must be clean (ignore the vendored miniquad warning)
+cargo run                       # desktop build
+
+# Balance simulation (prints CSV lines: chapter, wins, losses, unfinished, lost units, turns)
+EMBERFALL_SIM_RUNS=20 EMBERFALL_SIM_DIFF=normal EMBERFALL_SIM=1,2,3 \
+  cargo test --release auto_battle_every_chapter -- --ignored --nocapture
+
+# Web (ONLY when the owner asks)
+cargo build --release --target wasm32-unknown-unknown
+cp target/wasm32-unknown-unknown/release/emberfall.wasm web/
+python3 -m http.server 8080 --bind 127.0.0.1    # run inside web/, open http://127.0.0.1:8080
+
+# Android APK (ONLY when the owner asks): Docker via colima
+export DOCKER_HOST=unix://$HOME/.colima/default/docker.sock
+./scripts/build-apk.sh          # writes dist/emberfall.apk; bump version_code in Cargo.toml first
+# If a build is interrupted: stop the containers and make sure Cargo.lock still says "version = 4".
+# Test on the Android emulator AVD "EmberTest" (start it with -gpu host).
+```
+
+## 5. Testing the UI without touching the screen
+
+The desktop build can be scripted:
+
+| Variable | Use |
+|---|---|
+| `EMBERFALL_SCRIPT="60 tap 0.5 0.355; 160 shot camp; 165 quit"` | Frame-numbered taps (screen fractions), screenshots and quit |
+| `EMBERFALL_SHOT_DIR=<dir>` | Where screenshots go |
+| `HOME=<scratch dir>` | Use a throwaway save folder (put a test `save.json` in `<dir>/.emberfall/`) |
+| `EMBERFALL_WINDOW=1600x720` | Phone shapes: 1600x720 is a wide 20:9 phone, 960x540 a small screen |
+| `EMBERFALL_MAPS=<dir>` (+ `EMBERFALL_MAP_UNITS=0`) | Export every chapter map as an image |
+| `EMBERFALL_EXTRA_MAPS=<dir>` | Export the Arena, Skirmish and Daily maps |
+| `EMBERFALL_SPRITE_DIR=<dir>` | Export unit sprites (then `scripts/key-sprites.py`) |
+
+Useful tap points: title **Continue** (0.5, 0.355); camp **Shop** (0.579, 0.362), **Arena** (0.579, 0.553), **Profiles** (0.855, 0.935).
+
+## 6. Current state (1 Dec 2026)
+
+**Builds:**
+- Web: up to date (built 29 Nov 21:14).
+- **APK: out of date.** The last APK is version code 10 (29 Nov 16:02); everything after that is only in the web build.
+
+**Recently added, all in the web build:**
+- Battle: Menu → Back to Title (saves the battle so Continue resumes it); the chapter total is hidden; level and HP now update only when the level-up popup shows.
+- Shop: only the price button buys. 7 slayer weapons (×3 Might against armour, cavalry, fliers or dark magic) and 7 stat boosters. A scout report in the camp briefing.
+- Steal: chance-based, can take the weapon in hand at half the chance, and the thief waits afterwards. 1–2 random enemies per battle carry loot, and hurt enemies drink potions.
+- Weapon uses lowered: iron 25, steel 20, silver 15, top tomes 12, other tomes and staves 15, Oathblade 30.
+- Status screen: two-tab right panel (Items / Skills & Class), stats grid without bars.
+- Victory screen names the side-quest reward. The village message says whose bag the item went into.
+- Art: Kael's hand-made sprites (idle, walk, attack, hit) and Meadow grass and forest tiles.
+
+**Open items:**
+
+| Item | Notes |
+|---|---|
+| APK rebuild and emulator check | When the owner asks; bump `version_code` to 11 |
+| Late-game weapon wear | The sim shows Chapter 24 runs getting longer with the new uses (2 of 10 unfinished). Options offered to the owner: silver back to 20, or more repair villages. Not decided. |
+| Class sprites | Plan: one common set per class in neutral colours, tinted blue, red or green by the game, at 96×96 per frame. **Prompt brief: `docs/SPRITE_BRIEF.md`.** None delivered yet. Team tinting is built (`retint` in `ui/sprites.rs`): class sets are drawn with **blue** cloth, which stays blue for the player and becomes red (enemy) or green (ally). Add a class by dropping its sheets in `assets/units/class_<name>/`, adding it to `SETS` and mapping the class in `for_class`. Done so far: Lancer (+ Soldier), Fighter (+ Brigand), Halberdier, Warrior. **Size rule:** every set is scaled so head-top to feet is about 107 px in the 128-px battle frame (the same as Kael); generated sheets come out at different sizes, so measure and pick the scale per sheet (used so far: Kael 0.39, Lancer 0.44, Fighter 0.38, Halberdier 0.46, Warrior 0.375, Highlord 0.378, Archer 0.398). A hero with an own sheet (Kael) uses it only in the base class; once promoted, the promoted class sheet (or the painted look) is used. |
+| Kael sprite | Done 1 Dec: a detailed battle set (128-px frames, incl. a critical-strike sheet) in `assets/units/kael/battle/`, used when a unit is drawn large; the map uses the 48-px set made from it. `ui/sprites.rs` places every frame by the feet (`Layout`). |
+| Map tiles | Meadow is done (grass, forest, mountain, 2 village designs + visited, fort, bridge, drifting water); art is looked up by region in `art_tile` / `village_art` (`ui/gfx.rs`). Next: castle tiles, then Snow, Autumn, Marsh, Ash, Desert; optional roads, paving, fences, shorelines, arena. Full list with file names: `docs/ART_SPEC.md` section 1. |
+| Not yet seen in a real fight | Steal UI, slayer "Effective x3!" preview, booster use in battle, level-up timing |
+
+## 7. Docs
+
+| File | What |
+|---|---|
+| `docs/GAME_GUIDE.md` | Full player-facing guide: rules, classes, items, shop, modes, controls |
+| `docs/ART_SPEC.md` | All images still needed, sizes, file names, status |
+| `docs/SPRITE_BRIEF.md` | Brief for whoever writes or runs the unit sprite prompts |
+| `docs/ART_TRACKER.md` | Portraits, backgrounds and exported map images |
+| `docs/BALANCE_REPORT.md` | Difficulty simulation results |
+| `ROADMAP.md` | Done and planned work by date |
+| `docs/maps`, `docs/maps_extra`, `docs/maps_terrain`, `docs/sprites` | Exported images for reference |

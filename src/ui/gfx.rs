@@ -587,10 +587,28 @@ fn art_tile(kind: &str) -> Option<Texture2D> {
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Hand-made cottage for the village at (`x`, `y`): one of two designs, chosen by position
+/// so a village always looks the same; `visited` gives the dark, smokeless version.
+fn village_art(x: i32, y: i32, visited: bool) -> Option<Texture2D> {
+    let design = if hash(x, y, 7) % 2 == 0 { "village" } else { "village_b" };
+    art_tile(&format!("{}{}", design, if visited { "_visited" } else { "" })).or_else(|| art_tile(if visited { "village_visited" } else { "village" }))
+}
+
 pub fn draw_terrain(t: Terrain, x: f32, y: f32, size: f32, tx: i32, ty: i32, time: f32, alt: bool) {
     if t == Terrain::Plains {
         if let Some(tex) = art_tile("ground") {
             blit(&tex, x, y, size, size, false, 1.0);
+            return;
+        }
+    }
+    if matches!(t, Terrain::Water | Terrain::Bridge) {
+        if let Some(tex) = art_tile(&format!("water_{}", ((time * 3.0) as i32).rem_euclid(8))) {
+            blit(&tex, x, y, size, size, false, 1.0);
+            if t == Terrain::Bridge {
+                if let Some(b) = art_tile("bridge") {
+                    blit(&b, x, y, size, size, false, 1.0);
+                }
+            }
             return;
         }
     }
@@ -611,9 +629,10 @@ pub fn draw_terrain_icon(t: Terrain, x: f32, y: f32, size: f32, tx: i32, ty: i32
     draw_terrain(t, x, y, size, tx, ty, time, alt);
     let v = (hash(tx, ty, 1) % 4) as u8;
     let tex = match t {
-        Terrain::Village if HOUSE_SPRITES => Some(cached(Key::Tile(202, v, alt as u8, biome() as u8), || paint_house(v, alt).texture(false))),
+        Terrain::Village if HOUSE_SPRITES => Some(village_art(tx, ty, alt).unwrap_or_else(|| cached(Key::Tile(202, v, alt as u8, biome() as u8), || paint_house(v, alt).texture(false)))),
+        Terrain::Fort => art_tile("fort"),
         Terrain::Forest => Some(art_tile("forest").unwrap_or_else(|| cached(Key::Tile(200, v, 0, biome() as u8), || paint_trees(v).texture(false)))),
-        Terrain::Mountain => Some(cached(Key::Tile(201, v, 0, biome() as u8), || paint_mountain(v).texture(false))),
+        Terrain::Mountain => Some(art_tile("mountain").unwrap_or_else(|| cached(Key::Tile(201, v, 0, biome() as u8), || paint_mountain(v).texture(false)))),
         _ => None,
     };
     if let Some(tex) = tex {
@@ -865,7 +884,18 @@ pub fn draw_terrain_map(
         for x in x0..=x1 {
             let t = at(x, y);
             let r = rect(x, y);
-            let ground = if matches!(t, Terrain::Forest | Terrain::Mountain) { Terrain::Plains } else { t };
+            // Hand-made villages and forts stand on the hand-made grass.
+            let on_grass = matches!(t, Terrain::Village | Terrain::Fort) && art_tile("ground").is_some() && art_tile(if t == Terrain::Fort { "fort" } else { "village" }).is_some();
+            let ground = if matches!(t, Terrain::Forest | Terrain::Mountain) || on_grass { Terrain::Plains } else { t };
+            // A bridge runs between the land on either side: turn it when the land is above and below.
+            let wet = |dx: i32, dy: i32| get(x + dx, y + dy).is_none_or(is_wet);
+            if t == Terrain::Bridge && wet(-1, 0) && wet(1, 0) && !(wet(0, -1) && wet(0, 1)) {
+                if let (Some(w), Some(b)) = (art_tile(&format!("water_{}", ((time * 3.0) as i32).rem_euclid(8))), art_tile("bridge")) {
+                    blit(&w, r.x, r.y, r.w, r.h, false, 1.0);
+                    draw_texture_ex(&b, r.x.round(), r.y.round(), WHITE, DrawTextureParams { dest_size: Some(vec2(r.w.round(), r.h.round())), rotation: std::f32::consts::FRAC_PI_2, ..Default::default() });
+                    continue;
+                }
+            }
             draw_terrain(ground, r.x, r.y, r.w, x, y, time, alt(x, y));
         }
     }
@@ -985,14 +1015,34 @@ pub fn draw_terrain_map(
                 }
                 Terrain::Village if HOUSE_SPRITES => {
                     let used = alt(x, y);
-                    let tex = cached(Key::Tile(202, v, used as u8, biome() as u8), || paint_house(v, used).texture(false));
-                    let s = r.w * 1.25;
-                    blit(&tex, r.x - (s - r.w) / 2.0, r.y + r.h - s + r.h * 0.02, s, s, false, 1.0);
+                    if let Some(tex) = village_art(x, y, used) {
+                        // Feet of the cottage on the tile's lower edge, a little wider than the tile.
+                        let s = r.w * 1.1;
+                        let hgt = s * tex.height() / tex.width();
+                        blit(&tex, r.x - (s - r.w) / 2.0, r.y + r.h - hgt + r.h * 0.02, s, hgt, false, 1.0);
+                    } else {
+                        let tex = cached(Key::Tile(202, v, used as u8, biome() as u8), || paint_house(v, used).texture(false));
+                        let s = r.w * 1.25;
+                        blit(&tex, r.x - (s - r.w) / 2.0, r.y + r.h - s + r.h * 0.02, s, s, false, 1.0);
+                    }
+                }
+                Terrain::Fort => {
+                    if let Some(tex) = art_tile("fort") {
+                        let s = r.w * 1.05;
+                        let hgt = s * tex.height() / tex.width();
+                        blit(&tex, r.x - (s - r.w) / 2.0, r.y + r.h - hgt + r.h * 0.03, s, hgt, false, 1.0);
+                    }
                 }
                 Terrain::Mountain => {
-                    let tex = cached(Key::Tile(201, v, 0, biome() as u8), || paint_mountain(v).texture(false));
-                    let s = r.w * 1.5;
-                    blit(&tex, r.x - (s - r.w) / 2.0, r.y + r.h - s + r.h * 0.1, s, s, false, 1.0);
+                    if let Some(tex) = art_tile("mountain") {
+                        let s = r.w * 1.3;
+                        let hgt = s * tex.height() / tex.width();
+                        blit(&tex, r.x - (s - r.w) / 2.0, r.y + r.h - hgt + r.h * 0.08, s, hgt, v % 2 == 1, 1.0);
+                    } else {
+                        let tex = cached(Key::Tile(201, v, 0, biome() as u8), || paint_mountain(v).texture(false));
+                        let s = r.w * 1.5;
+                        blit(&tex, r.x - (s - r.w) / 2.0, r.y + r.h - s + r.h * 0.1, s, s, false, 1.0);
+                    }
                 }
                 _ => {}
             }
@@ -1029,7 +1079,7 @@ const BEARDS: [&str; 11] = ["Malek", "Varga", "Grell", "Thorne", "Aldous", "Toma
 
 impl UnitLook {
     pub fn plain(class: Class, team: Team, weapon: WeaponKind) -> UnitLook {
-        UnitLook { class, team, weapon, boss: false, pale: false, hair: 0, skin: 0, style: Hair::Short, hero: None }
+        UnitLook { class, team, weapon, boss: false, pale: false, hair: 0, skin: 0, style: Hair::Short, hero: super::sprites::for_class(class) }
     }
 
     pub fn of(u: &Unit) -> UnitLook {
@@ -1097,7 +1147,7 @@ impl UnitLook {
         let pale = u.name.starts_with("Pale") || u.name == "Vaelith" || u.name == "Ysolde";
         // Generic soldiers sharing a hero's name (none today) would not borrow the sheet:
         // only player-side heroes use hand-made art.
-        let hero = if u.team != Team::Enemy { super::sprites::has(&u.name) } else { None };
+        let hero = if u.team != Team::Enemy { super::sprites::has(&u.name) } else { None }.or_else(|| super::sprites::for_class(u.class));
         UnitLook { class: u.class, team: u.team, weapon, boss: u.is_boss, pale, hair, skin, style, hero }
     }
 }
@@ -1754,9 +1804,11 @@ pub fn draw_unit_facing(look: UnitLook, x: f32, y: f32, size: f32, done: bool, a
 #[allow(clippy::too_many_arguments)]
 pub fn draw_unit_posed(look: UnitLook, x: f32, y: f32, size: f32, done: bool, alpha: f32, bob: bool, face_left: bool, pose: super::sprites::Pose) {
     if let Some(key) = look.hero {
-        // Promoted units keep the painted look until their own sheet exists.
-        if !look.class.is_promoted() {
-            super::sprites::draw(key, pose, get_time() as f32, x, y, size, face_left, done, alpha);
+        // A hero's own sheet shows the base class: once promoted, the hero switches to the
+        // promoted class's common sheet (if there is one) or the painted look.
+        let key = if look.class.is_promoted() && !key.starts_with("class_") { super::sprites::for_class(look.class) } else { Some(key) };
+        if let Some(key) = key {
+            super::sprites::draw(key, look.team, pose, get_time() as f32, x, y, size, face_left, done, alpha);
             return;
         }
     }
@@ -2213,7 +2265,7 @@ fn draw_settlements(cols: i32, rows: i32, view: (i32, i32, i32, i32), at: &impl 
     }
     // Waving flags on forts.
     for &(fx, fy) in places.iter().filter(|p| at(p.0, p.1) == Terrain::Fort) {
-        if !shown(fx, fy) {
+        if !shown(fx, fy) || art_tile("fort").is_some() {
             continue;
         }
         let r = rect(fx, fy);
@@ -2282,6 +2334,7 @@ pub fn draw_item_icon(id: crate::logic::items::ItemId, x: f32, y: f32, size: f32
         ItemKind::Seal => 22,
         ItemKind::Key(KeyKind::Door) => 23,
         ItemKind::Key(KeyKind::Chest) => 24,
+        ItemKind::Boost(..) => 25,
     };
     let tex = cached(Key::Tile(220, kind, 0, 0), || paint_icon(kind).texture(false));
     blit(&tex, x, y, size, size, false, 1.0);
@@ -2372,6 +2425,14 @@ fn paint_icon(kind: u8) -> Canvas {
             cv.line(6, 6, 12, 12, c);
             cv.set(10, 12, c);
             cv.set(12, 10, c);
+        }
+        25 => {
+            // stat booster: a cut gem on a gold ring
+            cv.disc(7.0, 9.0, 4.0, gold);
+            cv.disc(7.0, 9.0, 2.4, Color::new(0.0, 0.0, 0.0, 0.0));
+            for (x, y, c) in [(7, 2, rgb(170, 230, 255)), (6, 3, rgb(120, 190, 255)), (7, 3, rgb(200, 240, 255)), (8, 3, rgb(90, 150, 240)), (5, 4, rgb(120, 190, 255)), (6, 4, rgb(150, 210, 255)), (7, 4, rgb(120, 190, 255)), (8, 4, rgb(90, 150, 240)), (9, 4, rgb(70, 120, 220)), (6, 5, rgb(90, 150, 240)), (7, 5, rgb(70, 120, 220)), (8, 5, rgb(60, 100, 200))] {
+                cv.set(x, y, c);
+            }
         }
         _ => {
             // gold coin

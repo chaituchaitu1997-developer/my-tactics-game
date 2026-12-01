@@ -66,6 +66,10 @@ pub enum Element {
     Fire,
     Thunder,
     Dark,
+    /// Wind tomes (Gale): strong against fliers.
+    Wind,
+    /// Light tomes (Lumen): strong against dark magic.
+    Light,
 }
 
 impl Element {
@@ -75,6 +79,38 @@ impl Element {
             Element::Fire => "Fire",
             Element::Thunder => "Thunder",
             Element::Dark => "Dark",
+            Element::Wind => "Wind",
+            Element::Light => "Light",
+        }
+    }
+}
+
+/// What a slayer weapon is deadly against (triple might).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slay {
+    None,
+    /// Knights and Generals.
+    Armour,
+    /// Mounted units (Cavaliers, Paladins).
+    Horse,
+    /// Mounted and flying units.
+    HorseWing,
+    /// Flying units.
+    Wing,
+    /// Sorcerers and anyone wielding dark magic.
+    Dark,
+}
+
+impl Slay {
+    /// Short tag for shop and item lists ("x3 vs armour").
+    pub fn label(self) -> &'static str {
+        match self {
+            Slay::None => "",
+            Slay::Armour => "armour",
+            Slay::Horse => "cavalry",
+            Slay::HorseWing => "cavalry and fliers",
+            Slay::Wing => "fliers",
+            Slay::Dark => "dark magic",
         }
     }
 }
@@ -90,6 +126,8 @@ pub struct Weapon {
     pub crit: i32,
     pub min_range: i32,
     pub max_range: i32,
+    /// Slayer weapons deal triple might against this kind of foe.
+    pub slay: Slay,
 }
 
 impl Weapon {
@@ -560,7 +598,7 @@ impl Unit {
     pub fn can_use(&self, id: ItemId) -> bool {
         match id.info().kind {
             ItemKind::Weapon(w) => self.class.can_wield(w.kind) && self.meets_rank(id),
-            ItemKind::Heal(_) | ItemKind::Key(_) => true,
+            ItemKind::Heal(_) | ItemKind::Key(_) | ItemKind::Boost(..) => true,
             ItemKind::Seal => self.class.info().promotes_to.is_some(),
         }
     }
@@ -643,6 +681,23 @@ impl Unit {
         }
         self.items.push(Item::new(id));
         true
+    }
+
+    /// Applies a stat booster: `stat` (as in `Stats::to_array`) rises by `amount`, up to its
+    /// cap; extra max HP is also healed. Returns the gain, or None if already capped.
+    pub fn boost(&mut self, stat: usize, amount: i32) -> Option<i32> {
+        let mut st = self.stats.to_array();
+        let stat = stat.min(6);
+        let gain = (STAT_CAPS[stat] - st[stat]).clamp(0, amount);
+        if gain == 0 {
+            return None;
+        }
+        st[stat] += gain;
+        self.stats = Stats::from_array(st);
+        if stat == 0 {
+            self.hp += gain;
+        }
+        Some(gain)
     }
 
     pub fn can_promote(&self) -> bool {

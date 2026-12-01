@@ -15,54 +15,59 @@ Portraits and the title/camp/shop/tavern backgrounds are already real art (see A
 
 ## 1. Map tiles (priority 1)
 
-The game has **14 terrain types** and **6 regions** (biomes) that recolour the map: Meadow, Autumn, Snow, Desert, Marsh, Ash.
+Updated 1 Dec 2026. Tiles are drawn at about 96 x 96 px, cleaned up and scaled when added; objects (trees, mountains, houses) have a transparent background, while ground and water are seamless textures. Files go in `assets/tiles/<region>_<tile>.png`. A tile without art keeps the code-drawn one. Generating several tiles on one sheet works well; they are cut apart when added.
 
-### 1a. Base ground, per region (6 regions x 3 variants = 18 tiles)
+### 1a. Done (Meadow, in the game)
 
-| File | Size | What |
+| Tile | File | Notes |
 |---|---|---|
-| `tiles/<region>_ground_1.png` ... `_3.png` | 48x48 | Plain ground (grass, autumn grass, snow, sand, marsh mud, ashen dirt), 3 small variations so large areas don't look repeated |
+| Grass | `meadow_ground.png` | seamless |
+| Forest | `meadow_forest.png` | mirrored on every other tile |
+| Mountain | `meadow_mountain.png` | twin snowy peaks, mirrored for variety |
+| Village, 2 designs | `meadow_village.png`, `meadow_village_b.png` | chosen by map position |
+| Village visited, 2 designs | `meadow_village_visited.png`, `meadow_village_b_visited.png` | door closed, dark window, no smoke |
+| Fort | `meadow_fort.png` | stone fort with banners and flag |
+| Bridge | `meadow_bridge.png` | turned automatically for rivers running left-right |
+| Water | `meadow_water_0..7.png` | 8 frames of one seamless texture, slowly drifting |
 
-Regions: `meadow`, `autumn`, `snow`, `desert`, `marsh`, `ash`.
+### 1b. Still needed, priority 1: castle and indoor tiles
 
-### 1b. Terrain on top of the ground (per region where it changes)
+Used in every castle and Seize chapter, in all regions.
 
-| Terrain | Files | Size | Notes |
-|---|---|---|---|
-| Forest | `tiles/<region>_forest_1..3.png` | 48x48 | Tree clusters, transparent around them; 3 variants. Autumn = orange trees, Snow = snowy pines, Desert = palms/cacti, Marsh = reeds/willows, Ash = burnt trees |
-| Mountain | `tiles/<region>_mountain_1..2.png` | 48x48 (may be 48x64, drawn upward) | Rocky peaks, snow-capped in Snow region |
-| Water | `tiles/water_1..4.png` | 48x48 | 4 animation frames (gentle ripple) |
-| Water edges | `tiles/water_edge_*.png` | 48x48 | Shoreline pieces: 4 straight edges + 4 outer corners + 4 inner corners = **12 tiles** |
-| Bridge | `tiles/bridge_h.png`, `bridge_v.png` | 48x48 | Wooden bridge, horizontal and vertical |
-| Village | `tiles/village.png`, `village_visited.png` | 48x48 | Small house; visited version with closed door / no smoke |
-| Fort | `tiles/fort.png` | 48x48 | Small stone fort (heals units) |
-| Road | `tiles/road_*.png` | 48x48 | Dirt path pieces (straight, corner, T, cross) = **6 tiles** (optional, nice for realism) |
-
-### 1c. Castle and indoor tiles
-
-| Terrain | Files | Size | Notes |
-|---|---|---|---|
-| Wall | `tiles/wall_*.png` | 48x48 | Stone castle wall pieces: straight, corner, end, with battlements = **8 tiles** |
-| Floor | `tiles/floor_1..3.png` | 48x48 | Stone floor, 3 variants |
-| Pillar | `tiles/pillar.png` | 48x48 | Marble pillar on floor |
-| Gate | `tiles/gate.png` | 48x48 | Castle gate (open) |
-| Door | `tiles/door.png`, `door_open.png` | 48x48 | Locked door, and opened |
-| Throne | `tiles/throne.png` | 48x48 | Throne with red carpet (Seize target) |
-| Chest | `tiles/chest.png`, `chest_open.png` | 48x48 | Treasure chest, closed and opened |
-| Carpet / banners (decoration) | `tiles/carpet_*.png`, `banner_red.png`, `banner_blue.png` | 48x48 | Optional decoration |
-
-### 1d. Arena (priority 2)
-
-| File | Size | What |
+| Tile | Files | Notes |
 |---|---|---|
-| `tiles/arena_floor_1..3.png` | 48x48 | Wooden planks, 3 variants |
-| `tiles/arena_post.png` | 48x48 | Wooden post with iron bands |
-| `tiles/arena_rail_*.png` | 48x48 | Rail where floor meets stands: 4 sides + 4 corners = **8 tiles** |
-| `tiles/arena_stand_1..3.png` | 48x48 | Empty bench rows (darker for back rows) |
-| `units/crowd_1..8.png` | 24x32 each, 2 frames | 8 spectator types (different clothes/hair), idle 2-frame bob; plus `crowd_cheer_1..8.png` with arms up |
-| `tiles/arena_torch_1..4.png` | 48x48 | Torch, 4 flicker frames |
+| Stone floor | `castle_floor.png` | seamless texture |
+| Castle wall | `castle_wall.png`, `castle_wall_top.png` | plain wall, and wall with battlements |
+| Pillar | `castle_pillar.png` | object standing on the floor |
+| Gate (open) | `castle_gate.png` | object |
+| Door | `castle_door.png`, `castle_door_open.png` | locked and opened |
+| Throne | `castle_throne.png` | the Seize target |
+| Treasure chest | `castle_chest.png`, `castle_chest_open.png` | closed and opened |
+| Red carpet | `castle_carpet.png` | seamless strip |
 
-**Tile count, section 1:** about **110 tiles** (most are small variations).
+### 1c. Still needed, priority 2: the other 5 regions
+
+The fort and bridge are reused everywhere. Each region needs ground, forest and mountain, plus a village where it looks different. Order: Snow, Autumn, Marsh, Ash, Desert.
+
+| Region | Chapters | Ground | Forest | Mountain | Village | Water |
+|---|---|---|---|---|---|---|
+| Snow | 7, 8, 18-20 (5) | snow | snowy pines | snowier peaks | snow-roofed cottage (+ visited) | icy water |
+| Autumn | 9-12 (4) | autumn grass | orange and red trees | reuse Meadow | reuse Meadow | reuse Meadow |
+| Marsh | 4, 5, 21, 22 (4) | muddy grass | reeds and willows | reuse Meadow | stilt hut (+ visited) | reuse Meadow |
+| Ash | 13, 16, 17 (3) | ashen dirt | burnt trees | dark volcanic peak | burnt cottage (+ visited) | reuse Meadow |
+| Desert | 14, 15 (2) | sand | palms and cacti | sandstone rock | adobe house (+ visited) | oasis blue |
+
+About 20 images in total. Files: `snow_ground.png`, `snow_forest.png`, `snow_mountain.png`, `snow_village.png`, `snow_village_visited.png`, `snow_water_0.png`, and the same for the other regions.
+
+### 1d. Optional polish (code-drawn now, looks fine)
+
+| Tile | Files | Notes |
+|---|---|---|
+| Dirt road | `road_straight.png`, `road_corner.png`, `road_t.png`, `road_cross.png`, `road_end.png` | tile edges must line up |
+| Village yard paving | `village_paving.png` | the grey squares around villages |
+| Fence | `fence.png` | the short fences beside villages |
+| Shorelines | `shore_edge.png`, `shore_corner_out.png`, `shore_corner_in.png` | where water meets land; the game turns them for each side |
+| Arena | `arena_floor.png`, `arena_post.png`, `arena_stand.png`, crowd figures | wooden arena (now code-drawn) |
 
 ## 2. Unit sprites (priority 1)
 
@@ -80,6 +85,8 @@ Regions: `meadow`, `autumn`, `snow`, `desert`, `marsh`, `ash`.
 All frames: transparent background, same ground line, character facing right in 3/4 top-down view, small shadow ellipse under the feet, no team colours.
 
 **Files:** `assets/units/class_<class>/idle.png`, `walk.png`, `attack.png`, `hit.png`.
+
+**Prompt brief for the image agent:** `docs/SPRITE_BRIEF.md` (rules, prompt templates, a description and attack motion for every class, hand-back checklist).
 
 ### All classes (26)
 
@@ -130,17 +137,31 @@ All frames: transparent background, same ground line, character facing right in 
 - Promoted classes can reuse the base drawing with better armour or a cape.
 - Bosses use their class sprite tinted red.
 
-### Status
+### Status (updated 1 Dec 2026)
 
-| Sprite set | Status |
-|---|---|
-| Kael (hero, 48x48 frames) | Done: idle, walk, attack, hit |
-| Meadow ground + forest tiles (`assets/tiles/meadow_*.png`) | Done (29 Nov) |
-| 13 base classes | Missing |
-| 11 promoted classes | Missing |
-| Warlord, Sorcerer | Missing |
+Received and in the game. Every set has a map set (48-px frames) and a battle set (`battle/`, 128-px frames, with a critical strike). All are scaled to the same height as Kael.
 
-**Order:** 13 base classes, then 11 promoted, then the 2 boss classes. Until a class has a sprite, the game keeps the current code-drawn one.
+| # | Sprite set | Covers | Source image | Folder | Received |
+|---|---|---|---|---|---|
+| 1 | Lord (Kael's own look) | Kael | Red-Scarf Swordsman Animation Sheet-1.png | `assets/units/kael/` | 1 Dec |
+| 2 | Highlord (Kael promoted, own colours, not tinted) | Kael after promotion | Highlord Knight Pixel Sprite Sheet.png | `assets/units/class_highlord/` | 1 Dec |
+| 3 | Lancer | Lancer, Soldier (all teams) | Chibi Lancer Action Sprite Sheet.png | `assets/units/class_lancer/` | 1 Dec |
+| 4 | Halberdier | Promoted Lancer / Soldier | Chibi Halberdier Sprite Sheet.png | `assets/units/class_halberdier/` | 1 Dec |
+| 5 | Fighter | Fighter, Brigand (all teams) | Chibi Axeman Warrior Sprite Sheet.png | `assets/units/class_fighter/` | 1 Dec |
+| 6 | Warrior | Promoted Fighter / Brigand | Armoured Barbarian Warrior Sprite Sheet.png | `assets/units/class_warrior/` | 1 Dec |
+| 7 | Archer | Archer (all teams) | Chibi Archer RPG Sprite Sheet.png + Golden Arrow_ Archer's Critical Sequence.png (critical row) | `assets/units/class_archer/` | 1 Dec |
+
+Tried and not used: two early Lancer sheets (white cloth could not be team-coloured; sword in hit / critical poses) and a realistic-style Lancer (did not match Kael's chibi style). The first 48-px Kael test set was replaced.
+
+**Still to make:**
+
+| Group | Classes | Notes |
+|---|---|---|
+| Base (7) | Mercenary, Knight, Mage, Cleric, Cavalier, Pegasus Knight, Thief | Mage prompt ready (Orrin); Cleric next (Liese) |
+| Promoted (8) | Sniper, Hero, General, Sage, Bishop, Paladin, Falcon Knight, Rogue | Sniper prompt ready |
+| Boss (2) | Warlord, Sorcerer | |
+
+Until a class has a sprite, the game keeps the current code-drawn one.
 
 ## 3. Battle effects (priority 2)
 

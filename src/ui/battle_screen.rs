@@ -1921,6 +1921,15 @@ impl BattleScreen {
                                 self.inspect = None;
                                 next = Mode::Idle;
                             }
+                            ItemUse::Boosted { stat, gain } => {
+                                let names = ["HP", self.b.units[unit].pow_label(), "Skl", "Spd", "Lck", "Def", "Res"];
+                                self.fx.push_back(Fx::Notice { text: format!("{}: {} +{}!", self.b.units[unit].name, names[stat.min(6)], gain), color: GOOD });
+                                audio::sfx(audio::Sfx::LevelUp);
+                                self.vis_hp[unit] = self.b.units[unit].hp;
+                                self.b.finish_action(unit);
+                                self.inspect = None;
+                                next = Mode::Idle;
+                            }
                             ItemUse::Promoted(p) => {
                                 self.fx.push_back(Fx::Promote { unit, p });
                                 self.b.finish_action(unit);
@@ -1933,6 +1942,7 @@ impl BattleScreen {
                                     ItemKind::Heal(_) => "HP is already full.",
                                     ItemKind::Weapon(_) => "Can't wield that.",
                                     ItemKind::Key(_) => "Stand next to a door or on a chest.",
+                                    ItemKind::Boost(..) => "That stat is already at its limit.",
                                 };
                                 self.fx.push_back(Fx::Notice { text: why.into(), color: DIM });
                             }
@@ -2099,6 +2109,18 @@ impl BattleScreen {
         let dw = d.weapon().map(|w| w.name).unwrap_or("-");
         text_centered(&format!("{} {}", aw, ta), lx, y, u * 0.65, ca);
         text_centered(&format!("{} {}", dw, td), rx, y, u * 0.65, cd);
+        // Slayer weapons (and bows on fliers): flag the multiplied might.
+        let mult = |me: &crate::logic::unit::Unit, foe: &crate::logic::unit::Unit| me.weapon().map_or(1, |w| combat::effectiveness(&w, foe));
+        let (ma, md) = (mult(a, d), mult(d, a));
+        if ma > 1 || md > 1 {
+            y += u * 0.8;
+            if ma > 1 {
+                text_centered(&format!("Effective x{}!", ma), lx, y, u * 0.65, ACCENT);
+            }
+            if md > 1 {
+                text_centered(&format!("Effective x{}!", md), rx, y, u * 0.65, ACCENT);
+            }
+        }
         y += u * 1.3;
 
         let after = |me: &SideForecast, foe: &SideForecast| (me.hp - foe.damage * foe.strikes).max(0);
@@ -2793,6 +2815,7 @@ impl BattleScreen {
             }
             // Hand-made sprites swing on the strike and flinch when struck.
             let pose = match strike {
+                Some((by, _, _, true, ..)) if by == *id && k < impact + 0.25 => crate::ui::sprites::Pose::Crit((k / (impact + 0.25)).min(0.999)),
                 Some((by, ..)) if by == *id && k < impact + 0.25 => crate::ui::sprites::Pose::Attack((k / (impact + 0.25)).min(0.999)),
                 Some((_, target, true, ..)) if target == *id && k > impact && k < impact + 0.35 => crate::ui::sprites::Pose::Hit,
                 _ => crate::ui::sprites::Pose::Idle,
@@ -3181,6 +3204,8 @@ fn spell_colors(el: Element) -> (Color, Color) {
     match el {
         Element::Thunder => (Color::new(1.0, 0.9, 0.2, 0.35), rgb(255, 250, 170)),
         Element::Dark => (Color::new(0.6, 0.2, 0.9, 0.35), rgb(220, 160, 255)),
+        Element::Wind => (Color::new(0.4, 1.0, 0.6, 0.35), rgb(210, 255, 220)),
+        Element::Light => (Color::new(1.0, 1.0, 0.8, 0.4), rgb(255, 255, 240)),
         _ => (Color::new(1.0, 0.5, 0.1, 0.35), rgb(255, 210, 120)),
     }
 }
