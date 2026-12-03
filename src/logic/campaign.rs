@@ -1492,17 +1492,19 @@ pub struct ArenaBout {
 /// tiered spectator stands (walls; the battle screen paints the planks and the crowd).
 pub fn arena_map() -> Map {
     Map::from_rows(&[
-        "###############",
-        "###############",
-        "#####.....#####",
-        "###.........###",
-        "##..P.....P..##",
-        "##...........##",
-        "##..P.....P..##",
-        "###.........###",
-        "#####.....#####",
-        "###############",
-        "###############",
+        "###################",
+        "###################",
+        "#######.....#######",
+        "#####.........#####",
+        "####...........####",
+        "####..P.....P..####",
+        "###.............###",
+        "####..P.....P..####",
+        "####...........####",
+        "#####.........#####",
+        "#######.....#######",
+        "###################",
+        "###################",
     ])
 }
 
@@ -1825,6 +1827,8 @@ impl Campaign {
         let chests: Vec<super::battle::Chest> = chest_spots.into_iter().map(|pos| super::battle::Chest { pos, reward: random_reward(self.chapter, lvl, true, &mut rng), opened: false }).collect();
         self.give_loot(&mut units, seed);
         let mut b = Battle::new(g.map, units, seed, self.permadeath);
+        // Fought in the region the story has reached (snow in winter chapters, and so on).
+        b.biome = biome(self.chapter);
         b.objective = Objective::Rout;
         b.supports = self.support_list();
         b.villages = villages;
@@ -1947,8 +1951,8 @@ impl Campaign {
         mine.alive = true;
         // In the arena the fighter's fall ends the bout (it never costs the unit).
         mine.is_lord = true;
-        mine.pos = Pos::new(3, 5);
-        foe.pos = Pos::new(11, 5);
+        mine.pos = Pos::new(5, 6);
+        foe.pos = Pos::new(13, 6);
         foe.ai = AiMode::Aggressive;
         foe.is_boss = true;
         self.arena_pending = Some(ArenaBout { name: mine.name.clone(), bet });

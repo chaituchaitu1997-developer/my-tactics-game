@@ -1,5 +1,7 @@
 # Art spec: images needed to replace code-drawn graphics
 
+**Ready-made prompts:** `docs/PROMPTS_CLASS_SPRITES.md` (the 17 class sprites still to make) and `docs/PROMPTS_ICONS_FX_UI.md` (item icons, battle effects, interface).
+
 Last updated: 29 Nov 2026.
 
 Portraits and the title/camp/shop/tavern backgrounds are already real art (see ART_TRACKER.md). This list covers everything still drawn by code: map tiles, units on the map, effects, item icons and UI.
@@ -30,7 +32,7 @@ Updated 1 Dec 2026. Tiles are drawn at about 96 x 96 px, cleaned up and scaled w
 | Bridge | `meadow_bridge.png` | turned automatically for rivers running left-right |
 | Water | `meadow_water_0..7.png` | 8 frames of one seamless texture, slowly drifting |
 
-### 1b. Still needed, priority 1: castle and indoor tiles
+### 1b. Castle and indoor tiles: DONE (3 Dec, from "Retro Castle Sprite Sheet Icons.png"; walls darkened so the floor reads clearly)
 
 Used in every castle and Seize chapter, in all regions.
 
@@ -45,21 +47,21 @@ Used in every castle and Seize chapter, in all regions.
 | Treasure chest | `castle_chest.png`, `castle_chest_open.png` | closed and opened |
 | Red carpet | `castle_carpet.png` | seamless strip |
 
-### 1c. Still needed, priority 2: the other 5 regions
+### 1c. The other 5 regions: ALL DONE (3 Dec)
 
 The fort and bridge are reused everywhere. Each region needs ground, forest and mountain, plus a village where it looks different. Order: Snow, Autumn, Marsh, Ash, Desert.
 
 | Region | Chapters | Ground | Forest | Mountain | Village | Water |
 |---|---|---|---|---|---|---|
-| Snow | 7, 8, 18-20 (5) | snow | snowy pines | snowier peaks | snow-roofed cottage (+ visited) | icy water |
-| Autumn | 9-12 (4) | autumn grass | orange and red trees | reuse Meadow | reuse Meadow | reuse Meadow |
-| Marsh | 4, 5, 21, 22 (4) | muddy grass | reeds and willows | reuse Meadow | stilt hut (+ visited) | reuse Meadow |
-| Ash | 13, 16, 17 (3) | ashen dirt | burnt trees | dark volcanic peak | burnt cottage (+ visited) | reuse Meadow |
-| Desert | 14, 15 (2) | sand | palms and cacti | sandstone rock | adobe house (+ visited) | oasis blue |
+| Snow (DONE 3 Dec, "Winter Pixel Art Tileset _.png") | 7, 8, 18-20 (5) | snow | snowy pines | snowier peaks | snow-roofed cottage (+ visited) | icy water |
+| Autumn (DONE 3 Dec: ground, 3 tree clusters, cottage + visited) | 9-12 (4) | autumn grass | orange and red trees | reuse Meadow | reuse Meadow | reuse Meadow |
+| Marsh (DONE 3 Dec: ground, willow, swamp trees, stilt hut + visited) | 4, 5, 21, 22 (4) | muddy grass | reeds and willows | reuse Meadow | stilt hut (+ visited) | reuse Meadow |
+| Ash (DONE 3 Dec: ground, 3 burnt tree sets, volcano, burnt cottage + visited) | 13, 16, 17 (3) | ashen dirt | burnt trees | dark volcanic peak | burnt cottage (+ visited) | reuse Meadow |
+| Desert (DONE 3 Dec: sand, palms, cacti, sandstone rock, adobe house + visited, oasis water) | 14, 15 (2) | sand | palms and cacti | sandstone rock | adobe house (+ visited) | oasis blue |
 
-About 20 images in total. Files: `snow_ground.png`, `snow_forest.png`, `snow_mountain.png`, `snow_village.png`, `snow_village_visited.png`, `snow_water_0.png`, and the same for the other regions.
+About 20 images in total. Until a region has its own art, the fort and bridge use the Meadow art everywhere, and Autumn and Marsh also borrow the Meadow mountain, village and water (`art_tile` in `ui/gfx.rs`). Files: `snow_ground.png`, `snow_forest.png`, `snow_mountain.png`, `snow_village.png`, `snow_village_visited.png`, `snow_water_0.png`, and the same for the other regions.
 
-### 1d. Optional polish (code-drawn now, looks fine)
+### 1d. Optional polish (3 Dec: roads, village paving, fence and a calmer snow ground are DONE; the sand shore pieces were tried and not used, because 1-tile rivers looked boxy, so shorelines stay code-drawn; arena DONE 3 Dec from "Retro Arena Sprite Sheet.png": plank floor, posts, stone stands, torches, two crowd groups that bob and cheer)
 
 | Tile | Files | Notes |
 |---|---|---|

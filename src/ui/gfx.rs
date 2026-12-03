@@ -573,7 +573,25 @@ fn grass_patch(cv: &mut Canvas, v: u8) {
 
 /// `alt` marks a visited village.
 #[allow(clippy::too_many_arguments)]
-/// Hand-made art for this region's ground or forest, if any (see `sprites::tile`).
+/// Hand-made art for this region's tile `kind` ("ground", "forest", "water_3"...), if any.
+/// Regions without their own art borrow Meadow's where it fits: the fort and bridge
+/// everywhere, and the mountain, village and water in Autumn and Marsh.
+/// True when the current region has its own art for `kind` (not borrowed).
+fn region_has(kind: &str) -> bool {
+    super::sprites::tile(&format!("{}_{}", region_name(), kind)).is_some()
+}
+
+fn region_name() -> &'static str {
+    match biome() {
+        Biome::Meadow => "meadow",
+        Biome::Autumn => "autumn",
+        Biome::Snow => "snow",
+        Biome::Desert => "desert",
+        Biome::Marsh => "marsh",
+        Biome::Ash => "ash",
+    }
+}
+
 fn art_tile(kind: &str) -> Option<Texture2D> {
     let region = match biome() {
         Biome::Meadow => "meadow",
@@ -583,18 +601,81 @@ fn art_tile(kind: &str) -> Option<Texture2D> {
         Biome::Marsh => "marsh",
         Biome::Ash => "ash",
     };
-    super::sprites::tile(&format!("{}_{}", region, kind))
+    if let Some(t) = super::sprites::tile(&format!("{}_{}", region, kind)) {
+        return Some(t);
+    }
+    let base = kind.split('_').next().unwrap_or(kind);
+    let borrow = matches!(base, "fort" | "bridge") || (matches!(biome(), Biome::Autumn | Biome::Marsh) && matches!(base, "mountain" | "village" | "water"));
+    if borrow {
+        super::sprites::tile(&format!("meadow_{}", kind))
+    } else {
+        None
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
 /// Hand-made cottage for the village at (`x`, `y`): one of two designs, chosen by position
 /// so a village always looks the same; `visited` gives the dark, smokeless version.
 fn village_art(x: i32, y: i32, visited: bool) -> Option<Texture2D> {
-    let design = if hash(x, y, 7) % 2 == 0 { "village" } else { "village_b" };
-    art_tile(&format!("{}{}", design, if visited { "_visited" } else { "" })).or_else(|| art_tile(if visited { "village_visited" } else { "village" }))
+    let suffix = if visited { "_visited" } else { "" };
+    // The second design only where this region has one of its own (never mix in another
+    // region's cottage).
+    let own_b = region_has("village_b");
+    if own_b && !hash(x, y, 7).is_multiple_of(2) {
+        if let Some(t) = art_tile(&format!("village_b{}", suffix)) {
+            return Some(t);
+        }
+    }
+    art_tile(&format!("village{}", suffix))
 }
 
+/// Draws a whole-tile texture turned clockwise by `quarter` quarter-turns.
+fn blit_turned(tex: &Texture2D, r: Rect, quarter: i32) {
+    draw_texture_ex(
+        tex,
+        r.x.round(),
+        r.y.round(),
+        WHITE,
+        DrawTextureParams { dest_size: Some(vec2(r.w.round(), r.h.round())), rotation: quarter.rem_euclid(4) as f32 * std::f32::consts::FRAC_PI_2, ..Default::default() },
+    );
+}
+
+/// Draws a hand-made object (pillar, chest...) standing on the bottom of the tile box.
+fn blit_object(tex: &Texture2D, x: f32, y: f32, size: f32, scale: f32) {
+    let w = size * scale * tex.width() / 96.0;
+    let h = size * scale * tex.height() / 96.0;
+    blit(tex, x + (size - w) / 2.0, y + size - h - size * 0.02, w, h, false, 1.0);
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn draw_terrain(t: Terrain, x: f32, y: f32, size: f32, tx: i32, ty: i32, time: f32, alt: bool) {
+    // Castle and indoor tiles: hand-made floor and wall, objects standing on the floor.
+    if matches!(t, Terrain::Floor | Terrain::Wall | Terrain::Pillar | Terrain::Throne | Terrain::Chest | Terrain::Door | Terrain::Gate) {
+        if let (Some(floor), Some(wall)) = (super::sprites::tile("castle_floor"), super::sprites::tile("castle_wall")) {
+            if t == Terrain::Wall {
+                blit(&wall, x, y, size, size, false, 1.0);
+                return;
+            }
+            blit(&floor, x, y, size, size, false, 1.0);
+            let object = match t {
+                Terrain::Pillar => Some(("castle_pillar", 1.0)),
+                Terrain::Throne => Some(("castle_throne", 1.0)),
+                Terrain::Chest => Some((if alt { "castle_chest_open" } else { "castle_chest" }, 0.8)),
+                Terrain::Door => Some(("castle_door", 1.0)),
+                Terrain::Gate => Some(("castle_gate", 1.0)),
+                _ => None,
+            };
+            if let Some(tex) = object.and_then(|(n, s)| super::sprites::tile(n).map(|t| (t, s))) {
+                if t == Terrain::Throne {
+                    if let Some(c) = super::sprites::tile("castle_carpet") {
+                        blit(&c, x + size * 0.18, y, size * 0.64, size, false, 1.0);
+                    }
+                }
+                blit_object(&tex.0, x, y, size, tex.1);
+            }
+            return;
+        }
+    }
     if t == Terrain::Plains {
         if let Some(tex) = art_tile("ground") {
             blit(&tex, x, y, size, size, false, 1.0);
@@ -885,7 +966,7 @@ pub fn draw_terrain_map(
             let t = at(x, y);
             let r = rect(x, y);
             // Hand-made villages and forts stand on the hand-made grass.
-            let on_grass = matches!(t, Terrain::Village | Terrain::Fort) && art_tile("ground").is_some() && art_tile(if t == Terrain::Fort { "fort" } else { "village" }).is_some();
+            let on_grass = matches!(t, Terrain::Village | Terrain::Fort) && art_tile(if t == Terrain::Fort { "fort" } else { "village" }).is_some();
             let ground = if matches!(t, Terrain::Forest | Terrain::Mountain) || on_grass { Terrain::Plains } else { t };
             // A bridge runs between the land on either side: turn it when the land is above and below.
             let wet = |dx: i32, dy: i32| get(x + dx, y + dy).is_none_or(is_wet);
@@ -897,6 +978,13 @@ pub fn draw_terrain_map(
                 }
             }
             draw_terrain(ground, r.x, r.y, r.w, x, y, time, alt(x, y));
+            // Battlements along the top edge of a castle wall.
+            if t == Terrain::Wall && !matches!(get(x, y - 1), Some(Terrain::Wall | Terrain::Door | Terrain::Gate)) {
+                if let (Some(top), Some(floor)) = (super::sprites::tile("castle_wall_top"), super::sprites::tile("castle_floor")) {
+                    blit(&floor, r.x, r.y, r.w, r.h, false, 1.0);
+                    blit(&top, r.x, r.y, r.w, r.h, false, 1.0);
+                }
+            }
         }
     }
     // 2. Ground shading: soft light/dark patches spanning several tiles, in the region's colours.
@@ -1002,7 +1090,9 @@ pub fn draw_terrain_map(
             let r = rect(x, y);
             match t {
                 Terrain::Forest => {
-                    if let Some(tex) = art_tile("forest") {
+                    // Up to three tree designs per region, picked by position.
+                    let pick = ["forest", "forest_b", "forest_c"][(hash(x, y, 11) % 3) as usize];
+                    if let Some(tex) = art_tile(pick).or_else(|| art_tile("forest")) {
                         // Hand-made trees: a little taller than the tile, mirrored on some tiles for variety.
                         let s = r.w * 1.15;
                         let hgt = s * tex.height() / tex.width();
@@ -2170,6 +2260,133 @@ pub fn draw_shop(r: Rect, time: f32) {
 }
 
 
+thread_local! {
+    static ROADS: std::cell::RefCell<Option<(u64, RoadSet)>> = const { std::cell::RefCell::new(None) };
+}
+
+type RoadSet = std::rc::Rc<std::collections::HashSet<(i32, i32)>>;
+
+/// Road tiles for the map (see `draw_settlements`), cached by a fingerprint of the map.
+fn road_network(cols: i32, rows: i32, at: &impl Fn(i32, i32) -> Terrain) -> RoadSet {
+    let mut key: u64 = 1469598103934665603;
+    for y in 0..rows {
+        for x in 0..cols {
+            key = (key ^ at(x, y) as u64).wrapping_mul(1099511628211);
+        }
+    }
+    key ^= (cols as u64) << 40 ^ (rows as u64) << 52;
+    if let Some(hit) = ROADS.with(|r| r.borrow().as_ref().filter(|c| c.0 == key).map(|c| c.1.clone())) {
+        return hit;
+    }
+    let inside = |x: i32, y: i32| x >= 0 && y >= 0 && x < cols && y < rows;
+    let mut places = Vec::new();
+    for y in 0..rows {
+        for x in 0..cols {
+            if matches!(at(x, y), Terrain::Village | Terrain::Fort) {
+                places.push((x, y));
+            }
+            // Outer castle gates (open ground on one side) are road ends too.
+            if at(x, y) == Terrain::Gate && [(0, 1), (0, -1), (1, 0), (-1, 0)].iter().any(|(dx, dy)| inside(x + dx, y + dy) && at(x + dx, y + dy) == Terrain::Plains) {
+                places.push((x, y));
+            }
+        }
+    }
+    // Cost of walking a road over a tile (None = no road there).
+    let cost = |x: i32, y: i32| -> Option<u32> {
+        if !inside(x, y) {
+            return None;
+        }
+        match at(x, y) {
+            Terrain::Plains => Some(2),
+            Terrain::Bridge => Some(1),
+            Terrain::Forest => Some(7),
+            Terrain::Village | Terrain::Fort | Terrain::Gate => Some(12),
+            _ => None,
+        }
+    };
+    let route = |a: (i32, i32), b: (i32, i32)| -> Option<Vec<(i32, i32)>> {
+        use std::collections::{BinaryHeap, HashMap};
+        let mut best: HashMap<(i32, i32), u32> = HashMap::new();
+        let mut from: HashMap<(i32, i32), (i32, i32)> = HashMap::new();
+        let mut heap = BinaryHeap::new();
+        best.insert(a, 0);
+        heap.push(std::cmp::Reverse((0u32, a)));
+        let limit = 2 * 3 * ((a.0 - b.0).abs() + (a.1 - b.1).abs()) as u32 + 24;
+        while let Some(std::cmp::Reverse((d, p))) = heap.pop() {
+            if p == b {
+                let mut path = vec![p];
+                let mut q = p;
+                while let Some(&prev) = from.get(&q) {
+                    path.push(prev);
+                    q = prev;
+                }
+                return Some(path);
+            }
+            if d > limit || best.get(&p).is_some_and(|&v| d > v) {
+                continue;
+            }
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let n = (p.0 + dx, p.1 + dy);
+                let c = if n == b { Some(1) } else { cost(n.0, n.1) };
+                let Some(c) = c else { continue };
+                // Places other than the two ends are not walked through.
+                if n != b && matches!(at(n.0, n.1), Terrain::Village | Terrain::Fort | Terrain::Gate) {
+                    continue;
+                }
+                // Slight preference for going straight on keeps the paths tidy.
+                let turn = from.get(&p).map_or(0, |pp| if (p.0 - pp.0, p.1 - pp.1) != (dx, dy) { 1 } else { 0 });
+                let nd = d + c + turn;
+                if best.get(&n).is_none_or(|&v| nd < v) {
+                    best.insert(n, nd);
+                    from.insert(n, p);
+                    heap.push(std::cmp::Reverse((nd, n)));
+                }
+            }
+        }
+        None
+    };
+    let dist = |a: &(i32, i32), b: &(i32, i32)| (a.0 - b.0).abs() + (a.1 - b.1).abs();
+    let mut road = std::collections::HashSet::new();
+    let mut joined = vec![false; places.len()];
+    for start in 0..places.len() {
+        if joined[start] {
+            continue;
+        }
+        joined[start] = true;
+        loop {
+            let mut cands: Vec<(i32, usize, usize)> = Vec::new();
+            for i in (0..places.len()).filter(|&i| joined[i]) {
+                for j in (0..places.len()).filter(|&j| !joined[j]) {
+                    let d = dist(&places[i], &places[j]);
+                    if (2..=12).contains(&d) {
+                        cands.push((d, i, j));
+                    }
+                }
+            }
+            cands.sort();
+            let mut linked = false;
+            for (_, i, j) in cands {
+                if let Some(path) = route(places[i], places[j]) {
+                    for p in path {
+                        if at(p.0, p.1) == Terrain::Plains || at(p.0, p.1) == Terrain::Forest {
+                            road.insert(p);
+                        }
+                    }
+                    joined[j] = true;
+                    linked = true;
+                    break;
+                }
+            }
+            if !linked {
+                break;
+            }
+        }
+    }
+    let road = std::rc::Rc::new(road);
+    ROADS.with(|r| *r.borrow_mut() = Some((key, road.clone())));
+    road
+}
+
 /// Roads between nearby villages and forts, cobbled squares and fences around villages,
 /// a red carpet leading to each throne and banners along castle walls.
 fn draw_settlements(cols: i32, rows: i32, view: (i32, i32, i32, i32), at: &impl Fn(i32, i32) -> Terrain, rect: &impl Fn(i32, i32) -> Rect, time: f32) {
@@ -2186,31 +2403,37 @@ fn draw_settlements(cols: i32, rows: i32, view: (i32, i32, i32, i32), at: &impl 
     }
     let dirt = Color::new(0.72, 0.6, 0.4, 1.0);
     let dirt_d = Color::new(0.56, 0.45, 0.3, 1.0);
-    // Roads: L-shaped paths between places up to 9 tiles apart.
-    let mut road: std::collections::HashSet<(i32, i32)> = std::collections::HashSet::new();
-    for (i, a) in places.iter().enumerate() {
-        for b in places.iter().skip(i + 1) {
-            let d = (a.0 - b.0).abs() + (a.1 - b.1).abs();
-            if !(2..=9).contains(&d) {
-                continue;
-            }
-            let (mut x, mut y) = *a;
-            while x != b.0 {
-                x += (b.0 - x).signum();
-                road.insert((x, y));
-            }
-            while y != b.1 {
-                y += (b.1 - y).signum();
-                road.insert((x, y));
-            }
-        }
-    }
-    let joins = |x: i32, y: i32| road.contains(&(x, y)) || (inside(x, y) && matches!(at(x, y), Terrain::Village | Terrain::Fort | Terrain::Bridge));
-    for &(x, y) in &road {
+    // Roads: a minimum spanning tree of villages, forts and castle gates (links up to 12
+    // tiles), each link following the cheapest open route (around walls, water and
+    // mountains; forests cost more). Cached per map, since it never changes in a battle.
+    let road = road_network(cols, rows, at);
+    let joins = |x: i32, y: i32| road.contains(&(x, y)) || (inside(x, y) && matches!(at(x, y), Terrain::Village | Terrain::Fort | Terrain::Bridge | Terrain::Gate));
+    let grassy = matches!(biome(), Biome::Meadow | Biome::Autumn | Biome::Marsh);
+    let road_art = |n: &str| if grassy { super::sprites::tile(n) } else { None };
+    for &(x, y) in road.iter() {
         if !shown(x, y) || at(x, y) != Terrain::Plains {
             continue;
         }
         let r = rect(x, y);
+        // Hand-made road pieces, chosen and turned by which neighbours join.
+        let (n, e, s, w) = (joins(x, y - 1), joins(x + 1, y), joins(x, y + 1), joins(x - 1, y));
+        let count = [n, e, s, w].iter().filter(|b| **b).count();
+        let piece = match count {
+            4 => Some(("road_cross", 0)),
+            3 => Some(("road_t", if !n { 0 } else if !e { 1 } else if !s { 2 } else { 3 })),
+            2 if (n && s) || (e && w) => Some(("road_straight", if n { 1 } else { 0 })),
+            // corner art joins left and top; quarter-turns clockwise: N+E, E+S, S+W
+            2 => Some(("road_corner", if n && w { 0 } else if n && e { 1 } else if e && s { 2 } else { 3 })),
+            // dead end (art opens to the left): W, N, E, S
+            1 => Some(("road_end", if w { 0 } else if n { 1 } else if e { 2 } else { 3 })),
+            _ => None,
+        };
+        if let Some((name, q)) = piece {
+            if let Some(tex) = road_art(name) {
+                blit_turned(&tex, r, q);
+                continue;
+            }
+        }
         let k = r.w * 0.32;
         let (cx, cy, cw) = (r.x + k, r.y + k, r.w - k * 2.0);
         draw_rectangle(cx, cy, cw, cw, dirt);
@@ -2239,6 +2462,16 @@ fn draw_settlements(cols: i32, rows: i32, view: (i32, i32, i32, i32), at: &impl 
                 continue;
             }
             let r = rect(x, y);
+            if let (true, Some(p)) = (dx == 0 || dy == 0, super::sprites::tile("village_paving")) {
+                blit(&p, r.x, r.y, r.w, r.h, false, 1.0);
+                continue;
+            }
+            if let (false, Some(f)) = (dx == 0 || dy == 0, super::sprites::tile("fence")) {
+                let fh = r.w * f.height() / f.width();
+                let fy = if dy > 0 { r.y + r.h * 0.8 } else { r.y + r.h * 0.3 };
+                blit(&f, r.x, fy - fh, r.w, fh, false, 1.0);
+                continue;
+            }
             if dx == 0 || dy == 0 {
                 // cobbles
                 let n = 4;
@@ -2311,7 +2544,10 @@ fn draw_settlements(cols: i32, rows: i32, view: (i32, i32, i32, i32), at: &impl 
                         _ => break,
                     }
                 }
-                if on {
+                if on && super::sprites::tile("castle_carpet").is_some() {
+                    let c = super::sprites::tile("castle_carpet").unwrap();
+                    blit(&c, r.x + r.w * 0.18, r.y, r.w * 0.64, r.h, false, 1.0);
+                } else if on {
                     draw_rectangle(r.x + r.w * 0.18, r.y, r.w * 0.64, r.h, Color::new(0.62, 0.1, 0.12, 1.0));
                     draw_rectangle(r.x + r.w * 0.18, r.y, r.w * 0.06, r.h, Color::new(0.9, 0.72, 0.3, 1.0));
                     draw_rectangle(r.x + r.w * 0.76, r.y, r.w * 0.06, r.h, Color::new(0.9, 0.72, 0.3, 1.0));

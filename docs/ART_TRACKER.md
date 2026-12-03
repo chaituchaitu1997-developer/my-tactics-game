@@ -124,13 +124,19 @@ Common class sprites drawn with blue cloth; the game recolours them red (enemy) 
 | Meadow grass | `assets/tiles/meadow_ground.png` | Done (29 Nov) |
 | Meadow forest | `assets/tiles/meadow_forest.png` | Done (29 Nov) |
 | Meadow mountain, village in 2 designs (+ visited), fort, bridge, water (8 drifting frames) | `assets/tiles/meadow_*.png` | Done (1 Dec) |
-| Castle and indoor tiles (floor, wall, pillar, gate, door, throne, chest, carpet) | `assets/tiles/castle_*.png` | To make (priority 1) |
-| Other 5 regions (Snow, Autumn, Marsh, Ash, Desert): ground, forest, mountain, village, water | `assets/tiles/<region>_*.png` | To make (priority 2) |
-| Optional: roads, village paving, fences, shorelines, arena | | Optional |
+| Castle and indoor tiles (floor, wall, pillar, gate, door, throne, chest, carpet) | `assets/tiles/castle_*.png` | Done (3 Dec) |
+| Snow: ground, pines, mountain, cottage (+ visited), icy water, frozen bridge | `assets/tiles/snow_*.png` | Done (3 Dec) |
+| Autumn: ground, 3 tree clusters (mixed by position), cottage (+ visited) | `assets/tiles/autumn_*.png` | Done (3 Dec) |
+| Marsh: ground, willow + swamp trees, stilt hut (+ visited), murky water (Meadow water tinted) | `assets/tiles/marsh_*.png` | Done (3 Dec) |
+| Ash: ground, 3 burnt tree sets, volcano, burnt cottage (+ visited) | `assets/tiles/ash_*.png` | Done (3 Dec) |
+| Desert: sand, palms + cacti, sandstone rock, adobe house (+ visited), oasis water | `assets/tiles/desert_*.png` | Done (3 Dec) |
+| Roads (straight, corner, T, cross; grassy regions), village paving, fence; calmer snow ground | `assets/tiles/road_*.png`, `village_paving.png`, `fence.png`, `snow_ground.png` | Done (3 Dec) |
+| Arena: floor, post, stands, torch, 2 crowd groups | `assets/tiles/arena_*.png` | Done (3 Dec) |
+| Shorelines | | Tried, not used (code-drawn edge kept) |
 
 ## Exported game graphics (generated in code)
 
-- `docs/maps` — every chapter map with its starting units; `docs/maps_terrain` — the same 24 maps without characters.
-- `docs/maps_extra` — the maps outside the story: `arena.png` (wooden floor, crowd in the stands), sample skirmish maps (`skirmish_early_*`, `skirmish_late_*`; a new random map every skirmish) and the Daily Challenge for the export date at three chapters (`daily_<date>_chNN.png`; it changes daily and with chapter and difficulty).
+- `docs/maps` — every chapter map with its starting units (re-exported 3 Dec 2026 with all hand-made tiles and sprites; `all_maps.png` shows all 24); `docs/maps_terrain` — the same 24 maps without characters.
+- `docs/maps_extra` — the maps outside the story: `arena.png` (oval wooden floor, barrier wall with torches and two gates, crowd in the stands), sample skirmish maps (`skirmish_early_*`, `skirmish_late_*`; a new random map every skirmish) and the Daily Challenge for the export date at three chapters (`daily_<date>_chNN.png`; it changes daily and with chapter and difficulty). Skirmish and Daily maps use the region of the chapter the story has reached.
 - `docs/sprites` — every map sprite drawn by the game: 26 classes x 3 teams (player blue, enemy red, ally green), 78 transparent PNGs named `<class>_<team>.png`.
 - Re-export: `EMBERFALL_EXTRA_MAPS=docs/maps_extra cargo run --release`, `EMBERFALL_MAPS=docs/maps_terrain EMBERFALL_MAP_UNITS=0 cargo run --release`, and `EMBERFALL_SPRITE_DIR=docs/sprites cargo run --release` then `python3 scripts/key-sprites.py docs/sprites`.

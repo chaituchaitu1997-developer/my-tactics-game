@@ -194,4 +194,13 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 - [ ] Decide late-game weapon wear (Chapter 24 runs longer with the new uses)
 - [ ] APK rebuild (version code 11) and emulator check
 - [x] Meadow tiles: mountain, village (2 designs + visited), fort, bridge, drifting water
-- [ ] Castle tiles, then Snow / Autumn / Marsh / Ash / Desert tiles; optional roads, paving, fences, shorelines, arena (docs/ART_SPEC.md section 1)
+- [x] Castle tiles (floor, wall + battlements, carpet, pillar, throne, gate, door, chest + opened)
+- [x] Snow tiles
+- [x] Autumn tiles
+- [x] Marsh tiles
+- [x] Ash tiles
+- [x] Desert tiles: every region now has hand-made map tiles
+- [x] Optional tiles: roads, village paving, fences, calmer snow, arena (floor, posts, stands, torches, crowd)
+- [x] Map review (3 Dec): roads now join villages and forts with one path each (no more ladder-like parallel roads); Skirmish and Daily battles use the current chapter's region (they were always Meadow); docs map images re-exported with and without units
+- [x] Roads rebuilt (3 Dec): routed around walls, water and mountains, crossing bridges and leading to castle gates; all road shapes made from the one straight piece, so they join without seams; dead-end piece added
+- [x] Arena redesigned (3 Dec): larger oval floor, a stone barrier wall with a rail, torches and an entrance gate on each side, crowd only in the stands behind the wall with empty seats

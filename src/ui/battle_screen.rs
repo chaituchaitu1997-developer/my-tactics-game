@@ -3240,6 +3240,10 @@ fn mini_color(t: Terrain, biome: crate::logic::terrain::Biome) -> Color {
 /// Arena look: an oval wooden floor (worn in the middle, sawdust in the cracks) with
 /// a rail, posts for cover, and tiered stands packed with spectators (hair, shirts,
 /// some waving banners) and torches at the bends. The crowd cheers during fights.
+fn blit_tile(tex: &Texture2D, r: Rect) {
+    draw_texture_ex(tex, r.x.round(), r.y.round(), WHITE, DrawTextureParams { dest_size: Some(vec2(r.w.ceil() + 1.0, r.h.ceil() + 1.0)), ..Default::default() });
+}
+
 pub fn paint_arena(m: &crate::logic::map::Map, visible: (i32, i32, i32, i32), tile: impl Fn(i32, i32) -> Rect, time: f32, fighting: bool) {
     let (vx0, vy0, vx1, vy1) = visible;
     let hash = |x: i32, y: i32, k: u32| -> u32 {
@@ -3284,6 +3288,56 @@ pub fn paint_arena(m: &crate::logic::map::Map, visible: (i32, i32, i32, i32), ti
             let r = tile(x, y);
             let px = r.w / 16.0;
             let t = m.at(Pos::new(x, y));
+            let art = |n: &str| crate::ui::sprites::tile(n);
+            if let (Terrain::Wall, Some(stand), Some(ca), Some(cb), Some(wall)) = (t, art("arena_stand"), art("arena_crowd_a"), art("arena_crowd_b"), art("castle_wall")) {
+                let wall_tile = [(0, 1), (0, -1), (1, 0), (-1, 0)].iter().any(|(dx, dy)| !is_stand(x + dx, y + dy));
+                let d = if wall_tile { 1 } else { (depth(x, y)).max(2) };
+                if d == 1 {
+                    // The barrier wall ringing the floor: stone, a wooden rail on top, torches
+                    // every few tiles and an entrance gate at each end of the long axis.
+                    draw_texture_ex(&wall, r.x.round(), r.y.round(), Color::new(0.82, 0.78, 0.74, 1.0), DrawTextureParams { dest_size: Some(vec2(r.w.ceil() + 1.0, r.h.ceil() + 1.0)), ..Default::default() });
+                    draw_rectangle(r.x, r.y, r.w + 1.0, r.h * 0.12, rgb(120, 80, 44));
+                    draw_rectangle(r.x, r.y + r.h * 0.12, r.w + 1.0, r.h * 0.04, rgb(70, 44, 24));
+                    let mid_row = m.height / 2;
+                    // Gates where the middle row of the floor meets the wall, left and right.
+                    // Torches placed the same on all four sides (mirrored).
+                    let (mx, my) = (x.min(m.width - 1 - x), y.min(m.height - 1 - y));
+                    let torch_here = (mx * 3 + my * 5) % 3 == 0 && hash(mx, my, 31) % 2 == 0;
+                    let gate = y == mid_row && (!is_stand(x + 1, y) && is_stand(x - 1, y) || !is_stand(x - 1, y) && is_stand(x + 1, y));
+                    if gate {
+                        if let Some(g) = art("castle_gate") {
+                            let gh = r.h * 0.95;
+                            let gw = gh * g.width() / g.height();
+                            draw_texture_ex(&g, (r.x + (r.w - gw) / 2.0).round(), (r.y + r.h - gh).round(), WHITE, DrawTextureParams { dest_size: Some(vec2(gw.round(), gh.round())), ..Default::default() });
+                        }
+                    } else if torch_here {
+                        if let Some(torch) = art("arena_torch") {
+                            let th = r.h * 0.8;
+                            let tw = th * torch.width() / torch.height();
+                            let flick = (time * 13.0 + x as f32).sin() * 0.5 + 0.5;
+                            draw_circle(r.x + r.w * 0.5, r.y + r.h * 0.25, r.w * (0.5 + 0.06 * flick), Color::new(1.0, 0.6, 0.2, 0.16));
+                            draw_texture_ex(&torch, (r.x + (r.w - tw) / 2.0).round(), (r.y + r.h * 0.08).round(), WHITE, DrawTextureParams { dest_size: Some(vec2(tw.round(), th.round())), ..Default::default() });
+                        }
+                    }
+                    continue;
+                }
+                // Stands behind the wall: stone steps, darker further back, about two thirds
+                // of the seats taken; the crowd bobs, and cheers harder during a fight.
+                let dim = [1.0, 0.92, 0.8, 0.68][(d as usize - 1).min(3)];
+                draw_texture_ex(&stand, r.x.round(), r.y.round(), Color::new(dim, dim, dim, 1.0), DrawTextureParams { dest_size: Some(vec2(r.w.ceil() + 1.0, r.h.ceil() + 1.0)), ..Default::default() });
+                let h = hash(x, y, 10);
+                if h % 3 == 0 {
+                    continue;
+                }
+                let crowd = if (h >> 3) % 2 == 0 { &ca } else { &cb };
+                let phase = (h % 628) as f32 / 100.0;
+                let bob = (time * if fighting { 9.0 } else { 2.5 } + phase).sin().max(0.0) * r.h * if fighting { 0.06 } else { 0.025 };
+                let cw = r.w * 0.96;
+                let ch = cw * crowd.height() / crowd.width();
+                let c = dim.max(0.7);
+                draw_texture_ex(crowd, (r.x + r.w * 0.02).round(), (r.y + r.h * 0.95 - ch - bob).round(), Color::new(c, c, c, 1.0), DrawTextureParams { dest_size: Some(vec2(cw.round(), ch.round())), flip_x: (h >> 5) % 2 == 0, ..Default::default() });
+                continue;
+            }
             if t == Terrain::Wall {
                 let d = depth(x, y);
                 let dim = [1.0, 0.86, 0.72, 0.6][(d as usize - 1).min(3)];
@@ -3344,6 +3398,33 @@ pub fn paint_arena(m: &crate::logic::map::Map, visible: (i32, i32, i32, i32), ti
                         let c = banners[((h >> 3) % banners.len() as u32) as usize];
                         draw_triangle(vec2(pole_x, base - th - px * 8.0), vec2(pole_x, base - th - px * 5.0), vec2(pole_x + px * 5.0, base - th - px * 6.5 + wave), c);
                     }
+                }
+            } else if let Some(floor) = art("arena_floor") {
+                blit_tile(&floor, r);
+                if t == Terrain::Pillar {
+                    if let Some(post) = art("arena_post") {
+                        let ph = r.h * 0.95;
+                        let pw = ph * post.width() / post.height();
+                        draw_rectangle(r.x + (r.w - pw) / 2.0 + 3.0, r.y + r.h * 0.1, pw, ph * 0.9, Color::new(0.0, 0.0, 0.0, 0.3));
+                        draw_texture_ex(&post, (r.x + (r.w - pw) / 2.0).round(), (r.y + r.h * 0.02).round(), WHITE, DrawTextureParams { dest_size: Some(vec2(pw.round(), ph.round())), ..Default::default() });
+                    }
+                }
+                let th = (r.w * 0.09).max(2.0);
+                let rail = rgb(150, 98, 52);
+                let dark = Color::new(0.0, 0.0, 0.0, 0.25);
+                if is_stand(x, y - 1) {
+                    draw_rectangle(r.x, r.y + th, r.w + 1.0, th, dark);
+                    draw_rectangle(r.x, r.y, r.w + 1.0, th, rail);
+                }
+                if is_stand(x, y + 1) {
+                    draw_rectangle(r.x, r.y + r.h - th, r.w + 1.0, th, rail);
+                }
+                if is_stand(x - 1, y) {
+                    draw_rectangle(r.x + th, r.y, th, r.h + 1.0, dark);
+                    draw_rectangle(r.x, r.y, th, r.h + 1.0, rail);
+                }
+                if is_stand(x + 1, y) {
+                    draw_rectangle(r.x + r.w - th, r.y, th, r.h + 1.0, rail);
                 }
             } else {
                 // Floor: four boards per tile, sawdust, worn towards the middle.

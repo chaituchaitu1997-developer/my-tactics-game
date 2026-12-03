@@ -115,7 +115,7 @@ Useful tap points: title **Continue** (0.5, 0.355); camp **Shop** (0.579, 0.362)
 | Late-game weapon wear | The sim shows Chapter 24 runs getting longer with the new uses (2 of 10 unfinished). Options offered to the owner: silver back to 20, or more repair villages. Not decided. |
 | Class sprites | Plan: one common set per class in neutral colours, tinted blue, red or green by the game, at 96×96 per frame. **Prompt brief: `docs/SPRITE_BRIEF.md`.** None delivered yet. Team tinting is built (`retint` in `ui/sprites.rs`): class sets are drawn with **blue** cloth, which stays blue for the player and becomes red (enemy) or green (ally). Add a class by dropping its sheets in `assets/units/class_<name>/`, adding it to `SETS` and mapping the class in `for_class`. Done so far: Lancer (+ Soldier), Fighter (+ Brigand), Halberdier, Warrior. **Size rule:** every set is scaled so head-top to feet is about 107 px in the 128-px battle frame (the same as Kael); generated sheets come out at different sizes, so measure and pick the scale per sheet (used so far: Kael 0.39, Lancer 0.44, Fighter 0.38, Halberdier 0.46, Warrior 0.375, Highlord 0.378, Archer 0.398). A hero with an own sheet (Kael) uses it only in the base class; once promoted, the promoted class sheet (or the painted look) is used. |
 | Kael sprite | Done 1 Dec: a detailed battle set (128-px frames, incl. a critical-strike sheet) in `assets/units/kael/battle/`, used when a unit is drawn large; the map uses the 48-px set made from it. `ui/sprites.rs` places every frame by the feet (`Layout`). |
-| Map tiles | Meadow is done (grass, forest, mountain, 2 village designs + visited, fort, bridge, drifting water); art is looked up by region in `art_tile` / `village_art` (`ui/gfx.rs`). Next: castle tiles, then Snow, Autumn, Marsh, Ash, Desert; optional roads, paving, fences, shorelines, arena. Full list with file names: `docs/ART_SPEC.md` section 1. |
+| Map tiles | Meadow is done (grass, forest, mountain, 2 village designs + visited, fort, bridge, drifting water); art is looked up by region in `art_tile` / `village_art` (`ui/gfx.rs`). All 6 regions, castle tiles, roads, paving, fences and the arena are done (3 Dec); shorelines stay code-drawn on purpose. Full list with file names: `docs/ART_SPEC.md` section 1. |
 | Not yet seen in a real fight | Steal UI, slayer "Effective x3!" preview, booster use in battle, level-up timing |
 
 ## 7. Docs
@@ -124,6 +124,8 @@ Useful tap points: title **Continue** (0.5, 0.355); camp **Shop** (0.579, 0.362)
 |---|---|
 | `docs/GAME_GUIDE.md` | Full player-facing guide: rules, classes, items, shop, modes, controls |
 | `docs/ART_SPEC.md` | All images still needed, sizes, file names, status |
+| `docs/PROMPTS_CLASS_SPRITES.md` | Ready prompts for the 17 class sprite sheets still to make |
+| `docs/PROMPTS_ICONS_FX_UI.md` | Ready prompts for item icons (48), battle effects (14 strips) and interface pieces |
 | `docs/SPRITE_BRIEF.md` | Brief for whoever writes or runs the unit sprite prompts |
 | `docs/ART_TRACKER.md` | Portraits, backgrounds and exported map images |
 | `docs/BALANCE_REPORT.md` | Difficulty simulation results |

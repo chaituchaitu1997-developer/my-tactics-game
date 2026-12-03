@@ -428,7 +428,7 @@ Between chapters the army rests at camp: units heal fully, and new facilities op
 | Supports | Ch 1 | Read bond conversations as they unlock |
 | Talks | Ch 2 | 12 short camp conversations; each strengthens that pair's bond |
 | Profiles | Ch 1 | Stats, growth rates, weapon ranks, skill and bonds of every unit |
-| Skirmish | Ch 3 | One optional battle per camp for EXP and gold |
+| Skirmish | Ch 3 | One optional battle per camp for EXP and gold, on a new random map in the region the story has reached |
 | Daily Challenge | Ch 3 | A tougher skirmish, the same map for everyone that day; winning pays 1,000 G + 150 per army level and an Elixir, once a day; win on consecutive days for a streak bonus (Elixir on day 3, Master Seal on day 7, then the week repeats) (retry freely if lost). Villages and chests in skirmishes and Daily Challenges give random rewards suited to the chapter |
 | Arena | Ch 3 | Pick a fighter, then one of three gladiators: Easy (2 levels weaker, 60% bet), Even, or Hard (2 levels stronger, 160% bet). Arena ranks: Bronze (0-2 wins), Silver (3-5: +2 levels, 1.5x bets), Gold (6+: +4 levels, 2x bets), shown on the Status screen. See the fighters face each other and choose Yes or No; then play the 1-on-1 bout yourself on an oval wooden arena floor with posts for cover, ringed by tiered stands, torches and a cheering crowd. Win: double the bet back. Lose: only the bet is lost (the fighter is never killed). After a win the crowd throws flowers |
 | Forge | Ch 7 | Upgrade a weapon up to +5 |
