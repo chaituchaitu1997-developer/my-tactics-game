@@ -300,6 +300,11 @@ pub fn gradient(r: Rect, top: Color, bottom: Color) {
 /// and a thin gold inner line with corner studs.
 pub fn window(r: Rect, alpha: f32) {
     let a = alpha;
+    // Hand-made frame: gold corners fixed, blue middle stretched.
+    let corner = (r.w.min(r.h) * 0.12).clamp(10.0, 28.0);
+    if super::sprites::nine_slice("window", r, 46.0, corner, Color::new(1.0, 1.0, 1.0, a)) {
+        return;
+    }
     let t = (r.w.min(r.h) / 60.0).clamp(2.0, 4.0).round();
     draw_rectangle(r.x - t, r.y - t, r.w + t * 2.0, r.h + t * 2.0, Color::new(0.04, 0.04, 0.1, 0.85 * a));
     gradient(r, Color::new(0.24, 0.33, 0.72, a), Color::new(0.10, 0.14, 0.42, a));
@@ -367,10 +372,21 @@ pub fn button(input: &mut Input, r: Rect, label: &str, style: ButtonStyle, u: f3
     };
     let held = style != ButtonStyle::Disabled && input.pressing_in(r);
     let (top, bottom) = if held { (bottom, top) } else { (top, bottom) };
-    draw_rectangle(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0, Color::new(0.03, 0.03, 0.08, 0.9));
-    gradient(r, top, bottom);
-    draw_rectangle(r.x + 3.0, r.y + 3.0, r.w - 6.0, (r.h * 0.12).max(2.0), Color::new(1.0, 1.0, 1.0, 0.16));
-    draw_rectangle_lines(r.x, r.y, r.w, r.h, 3.0, border);
+    let piece = match style {
+        _ if held => "button_pressed",
+        ButtonStyle::Normal => "button",
+        ButtonStyle::Primary => "button_primary",
+        ButtonStyle::Danger => "button_primary",
+        ButtonStyle::Disabled => "button_disabled",
+    };
+    let tint = if style == ButtonStyle::Danger { Color::new(0.8, 0.62, 0.7, 1.0) } else { WHITE };
+    let corner = (r.h * 0.2).clamp(5.0, 11.0);
+    if !super::sprites::nine_slice(piece, r, 16.0, corner, tint) {
+        draw_rectangle(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0, Color::new(0.03, 0.03, 0.08, 0.9));
+        gradient(r, top, bottom);
+        draw_rectangle(r.x + 3.0, r.y + 3.0, r.w - 6.0, (r.h * 0.12).max(2.0), Color::new(1.0, 1.0, 1.0, 0.16));
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, 3.0, border);
+    }
     // Shrink long labels to fit the button (narrow phone screens, long item names).
     let room = (r.w - u * 0.8).max(u);
     let mut size = u;
@@ -398,7 +414,10 @@ pub fn row_h(u: f32) -> f32 {
 pub fn menu_row(input: &mut Input, r: Rect, label: &str, pointer: bool, enabled: bool, u: f32) -> bool {
     let held = enabled && input.pressing_in(r);
     if held {
-        gradient(Rect::new(r.x, r.y + 2.0, r.w, r.h - 4.0), Color::new(0.5, 0.66, 1.0, 0.75), Color::new(0.28, 0.42, 0.9, 0.75));
+        let hr = Rect::new(r.x, r.y + 2.0, r.w, r.h - 4.0);
+        if !super::sprites::nine_slice("row_highlight", hr, 20.0, (hr.h * 0.45).min(16.0), WHITE) {
+            gradient(hr, Color::new(0.5, 0.66, 1.0, 0.75), Color::new(0.28, 0.42, 0.9, 0.75));
+        }
     }
     let size = (u * 1.0).min(u * (r.w - u * 2.6) / text_w(label, u).max(1.0));
     let c = if !enabled { DIM } else if held { Color::new(1.0, 1.0, 1.0, 1.0) } else { INK };
@@ -422,6 +441,21 @@ pub fn menu_row(input: &mut Input, r: Rect, label: &str, pointer: bool, enabled:
 
 pub fn hp_bar(x: f32, y: f32, w: f32, h: f32, hp: i32, max: i32) {
     let frac = if max > 0 { (hp as f32 / max as f32).clamp(0.0, 1.0) } else { 0.0 };
+    // Hand-made framed bar for bars big enough to show the gold rim.
+    if h >= 7.0 && super::sprites::ui_art_on() {
+        // The art: 1441 x 74, rim 16 px at the ends and 14 px top / 12 px bottom.
+        let k = h / 74.0;
+        let r = Rect::new(x, y, w, h);
+        if super::sprites::nine_slice("bar_frame", r, 18.0, (18.0 * k).max(3.0), WHITE) {
+            let (l, t, rr, b) = (16.0 * k, 14.0 * k, 15.0 * k, 12.0 * k);
+            let fill = if frac > 0.5 { "bar_green" } else if frac > 0.25 { "bar_gold" } else { "bar_red" };
+            let iw = (w - l - rr).max(0.0) * frac;
+            if iw >= 1.0 {
+                super::sprites::ui_stretch(fill, Rect::new(x + l, y + t, iw, (h - t - b).max(1.0)), WHITE);
+            }
+            return;
+        }
+    }
     draw_rectangle(x, y, w, h, rgb(20, 20, 24));
     let c = if frac > 0.5 {
         rgb(90, 210, 100)

@@ -46,6 +46,72 @@ pub fn get(name: &str) -> Option<Texture2D> {
     }))
 }
 
+/// Common faces for generic units, one per class (`assets/portraits/class/<class>.png`),
+/// drawn with blue clothes and recoloured per team like the class sprites. Classes
+/// without a file yet keep the face drawn in code. (Filled in as the art arrives.)
+const CLASS_ART: &[(&str, &[u8])] = &[
+    ("lancer", include_bytes!("../../assets/portraits/class/lancer.png")),
+    ("soldier", include_bytes!("../../assets/portraits/class/soldier.png")),
+    ("fighter", include_bytes!("../../assets/portraits/class/fighter.png")),
+    ("brigand", include_bytes!("../../assets/portraits/class/brigand.png")),
+    ("mercenary", include_bytes!("../../assets/portraits/class/mercenary.png")),
+    ("archer", include_bytes!("../../assets/portraits/class/archer.png")),
+    ("thief", include_bytes!("../../assets/portraits/class/thief.png")),
+    ("knight", include_bytes!("../../assets/portraits/class/knight.png")),
+    ("mage", include_bytes!("../../assets/portraits/class/mage.png")),
+    ("cleric", include_bytes!("../../assets/portraits/class/cleric.png")),
+    ("cavalier", include_bytes!("../../assets/portraits/class/cavalier.png")),
+    ("pegasus_knight", include_bytes!("../../assets/portraits/class/pegasus_knight.png")),
+    ("hero", include_bytes!("../../assets/portraits/class/hero.png")),
+    ("halberdier", include_bytes!("../../assets/portraits/class/halberdier.png")),
+    ("warrior", include_bytes!("../../assets/portraits/class/warrior.png")),
+    ("sniper", include_bytes!("../../assets/portraits/class/sniper.png")),
+    ("general", include_bytes!("../../assets/portraits/class/general.png")),
+    ("sage", include_bytes!("../../assets/portraits/class/sage.png")),
+    ("bishop", include_bytes!("../../assets/portraits/class/bishop.png")),
+    ("paladin", include_bytes!("../../assets/portraits/class/paladin.png")),
+    ("falcon_knight", include_bytes!("../../assets/portraits/class/falcon_knight.png")),
+    ("rogue", include_bytes!("../../assets/portraits/class/rogue.png")),
+    ("warlord", include_bytes!("../../assets/portraits/class/warlord.png")),
+    ("sorcerer", include_bytes!("../../assets/portraits/class/sorcerer.png")),
+];
+
+thread_local! {
+    static CLASS_TEX: RefCell<HashMap<(&'static str, u8), Texture2D>> = RefCell::new(HashMap::new());
+}
+
+/// The common face for a generic unit of `class` on `team`, if there is one.
+pub fn class_face(class: crate::logic::unit::Class, team: crate::logic::unit::Team) -> Option<Texture2D> {
+    use crate::logic::unit::Team;
+    let key = format!("{:?}", class).to_ascii_lowercase();
+    // Soldiers share the Lancer's face and Brigands the Fighter's unless they have their own.
+    let fallback = match class {
+        crate::logic::unit::Class::Soldier => Some("lancer"),
+        crate::logic::unit::Class::Brigand => Some("fighter"),
+        _ => None,
+    };
+    let (n, bytes) = CLASS_ART.iter().find(|(n, _)| *n == key).or_else(|| fallback.and_then(|f| CLASS_ART.iter().find(|(n, _)| *n == f)))?;
+    let (tag, hue) = match team {
+        Team::Player => (0u8, None),
+        Team::Enemy => (1, Some(2.0)),
+        Team::Ally => (2, Some(125.0)),
+    };
+    Some(CLASS_TEX.with(|t| {
+        t.borrow_mut()
+            .entry((n, tag))
+            .or_insert_with(|| {
+                let mut img = Image::from_file_with_format(bytes, Some(ImageFormat::Png)).expect("class portrait");
+                if let Some(h) = hue {
+                    super::sprites::retint(&mut img, h);
+                }
+                let tex = Texture2D::from_image(&img);
+                tex.set_filter(FilterMode::Nearest);
+                tex
+            })
+            .clone()
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -12,7 +12,7 @@ Emberfall Tactics is a retro, turn-based tactical RPG with 24 story chapters, bu
 | Platforms | Android 5.0+ (APK, 18 MB), web browser, Mac / Windows / Linux |
 | Length | 24 chapters in 4 acts, plus optional skirmishes and arena bouts |
 | Characters | 23 heroes, 2 allied leaders, 19 bosses, hireable mercenaries |
-| Art | Hand-made portraits and backgrounds; hand-made pixel sprites for Kael (Lord, Highlord), Lancer, Halberdier, Fighter, Warrior and Archer in team colours (blue, red, green); Meadow grass and forest tiles; the rest drawn in code |
+| Art | Hand-made pixel art: hero and villain portraits, a common face per class for generic units, sprites for every base class and most promoted ones (Kael, Highlord, Hero, Halberdier, Warrior, Sniper, General, Paladin), with separate animations for each weapon a class can use, in team colours (blue, red, green), map tiles for all six regions and castles, item icons, battle effects and the interface; still drawn in code: the other promoted classes, the fight backgrounds and the music |
 
 Every chapter follows the same loop: a **story scene**, then **camp** (prepare the army), then the **battle**, then a short ending scene. Progress saves automatically before each battle and at the start of every turn.
 
@@ -187,7 +187,7 @@ The game has 32 items: 27 weapons and staves (4 of them enemy or story only) and
 
 | Type | What it is | Used by |
 | --- | --- | --- |
-| Sword | Accurate and light, with modest might. Beats axes, loses to lances. | Lord, Mercenary, Thief, Cavalier; Highlord, Hero, Halberdier, Sniper, Paladin, Falcon Knight, Rogue |
+| Sword | Accurate and light, with modest might. Beats axes, loses to lances. | Lord, Mercenary, Thief, Cavalier; Highlord, Hero, Halberdier, Paladin, Falcon Knight, Rogue |
 | Lance | Balanced reach and power; Javelin throws 1-2 tiles. Beats swords, loses to axes. | Lancer, Soldier, Knight, Cavalier, Pegasus Knight; Highlord, Halberdier, General, Paladin, Falcon Knight |
 | Axe | Heaviest hits but the least accurate; Hand Axe throws 1-2 tiles. Beats lances, loses to swords. | Fighter, Brigand; Hero, Warrior, General, Paladin |
 | Bow | Attacks only from 2 tiles away (Longbow 2-3), so it can't counter up close. Triple might against fliers. | Archer; Sniper, Warrior |
@@ -225,7 +225,7 @@ There are 26 classes: 13 base classes, 11 promoted classes and 2 boss-only class
 | 16 | Halberdier | Lance, Sword | 6 | Foot | Lancer, Soldier |
 | 17 | Warrior | Axe, Bow | 6 | Foot, climbs mountains | Fighter, Brigand |
 | 18 | General | Lance, Axe | 5 | Heavy armour | Knight |
-| 19 | Sniper | Bow, Sword | 6 | Foot | Archer |
+| 19 | Sniper | Bow | 6 | Foot | Archer |
 | 20 | Sage | Tome, Staff | 6 | Foot | Mage |
 | 21 | Bishop | Staff, Tome | 6 | Foot | Cleric |
 | 22 | Paladin | Sword, Lance, Axe | 8 | Horse | Cavalier |

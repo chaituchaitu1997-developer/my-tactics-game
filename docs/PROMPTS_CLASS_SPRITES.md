@@ -195,7 +195,55 @@ slashes with golden streaks; lands crouched behind, blade raised, glow fading).
 
 ---
 
-## Promoted classes (8): use the base class's chat
+## Promoted classes (8)
+
+**In the base class's chat:** paste the prompt as written.
+
+**In a new chat:** attach **only the base class sheet** (NOT Kael's sheet: with it attached, the tool copies Kael's hair and face, as happened with the first Sniper try). Start the prompt with the lines below, then the class prompt **without its first paragraph**, and end with the background line.
+
+```
+The attached image is a sprite sheet of a [CLASS]. Draw the PROMOTED version of THIS SAME
+[CLASS]: same face, same hair, same build, same chibi art style, outline, shading,
+colours, pixel size and character size as the attached sheet. Do NOT change the face or
+hair. Only the gear is upgraded. Any extra weapon named below stays sheathed or on the
+back in EVERY pose - it is NEVER held.
+```
+End every prompt with:
+```
+BACKGROUND: real transparency (alpha), NOT a drawn checkerboard pattern. If transparency
+is not possible, use a plain flat magenta (#FF00FF) background.
+```
+
+(Older header kept below for reference.)
+
+| Promoted class | Base sheet to attach |
+|---|---|
+| Sniper | Chibi Archer RPG Sprite Sheet.png |
+| Hero | Chibi Swordsman Battle Sprite Sheet.png |
+| General | Blue Knight Lance Sprite Sheet.png |
+| Sage | Chibi Mage 13-Frame Sprite Sheet.png |
+| Bishop | Chibi Cleric RPG Sprite Sheet.png |
+| Paladin | Chibi Lancer Cavalry Sprite Sheet.png |
+| Falcon Knight | Pegasus Knight Pixel-Art Sprite Sheet.png |
+| Rogue | Rogue Assassin Pixel Art Sprite Sheet.png |
+
+```
+ATTACHED IMAGES: the FIRST image is the art style reference; the SECOND image is the
+base character. Draw the PROMOTED version of the character in the SECOND image: the same
+person (same face, hair and build) with upgraded gear as described below. Copy exactly
+the art style of both images: chibi anime proportions (big head, short body), big
+expressive eyes, clean 1-pixel dark outline, cel shading from the top-left, bright
+colours, same pixel size, same overall character size.
+
+Pixel art sprite sheet for a tactics RPG, ONE character shown in 13 poses arranged in
+3 rows on a transparent background, all poses the same size and scale, facing right,
+side-on 3/4 view, feet on a shared ground line in each row, clear empty space between
+the rows. Detailed 32-bit era pixel art, crisp 1-pixel dark outline, no anti-aliasing,
+no blur. Small shadow ellipse under the feet in every pose. Same character, same gear,
+same size in all 13 poses. Keep the whole weapon inside each pose's space.
+```
+
+### Promoted prompts
 
 ### 8. Sniper (from Archer)
 ```
@@ -405,3 +453,61 @@ glows at his hands, tome and feet. No crescent arcs.
 ## Order
 
 Mage → Cleric (both used in Chapter 1) → Mercenary → Knight → Cavalier → Pegasus Knight → Thief, then each promoted class in its base class's chat, then Warlord and Sorcerer.
+
+## Extra weapon sheets (classes with more than one weapon)
+
+Added 9 Dec 2026. Each class sprite shows its main weapon. A class that can use another
+weapon type gets a small extra sheet with only the attack and critical poses for it; the
+game shows it whenever that weapon is equipped (idle, walk and hit stay the same).
+
+| Class | Main weapon (in its sheet) | Extra sheets needed | Status (attack sheet; stance sheet) |
+|---|---|---|---|
+| Cavalier | Lance | Sword | Done (9 Dec); stance to make |
+| Highlord (Kael) | Sword | Lance | Done (9 Dec); stance done |
+| Halberdier | Lance | Sword | Done (9 Dec); stance to make |
+| Warrior | Axe | Bow | Done (9 Dec); stance to make |
+| Hero | Sword | Axe | Done (9 Dec); stance done (scale 0.92) |
+| General | Lance | Axe | Done (9 Dec); stance done |
+| Paladin | Lance | Sword, Axe | Done (9 Dec): Sword and Axe, attacks and stances |
+| Falcon Knight | Lance | Sword | After its main sheet |
+| Warlord | Axe | Sword | After its main sheet |
+
+Not needed: Sage and Bishop (the casting pose fits both magic and staff), Sniper (bows only).
+
+**How:** in the chat that made the class (or a new chat with that class's sheet attached):
+```
+Same [CLASS] as the sheet [above / attached]: same face, hair, armour, colours, size and
+style. Now a SECOND small sheet where [he/she] fights with a [WEAPON] instead of the
+[MAIN WEAPON]. The [MAIN WEAPON] is [slung on the back / hung on the saddle] in every
+pose (never held). [He/She] holds the [WEAPON] in every pose.
+
+2 rows, all poses the same size and scale as before, facing right, feet on a shared
+ground line in each row, clear empty space between rows.
+Row 1: 3-frame [WEAPON] attack (1: wind-up; 2: the strike with a short white streak or
+arc; 3: follow-through).
+Row 2: 3-frame [WEAPON] critical (1: wind-up, weapon glowing gold; 2: the big golden
+strike; 3: recovery, glow fading).
+
+Colours: the same blue cloth as before; nothing else blue.
+BACKGROUND: real transparency (alpha), NOT a drawn checkerboard. If transparency is not
+possible, use plain flat magenta (#FF00FF).
+No text, no labels, no grid, no frame borders.
+```
+Build: `python3 scripts/class-sprite.py <sheet.png> class_<name> --weapon <sword|lance|axe|bow> [--mounted]`,
+then add `weapon_set!("class_<name>", Sword, "sword")` to `WEAPON_SETS` in `ui/sprites.rs`.
+**Stance sheet (2 poses) for every extra weapon:** without it the unit stands and flinches
+holding its main weapon. In the same chat, after the weapon sheet:
+```
+Same character, same weapon, same style and size as the sheet above. One more small
+sheet: 2 poses in ONE row on a transparent background, facing right, same ground line,
+clear space between them.
+1: standing idle, relaxed, holding the [WEAPON] ready (the [MAIN WEAPON] still stowed).
+2: hit (flinching back, eyes shut, still holding the [WEAPON]).
+BACKGROUND: real transparency (alpha), NOT a drawn checkerboard. If not possible, plain
+flat magenta (#FF00FF). No text, no grid, no frame borders.
+```
+Build: `python3 scripts/class-sprite.py <sheet.png> class_<name> --stance <weapon> [--mounted]`,
+then add `weapon_stance!("class_<name>", Sword, "sword")` to `WEAPON_STANCES`.
+
+Compare the result with the main attack frames; if the size is off, add `--scale` (used so far: Hero axe 0.92, Highlord lance 0.9, Cavalier sword 1.14, Halberdier sword 0.95, Warrior bow 1.12, Hero axe stance 0.92).
+The tool also: ignores golden glow and stray bits when finding the feet (median of the lowest body rows), keeps every pose inside its frame, removes glow from neighbouring poses, and has a checkerboard remover (`scripts/remove-checker.py`).

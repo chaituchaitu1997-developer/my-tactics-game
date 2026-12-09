@@ -200,9 +200,11 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
     for (k, label) in ["Items", "Skills & Class"].iter().enumerate() {
         let r = Rect::new(right.x + u * 1.2 + k as f32 * (tab_w + u * 0.3), right.y + u * 0.8, tab_w, tab_h);
         let on = tab == k as u8;
-        let (top, bot) = if on { (rgb(96, 128, 226), rgb(50, 70, 160)) } else { (rgb(60, 66, 110), rgb(36, 40, 74)) };
-        gradient(r, top, bot);
-        draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, if on { rgb(230, 210, 140) } else { rgb(120, 126, 170) });
+        if !super::sprites::ui_tab(r, on) {
+            let (top, bot) = if on { (rgb(96, 128, 226), rgb(50, 70, 160)) } else { (rgb(60, 66, 110), rgb(36, 40, 74)) };
+            gradient(r, top, bot);
+            draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, if on { rgb(230, 210, 140) } else { rgb(120, 126, 170) });
+        }
         let size = (u * 0.8).min(u * 0.8 * (r.w - u * 0.6) / text_w(label, u * 0.8).max(1.0));
         text_centered(label, r.x + r.w / 2.0, r.y + r.h * 0.66, size, if on { INK } else { DIM });
         if input.tapped_in(r) {

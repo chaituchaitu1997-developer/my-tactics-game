@@ -1898,7 +1898,7 @@ pub fn draw_unit_posed(look: UnitLook, x: f32, y: f32, size: f32, done: bool, al
         // promoted class's common sheet (if there is one) or the painted look.
         let key = if look.class.is_promoted() && !key.starts_with("class_") { super::sprites::for_class(look.class) } else { Some(key) };
         if let Some(key) = key {
-            super::sprites::draw(key, look.team, pose, get_time() as f32, x, y, size, face_left, done, alpha);
+            super::sprites::draw(key, look.team, look.weapon, pose, get_time() as f32, x, y, size, face_left, done, alpha);
             return;
         }
     }
@@ -2042,6 +2042,12 @@ fn paint_portrait(l: &UnitLook) -> Canvas {
 pub fn draw_portrait_of(name: &str, look: Option<UnitLook>, x: f32, y: f32, size: f32) {
     let main = look.map(|l| team_colors(l.team, l.boss).0).unwrap_or(rgb(70, 120, 230));
     if let Some(tex) = super::portraits::get(name) {
+        draw_rectangle(x, y, size, size, rgb(54, 60, 96));
+        draw_rectangle(x, y + size * 0.55, size, size * 0.45, rgb(44, 48, 80));
+        blit(&tex, x + size * 0.03, y + size * 0.03, size * 0.94, size * 0.94, false, 1.0);
+        draw_rectangle_lines(x, y, size, size, 3.0, main);
+    } else if let Some(tex) = look.and_then(|l| super::portraits::class_face(l.class, l.team)) {
+        // Generic unit: its class's common face in team colours.
         draw_rectangle(x, y, size, size, rgb(54, 60, 96));
         draw_rectangle(x, y + size * 0.55, size, size * 0.45, rgb(44, 48, 80));
         blit(&tex, x + size * 0.03, y + size * 0.03, size * 0.94, size * 0.94, false, 1.0);
@@ -2563,6 +2569,12 @@ fn draw_settlements(cols: i32, rows: i32, view: (i32, i32, i32, i32), at: &impl 
 /// Small pixel icon for an item (weapon type, potion, key, seal).
 pub fn draw_item_icon(id: crate::logic::items::ItemId, x: f32, y: f32, size: f32) {
     use crate::logic::items::{ItemKind, KeyKind};
+    if let Some(tex) = super::sprites::item_icon(id) {
+        // Hand-made icons are a little larger than the code-drawn ones fill.
+        let s = size * 1.15;
+        draw_texture_ex(&tex, (x - (s - size) / 2.0).round(), (y - (s - size) / 2.0).round(), WHITE, DrawTextureParams { dest_size: Some(vec2(s.round(), s.round())), ..Default::default() });
+        return;
+    }
     let kind = match id.info().kind {
         ItemKind::Weapon(w) => w.kind as u8,
         ItemKind::Heal(n) if n >= 99 => 20,
@@ -2578,6 +2590,10 @@ pub fn draw_item_icon(id: crate::logic::items::ItemId, x: f32, y: f32, size: f32
 
 /// A gold coin icon.
 pub fn draw_coin(x: f32, y: f32, size: f32) {
+    if let Some(tex) = super::sprites::icon_named("gold") {
+        draw_texture_ex(&tex, x.round(), y.round(), WHITE, DrawTextureParams { dest_size: Some(vec2(size.round(), size.round())), ..Default::default() });
+        return;
+    }
     let tex = cached(Key::Tile(220, 30, 0, 0), || paint_icon(30).texture(false));
     blit(&tex, x, y, size, size, false, 1.0);
 }

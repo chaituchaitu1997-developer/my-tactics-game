@@ -1,5 +1,7 @@
 # Art spec: images needed to replace code-drawn graphics
 
+**Remaining art (9 Dec 2026):** 10 class sprite sets (8 promoted + Warlord, Sorcerer); fight close-up backgrounds (6 regions + castle hall); placing the Sheet I UI icons (already cut); optional promoted portraits; final app icon and store screenshots. Everything else in this spec is done.
+
 **Ready-made prompts:** `docs/PROMPTS_CLASS_SPRITES.md` (the 17 class sprites still to make) and `docs/PROMPTS_ICONS_FX_UI.md` (item icons, battle effects, interface).
 
 Last updated: 29 Nov 2026.
@@ -119,7 +121,7 @@ All frames: transparent background, same ground line, character facing right in 
 | 16 | Halberdier | Lance, Sword | 6 | Foot | Lancer, Soldier | class_halberdier |
 | 17 | Warrior | Axe, Bow | 6 | Foot, climbs mountains | Fighter, Brigand | class_warrior |
 | 18 | General | Lance, Axe | 5 | Heavy armour | Knight | class_general |
-| 19 | Sniper | Bow, Sword | 6 | Foot | Archer | class_sniper |
+| 19 | Sniper | Bow | 6 | Foot | Archer | class_sniper |
 | 20 | Sage | Tome, Staff | 6 | Foot | Mage | class_sage |
 | 21 | Bishop | Staff, Tome | 6 | Foot | Cleric | class_bishop |
 | 22 | Paladin | Sword, Lance, Axe | 8 | Horse | Cavalier | class_paladin |
@@ -159,13 +161,13 @@ Tried and not used: two early Lancer sheets (white cloth could not be team-colou
 
 | Group | Classes | Notes |
 |---|---|---|
-| Base (7) | Mercenary, Knight, Mage, Cleric, Cavalier, Pegasus Knight, Thief | Mage prompt ready (Orrin); Cleric next (Liese) |
+| Base | all done (9 Dec) | |
 | Promoted (8) | Sniper, Hero, General, Sage, Bishop, Paladin, Falcon Knight, Rogue | Sniper prompt ready |
 | Boss (2) | Warlord, Sorcerer | |
 
 Until a class has a sprite, the game keeps the current code-drawn one.
 
-## 3. Battle effects (priority 2)
+## 3. Battle effects (DONE 7 Dec: 14 strips in `assets/fx/`)
 
 | File | Frames | Size | What |
 |---|---|---|---|
@@ -184,7 +186,7 @@ Until a class has a sprite, the game keeps the current code-drawn one.
 
 **Count:** about **50 frames**.
 
-## 4. Item icons (priority 2)
+## 4. Item icons (DONE 7 Dec: all 46 items + gold, in `assets/items/`)
 
 32 items, one icon each, **32 x 32 px**, file `items/<name>.png`:
 
@@ -204,7 +206,7 @@ Plus: `items/gold.png` (coin), `items/repair.png` (smith's hammer, for village r
 
 **Count:** **34 icons**.
 
-## 5. Interface (priority 2)
+## 5. Interface (DONE 7 Dec: windows, buttons, tabs, bars in `assets/ui/`; small icons cut, to be placed)
 
 | File | Size | What |
 |---|---|---|

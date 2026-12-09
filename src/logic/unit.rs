@@ -226,7 +226,7 @@ impl Class {
             Halberdier => ("Halberdier", &[Lance, Sword], 6, Infantry, s(26, 9, 7, 8, 3, 9, 3), s(85, 45, 35, 35, 25, 35, 10), None, true),
             Warrior => ("Warrior", &[Axe, Bow], 6, Mountaineer, s(30, 10, 6, 6, 2, 6, 2), s(90, 55, 30, 30, 20, 20, 5), None, true),
             General => ("General", &[Lance, Axe], 5, Infantry, s(24, 9, 6, 3, 2, 13, 4), s(80, 40, 30, 15, 20, 45, 10), None, true),
-            Sniper => ("Sniper", &[Bow, Sword], 6, Infantry, s(22, 7, 10, 8, 3, 6, 4), s(70, 45, 50, 45, 30, 20, 20), None, true),
+            Sniper => ("Sniper", &[Bow], 6, Infantry, s(22, 7, 10, 8, 3, 6, 4), s(70, 45, 50, 45, 30, 20, 20), None, true),
             Sage => ("Sage", &[Magic, Staff], 6, Infantry, s(21, 9, 8, 8, 3, 4, 8), s(55, 55, 45, 45, 25, 15, 40), None, true),
             Bishop => ("Bishop", &[Staff, Magic], 6, Infantry, s(20, 8, 5, 8, 7, 3, 10), s(50, 50, 30, 50, 55, 10, 55), None, true),
             Paladin => ("Paladin", &[Sword, Lance, Axe], 8, Mounted, s(26, 9, 8, 9, 4, 9, 4), s(80, 45, 40, 45, 35, 30, 15), None, true),

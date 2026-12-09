@@ -107,16 +107,20 @@ Useful tap points: title **Continue** (0.5, 0.355); camp **Shop** (0.579, 0.362)
 - Victory screen names the side-quest reward. The village message says whose bag the item went into.
 - Art: Kael's hand-made sprites (idle, walk, attack, hit) and Meadow grass and forest tiles.
 
-**Open items:**
+**Open items (7 Dec 2026):** the full checklist is at the end of `ROADMAP.md` ("Current open tasks"). In short:
 
 | Item | Notes |
 |---|---|
-| APK rebuild and emulator check | When the owner asks; bump `version_code` to 11 |
-| Late-game weapon wear | The sim shows Chapter 24 runs getting longer with the new uses (2 of 10 unfinished). Options offered to the owner: silver back to 20, or more repair villages. Not decided. |
-| Class sprites | Plan: one common set per class in neutral colours, tinted blue, red or green by the game, at 96×96 per frame. **Prompt brief: `docs/SPRITE_BRIEF.md`.** None delivered yet. Team tinting is built (`retint` in `ui/sprites.rs`): class sets are drawn with **blue** cloth, which stays blue for the player and becomes red (enemy) or green (ally). Add a class by dropping its sheets in `assets/units/class_<name>/`, adding it to `SETS` and mapping the class in `for_class`. Done so far: Lancer (+ Soldier), Fighter (+ Brigand), Halberdier, Warrior. **Size rule:** every set is scaled so head-top to feet is about 107 px in the 128-px battle frame (the same as Kael); generated sheets come out at different sizes, so measure and pick the scale per sheet (used so far: Kael 0.39, Lancer 0.44, Fighter 0.38, Halberdier 0.46, Warrior 0.375, Highlord 0.378, Archer 0.398). A hero with an own sheet (Kael) uses it only in the base class; once promoted, the promoted class sheet (or the painted look) is used. |
-| Kael sprite | Done 1 Dec: a detailed battle set (128-px frames, incl. a critical-strike sheet) in `assets/units/kael/battle/`, used when a unit is drawn large; the map uses the 48-px set made from it. `ui/sprites.rs` places every frame by the feet (`Layout`). |
-| Map tiles | Meadow is done (grass, forest, mountain, 2 village designs + visited, fort, bridge, drifting water); art is looked up by region in `art_tile` / `village_art` (`ui/gfx.rs`). All 6 regions, castle tiles, roads, paving, fences and the arena are done (3 Dec); shorelines stay code-drawn on purpose. Full list with file names: `docs/ART_SPEC.md` section 1. |
-| Not yet seen in a real fight | Steal UI, slayer "Effective x3!" preview, booster use in battle, level-up timing |
+| Art done | Maps (6 regions, castles, roads, arena), all 46 item icons, battle effects (14), interface (windows, buttons, tabs, HP bars), Kael + Highlord, Lancer, Halberdier, Fighter, Warrior, Archer. Status per asset: `docs/ART_TRACKER.md` |
+| Sheet I icons | Cut in `assets/ui/icons/` (stats, weapon types, rank badges, medals, cursor, star, warning, crown, flag, arrow); not yet placed in the game |
+| Class sprites | All base classes done (9 Dec); 10 still to make (8 promoted + Warlord, Sorcerer), prompts in `docs/PROMPTS_CLASS_SPRITES.md`. **Build a new sheet with `python3 scripts/class-sprite.py <sheet.png> class_<name> [--mounted --height 126]`**, then add it to `SETS` and `for_class` in `ui/sprites.rs`. Classes with several weapons get extra attack sheets per weapon (`--weapon`, `WEAPON_SETS`); the fight shows the one for the equipped weapon. If a generated sheet has a drawn checkerboard instead of transparency, clean it first with `python3 scripts/remove-checker.py <in.png> <out.png>`. Team tinting: class sets have **blue** cloth, recoloured red (enemy) or green (ally) by `retint` in `ui/sprites.rs`. Add a class: sheets in `assets/units/class_<name>/`, add to `SETS`, map it in `for_class`. **Size rule:** head-top to feet about 107 px in the 128-px battle frame (scales used: Kael 0.39, Lancer 0.44, Fighter 0.38, Halberdier 0.46, Warrior 0.375, Highlord 0.378, Archer 0.398) |
+| Generic faces | Common portrait per class for non-named units (`portraits::class_face`, team-recoloured like the sprites); files go in `assets/portraits/class/<class>.png` and into `CLASS_ART` in `ui/portraits.rs`. All 24 faces done (9 Dec); Highlord and Lord use Kael's own portrait |
+| Fight backgrounds | Still code-drawn; biggest remaining visual gap. One image per region plus a castle hall |
+| Not yet seen on screen | Map effects (heal, level-up, defeat, arrival); lance/axe/arrow hits and thunder/wind/light/dark spells; visited villages; icy and oasis water; critical strikes; steal UI; slayer preview; boosters in battle |
+| Sound | Music and sound effects are synthesised in code (`ui/audio.rs`); real audio recommended for release |
+| APK | Out of date (29 Nov, version code 10). Rebuild (bump to 11) and test on a phone only when the owner asks |
+| Licence | Confirm the image tool allows commercial use; keep a note of the source tool per image |
+| Late-game weapon wear | Chapter 24 runs longer with the lower weapon uses; options: silver back to 20, or more repair villages. Not decided |
 
 ## 7. Docs
 

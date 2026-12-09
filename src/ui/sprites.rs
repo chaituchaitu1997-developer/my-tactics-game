@@ -69,6 +69,72 @@ const SETS: &[SpriteSet] = &[
     sprite_set!("class_halberdier", true),
     sprite_set!("class_warrior", true),
     sprite_set!("class_archer", true),
+    sprite_set!("class_mage", true),
+    sprite_set!("class_cleric", true),
+    sprite_set!("class_mercenary", true),
+    sprite_set!("class_knight", true),
+    sprite_set!("class_cavalier", true),
+    sprite_set!("class_pegasus_knight", true),
+    sprite_set!("class_thief", true),
+    sprite_set!("class_sniper", true),
+    sprite_set!("class_hero", true),
+    sprite_set!("class_general", true),
+    sprite_set!("class_paladin", true),
+];
+
+/// Extra weapon sheets: a class that can use more than one weapon type has its main
+/// weapon in the set above and, per extra weapon, `attack_<weapon>.png` (map and battle)
+/// and `battle/crit_<weapon>.png`. Shown for attacks with that weapon equipped; without
+/// one, the main weapon's attack is used. Built with `scripts/class-sprite.py --weapon`.
+macro_rules! weapon_set {
+    ($name:literal, $kind:ident, $w:literal) => {
+        (
+            $name,
+            crate::logic::unit::WeaponKind::$kind,
+            include_bytes!(concat!("../../assets/units/", $name, "/attack_", $w, ".png")) as &[u8],
+            include_bytes!(concat!("../../assets/units/", $name, "/battle/attack_", $w, ".png")) as &[u8],
+            include_bytes!(concat!("../../assets/units/", $name, "/battle/crit_", $w, ".png")) as &[u8],
+        )
+    };
+}
+
+/// Set, weapon, map attack, battle attack, battle crit.
+type WeaponSet = (&'static str, crate::logic::unit::WeaponKind, &'static [u8], &'static [u8], &'static [u8]);
+const WEAPON_SETS: &[WeaponSet] = &[
+    weapon_set!("class_hero", Axe, "axe"),
+    weapon_set!("class_highlord", Lance, "lance"),
+    weapon_set!("class_cavalier", Sword, "sword"),
+    weapon_set!("class_halberdier", Sword, "sword"),
+    weapon_set!("class_warrior", Bow, "bow"),
+    weapon_set!("class_general", Axe, "axe"),
+    weapon_set!("class_paladin", Sword, "sword"),
+    weapon_set!("class_paladin", Axe, "axe"),
+];
+
+/// Standing and hit poses holding an extra weapon (`idle_<weapon>.png`, 2 frames, and
+/// `hit_<weapon>.png`, map and battle), so a unit holding that weapon shows it the whole
+/// fight, not only while striking. Built with `scripts/class-sprite.py --stance`.
+macro_rules! weapon_stance {
+    ($name:literal, $kind:ident, $w:literal) => {
+        (
+            $name,
+            crate::logic::unit::WeaponKind::$kind,
+            include_bytes!(concat!("../../assets/units/", $name, "/idle_", $w, ".png")) as &[u8],
+            include_bytes!(concat!("../../assets/units/", $name, "/battle/idle_", $w, ".png")) as &[u8],
+            include_bytes!(concat!("../../assets/units/", $name, "/hit_", $w, ".png")) as &[u8],
+            include_bytes!(concat!("../../assets/units/", $name, "/battle/hit_", $w, ".png")) as &[u8],
+        )
+    };
+}
+
+/// Set, weapon, map idle, battle idle, map hit, battle hit.
+type WeaponStance = (&'static str, crate::logic::unit::WeaponKind, &'static [u8], &'static [u8], &'static [u8], &'static [u8]);
+const WEAPON_STANCES: &[WeaponStance] = &[
+    weapon_stance!("class_highlord", Lance, "lance"),
+    weapon_stance!("class_hero", Axe, "axe"),
+    weapon_stance!("class_general", Axe, "axe"),
+    weapon_stance!("class_paladin", Sword, "sword"),
+    weapon_stance!("class_paladin", Axe, "axe"),
 ];
 
 /// Hero sheet for a character, if they have their own hand-made sprites.
@@ -86,6 +152,17 @@ pub fn for_class(class: crate::logic::unit::Class) -> Option<&'static str> {
         Halberdier => "class_halberdier",
         Warrior => "class_warrior",
         Archer => "class_archer",
+        Mage => "class_mage",
+        Cleric => "class_cleric",
+        Mercenary => "class_mercenary",
+        Knight => "class_knight",
+        Cavalier => "class_cavalier",
+        PegasusKnight => "class_pegasus_knight",
+        Thief => "class_thief",
+        Sniper => "class_sniper",
+        Hero => "class_hero",
+        General => "class_general",
+        Paladin => "class_paladin",
         Highlord => "class_highlord",
         _ => return None,
     };
@@ -103,7 +180,7 @@ thread_local! {
 
 /// Swaps the blue cloth of a class sprite for the team colour: hue 195-265 with some
 /// saturation becomes `hue` (red 2, green 125), keeping its brightness and shading.
-fn retint(img: &mut Image, hue: f32) {
+pub(crate) fn retint(img: &mut Image, hue: f32) {
     for px in img.bytes.chunks_exact_mut(4) {
         if px[3] == 0 {
             continue;
@@ -134,6 +211,56 @@ fn retint(img: &mut Image, hue: f32) {
         px[1] = ((gg + m) * 255.0).round() as u8;
         px[2] = ((bb + m) * 255.0).round() as u8;
     }
+}
+
+/// The sheets of one extra weapon (attack: map attack, battle attack, battle crit;
+/// stance: map idle, battle idle, map hit, battle hit).
+type WeaponTex = std::rc::Rc<[Texture2D]>;
+
+thread_local! {
+    static WTEX: RefCell<HashMap<(&'static str, u8, u8), WeaponTex>> = RefCell::new(HashMap::new());
+}
+
+/// The extra-weapon attack sheets (map attack, battle attack, battle crit) of set `key`.
+fn weapon_set(key: &'static str, weapon: crate::logic::unit::WeaponKind, team: crate::logic::unit::Team) -> Option<WeaponTex> {
+    let (_, _, m, b, c) = WEAPON_SETS.iter().find(|w| w.0 == key && w.1 == weapon)?;
+    Some(weapon_tex(key, weapon, 0, &[m, b, c], team))
+}
+
+/// The extra-weapon stance sheets (map idle, battle idle, map hit, battle hit) of set `key`.
+fn weapon_stance(key: &'static str, weapon: crate::logic::unit::WeaponKind, team: crate::logic::unit::Team) -> Option<WeaponTex> {
+    let (_, _, mi, bi, mh, bh) = WEAPON_STANCES.iter().find(|w| w.0 == key && w.1 == weapon)?;
+    Some(weapon_tex(key, weapon, 1, &[mi, bi, mh, bh], team))
+}
+
+/// Loads (once per team colour) the sheets of an extra weapon; `part` tells attack and
+/// stance sheets apart in the cache.
+fn weapon_tex(key: &'static str, weapon: crate::logic::unit::WeaponKind, part: u8, sheets: &[&&'static [u8]], team: crate::logic::unit::Team) -> WeaponTex {
+    use crate::logic::unit::Team;
+    let tinted = SETS.iter().find(|s| s.0 == key).map(|s| s.1).unwrap_or(true);
+    let (tag, hue) = match team {
+        _ if !tinted => (0u8, None),
+        Team::Player => (0, None),
+        Team::Enemy => (1, Some(2.0)),
+        Team::Ally => (2, Some(125.0)),
+    };
+    WTEX.with(|t| {
+        t.borrow_mut()
+            .entry((key, weapon as u8 * 2 + part, tag))
+            .or_insert_with(|| {
+                let load = |bytes: &[u8]| {
+                    let mut img = Image::from_file_with_format(bytes, Some(ImageFormat::Png)).expect("weapon sheet");
+                    if let Some(h) = hue {
+                        retint(&mut img, h);
+                    }
+                    let tex = Texture2D::from_image(&img);
+                    tex.set_filter(FilterMode::Nearest);
+                    tex
+                };
+                std::rc::Rc::from(sheets.iter().map(|b| load(b)).collect::<Vec<_>>())
+            })
+            .clone()
+    })
 }
 
 fn set(key: &'static str, team: crate::logic::unit::Team) -> Option<std::rc::Rc<Set>> {
@@ -173,8 +300,12 @@ fn set(key: &'static str, team: crate::logic::unit::Team) -> Option<std::rc::Rc<
 /// `size` tile box at (`x`, `y`). Large draws (the fight close-up) use the detailed battle
 /// set, small ones the map set. `time` drives the idle and walk cycles; `done` greys it out.
 #[allow(clippy::too_many_arguments)]
-pub fn draw(key: &'static str, team: crate::logic::unit::Team, pose: Pose, time: f32, x: f32, y: f32, size: f32, face_left: bool, done: bool, alpha: f32) {
+pub fn draw(key: &'static str, team: crate::logic::unit::Team, weapon: crate::logic::unit::WeaponKind, pose: Pose, time: f32, x: f32, y: f32, size: f32, face_left: bool, done: bool, alpha: f32) {
     let Some(s) = set(key, team) else { return };
+    // Attacks with an extra weapon use that weapon's sheet, when there is one.
+    let alt = if matches!(pose, Pose::Attack(_) | Pose::Crit(_)) { weapon_set(key, weapon, team) } else { None };
+    // Standing and flinching with an extra weapon use its stance sheet, when there is one.
+    let stance = if matches!(pose, Pose::Idle | Pose::Hit) { weapon_stance(key, weapon, team) } else { None };
     // The art leaves margin inside its frame: draw it a quarter larger than the tile.
     const SCALE: f32 = 1.25;
     let big = size * SCALE > 72.0;
@@ -186,7 +317,14 @@ pub fn draw(key: &'static str, team: crate::logic::unit::Team, pose: Pose, time:
         Pose::Crit(p) => (2, (p.clamp(0.0, 0.999) * 3.0) as usize),
         Pose::Hit => (3, 0),
     };
-    let (tex, unit) = if big { (&s.battle[sheet], BATTLE_UNIT) } else { (&s.map[sheet.min(3)], MAP_UNIT) };
+    let (tex, unit) = match (&alt, &stance, big) {
+        (_, Some(w), _) => (&w[if sheet == 0 { 0 } else { 2 } + usize::from(big)], if big { BATTLE_UNIT } else { MAP_UNIT }),
+        (Some(w), _, true) if sheet == 2 => (&w[1], BATTLE_UNIT),
+        (Some(w), _, true) if sheet == 4 => (&w[2], BATTLE_UNIT),
+        (Some(w), _, false) => (&w[0], MAP_UNIT),
+        (_, _, true) => (&s.battle[sheet], BATTLE_UNIT),
+        (_, _, false) => (&s.map[sheet.min(3)], MAP_UNIT),
+    };
     let frames = FRAMES[sheet];
     let fw = tex.width() / frames as f32;
     let fh = tex.height();
@@ -343,4 +481,239 @@ pub fn tile(name: &str) -> Option<Texture2D> {
             })
             .clone()
     }))
+}
+
+// ------------------------------------------------------------------ item icons
+
+/// Hand-made item icons (`assets/items/<name>.png`, 64 x 64). Items without one keep the
+/// icon drawn in code.
+const ITEM_ICONS: &[(&str, &[u8])] = &[
+    ("iron_sword", include_bytes!("../../assets/items/iron_sword.png")),
+    ("steel_sword", include_bytes!("../../assets/items/steel_sword.png")),
+    ("silver_sword", include_bytes!("../../assets/items/silver_sword.png")),
+    ("keen_sword", include_bytes!("../../assets/items/keen_sword.png")),
+    ("oathblade", include_bytes!("../../assets/items/oathblade.png")),
+    ("armorslayer", include_bytes!("../../assets/items/armorslayer.png")),
+    ("iron_lance", include_bytes!("../../assets/items/iron_lance.png")),
+    ("steel_lance", include_bytes!("../../assets/items/steel_lance.png")),
+    ("silver_lance", include_bytes!("../../assets/items/silver_lance.png")),
+    ("javelin", include_bytes!("../../assets/items/javelin.png")),
+    ("horseslayer", include_bytes!("../../assets/items/horseslayer.png")),
+    ("wing_spear", include_bytes!("../../assets/items/wing_spear.png")),
+    ("iron_axe", include_bytes!("../../assets/items/iron_axe.png")),
+    ("steel_axe", include_bytes!("../../assets/items/steel_axe.png")),
+    ("silver_axe", include_bytes!("../../assets/items/silver_axe.png")),
+    ("hand_axe", include_bytes!("../../assets/items/hand_axe.png")),
+    ("cleaver", include_bytes!("../../assets/items/cleaver.png")),
+    ("hammer", include_bytes!("../../assets/items/hammer.png")),
+    ("short_bow", include_bytes!("../../assets/items/short_bow.png")),
+    ("steel_bow", include_bytes!("../../assets/items/steel_bow.png")),
+    ("longbow", include_bytes!("../../assets/items/longbow.png")),
+    ("wyvern_bow", include_bytes!("../../assets/items/wyvern_bow.png")),
+    ("vulnerary", include_bytes!("../../assets/items/vulnerary.png")),
+    ("elixir", include_bytes!("../../assets/items/elixir.png")),
+    ("master_seal", include_bytes!("../../assets/items/master_seal.png")),
+    ("door_key", include_bytes!("../../assets/items/door_key.png")),
+    ("chest_key", include_bytes!("../../assets/items/chest_key.png")),
+    ("gold", include_bytes!("../../assets/items/gold.png")),
+    ("repair", include_bytes!("../../assets/items/repair.png")),
+    ("seraph_robe", include_bytes!("../../assets/items/seraph_robe.png")),
+    ("power_ring", include_bytes!("../../assets/items/power_ring.png")),
+    ("secret_book", include_bytes!("../../assets/items/secret_book.png")),
+    ("speedwing", include_bytes!("../../assets/items/speedwing.png")),
+    ("goddess_icon", include_bytes!("../../assets/items/goddess_icon.png")),
+    ("dragonshield", include_bytes!("../../assets/items/dragonshield.png")),
+    ("talisman", include_bytes!("../../assets/items/talisman.png")),
+    ("ember", include_bytes!("../../assets/items/ember.png")),
+    ("blaze", include_bytes!("../../assets/items/blaze.png")),
+    ("inferno", include_bytes!("../../assets/items/inferno.png")),
+    ("spark", include_bytes!("../../assets/items/spark.png")),
+    ("thunderbolt", include_bytes!("../../assets/items/thunderbolt.png")),
+    ("stormcall", include_bytes!("../../assets/items/stormcall.png")),
+    ("gale", include_bytes!("../../assets/items/gale.png")),
+    ("lumen", include_bytes!("../../assets/items/lumen.png")),
+    ("gloom", include_bytes!("../../assets/items/gloom.png")),
+    ("umbra", include_bytes!("../../assets/items/umbra.png")),
+    ("mend", include_bytes!("../../assets/items/mend.png")),
+    ("renew", include_bytes!("../../assets/items/renew.png")),
+];
+
+thread_local! {
+    static ICON_TEX: RefCell<HashMap<&'static str, Texture2D>> = RefCell::new(HashMap::new());
+}
+
+/// File name of an item's icon: the item's name in snake case ("Iron Sword" -> "iron_sword").
+fn icon_name(id: crate::logic::items::ItemId) -> String {
+    let mut out = String::new();
+    for (i, ch) in format!("{:?}", id).chars().enumerate() {
+        if ch.is_uppercase() && i > 0 {
+            out.push('_');
+        }
+        out.push(ch.to_ascii_lowercase());
+    }
+    out
+}
+
+/// The hand-made icon for an item, if there is one.
+pub fn item_icon(id: crate::logic::items::ItemId) -> Option<Texture2D> {
+    icon_named(&icon_name(id))
+}
+
+/// A hand-made icon by file name ("gold", "repair" or an item's name).
+pub fn icon_named(name: &str) -> Option<Texture2D> {
+    let (n, bytes) = ITEM_ICONS.iter().find(|(n, _)| *n == name)?;
+    Some(ICON_TEX.with(|t| {
+        t.borrow_mut()
+            .entry(n)
+            .or_insert_with(|| {
+                let tex = Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png));
+                tex.set_filter(FilterMode::Nearest);
+                tex
+            })
+            .clone()
+    }))
+}
+
+// ------------------------------------------------------------------ battle effects
+
+/// Hand-made effect strips (`assets/fx/<name>.png`): square frames side by side.
+const FX: &[(&str, &[u8])] = &[
+    ("slash", include_bytes!("../../assets/fx/slash.png")),
+    ("thrust", include_bytes!("../../assets/fx/thrust.png")),
+    ("chop", include_bytes!("../../assets/fx/chop.png")),
+    ("arrow_hit", include_bytes!("../../assets/fx/arrow_hit.png")),
+    ("crit", include_bytes!("../../assets/fx/crit.png")),
+    ("fire", include_bytes!("../../assets/fx/fire.png")),
+    ("thunder", include_bytes!("../../assets/fx/thunder.png")),
+    ("wind", include_bytes!("../../assets/fx/wind.png")),
+    ("light", include_bytes!("../../assets/fx/light.png")),
+    ("dark", include_bytes!("../../assets/fx/dark.png")),
+    ("heal", include_bytes!("../../assets/fx/heal.png")),
+    ("levelup", include_bytes!("../../assets/fx/levelup.png")),
+    ("defeat", include_bytes!("../../assets/fx/defeat.png")),
+    ("arrival", include_bytes!("../../assets/fx/arrival.png")),
+];
+
+thread_local! {
+    static FX_TEX: RefCell<HashMap<&'static str, Texture2D>> = RefCell::new(HashMap::new());
+}
+
+/// Draws effect `name` at progress `p` (0..1 through the animation), centred on (`cx`,
+/// `cy`), `size` wide, mirrored when `flip`. Returns false if there is no such effect.
+pub fn draw_fx(name: &str, p: f32, cx: f32, cy: f32, size: f32, flip: bool, alpha: f32) -> bool {
+    let Some((n, bytes)) = FX.iter().find(|(n, _)| *n == name) else { return false };
+    let tex = FX_TEX.with(|t| {
+        t.borrow_mut()
+            .entry(n)
+            .or_insert_with(|| {
+                let tex = Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png));
+                tex.set_filter(FilterMode::Nearest);
+                tex
+            })
+            .clone()
+    });
+    let frames = (tex.width() / tex.height()).round().max(1.0) as usize;
+    let f = ((p.clamp(0.0, 0.999)) * frames as f32) as usize;
+    let fh = tex.height();
+    draw_texture_ex(
+        &tex,
+        (cx - size / 2.0).round(),
+        (cy - size / 2.0).round(),
+        Color::new(1.0, 1.0, 1.0, alpha),
+        DrawTextureParams { dest_size: Some(vec2(size.round(), size.round())), source: Some(Rect::new(f as f32 * fh, 0.0, fh, fh)), flip_x: flip, ..Default::default() },
+    );
+    true
+}
+
+// ------------------------------------------------------------------ interface
+
+/// Hand-made interface pieces (`assets/ui/<name>.png`), stretched with fixed corners.
+const UI: &[(&str, &[u8])] = &[
+    ("window", include_bytes!("../../assets/ui/window.png")),
+    ("inner_box", include_bytes!("../../assets/ui/inner_box.png")),
+    ("dialogue", include_bytes!("../../assets/ui/dialogue.png")),
+    ("name_plate", include_bytes!("../../assets/ui/name_plate.png")),
+    ("button", include_bytes!("../../assets/ui/button.png")),
+    ("button_pressed", include_bytes!("../../assets/ui/button_pressed.png")),
+    ("button_primary", include_bytes!("../../assets/ui/button_primary.png")),
+    ("button_disabled", include_bytes!("../../assets/ui/button_disabled.png")),
+    ("tab_active", include_bytes!("../../assets/ui/tab_active.png")),
+    ("tab_inactive", include_bytes!("../../assets/ui/tab_inactive.png")),
+    ("row_highlight", include_bytes!("../../assets/ui/row_highlight.png")),
+    ("price_tag", include_bytes!("../../assets/ui/price_tag.png")),
+    ("bar_frame", include_bytes!("../../assets/ui/bar_frame.png")),
+    ("bar_green", include_bytes!("../../assets/ui/bar_green.png")),
+    ("bar_gold", include_bytes!("../../assets/ui/bar_gold.png")),
+    ("bar_red", include_bytes!("../../assets/ui/bar_red.png")),
+];
+
+thread_local! {
+    static UI_TEX: RefCell<HashMap<&'static str, Texture2D>> = RefCell::new(HashMap::new());
+}
+
+/// True unless the classic code-drawn interface was asked for (EMBERFALL_UI=classic,
+/// desktop only; used to compare the two looks).
+pub fn ui_art_on() -> bool {
+    thread_local! {
+        static ON: bool = std::env::var("EMBERFALL_UI").map_or(true, |v| v != "classic");
+    }
+    ON.with(|o| *o)
+}
+
+fn ui_tex(name: &str) -> Option<Texture2D> {
+    if !ui_art_on() {
+        return None;
+    }
+    let (n, bytes) = UI.iter().find(|(n, _)| *n == name)?;
+    Some(UI_TEX.with(|t| {
+        t.borrow_mut()
+            .entry(n)
+            .or_insert_with(|| {
+                let tex = Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png));
+                tex.set_filter(FilterMode::Nearest);
+                tex
+            })
+            .clone()
+    }))
+}
+
+/// Draws interface piece `name` stretched over `r`: the four corners (`src` pixels of the
+/// image, drawn `dst` pixels on screen) stay fixed, the edges and middle stretch.
+/// Returns false if there is no such piece.
+pub fn nine_slice(name: &str, r: Rect, src: f32, dst: f32, tint: Color) -> bool {
+    let Some(tex) = ui_tex(name) else { return false };
+    let (tw, th) = (tex.width(), tex.height());
+    let d = dst.min(r.w / 2.0).min(r.h / 2.0).floor();
+    let sx = [0.0, src, tw - src, tw];
+    let sy = [0.0, src, th - src, th];
+    let dx = [r.x.round(), (r.x + d).round(), (r.x + r.w - d).round(), (r.x + r.w).round()];
+    let dy = [r.y.round(), (r.y + d).round(), (r.y + r.h - d).round(), (r.y + r.h).round()];
+    for j in 0..3 {
+        for i in 0..3 {
+            let (w, h) = (dx[i + 1] - dx[i], dy[j + 1] - dy[j]);
+            if w <= 0.0 || h <= 0.0 {
+                continue;
+            }
+            draw_texture_ex(
+                &tex,
+                dx[i],
+                dy[j],
+                tint,
+                DrawTextureParams { dest_size: Some(vec2(w, h)), source: Some(Rect::new(sx[i], sy[j], sx[i + 1] - sx[i], sy[j + 1] - sy[j])), ..Default::default() },
+            );
+        }
+    }
+    true
+}
+
+/// Draws interface piece `name` stretched to fill `r` (no fixed corners).
+pub fn ui_stretch(name: &str, r: Rect, tint: Color) -> bool {
+    let Some(tex) = ui_tex(name) else { return false };
+    draw_texture_ex(&tex, r.x.round(), r.y.round(), tint, DrawTextureParams { dest_size: Some(vec2(r.w.round().max(1.0), r.h.round().max(1.0))), ..Default::default() });
+    true
+}
+
+/// A tab (shop, Status screen): hand-made when available. Returns false to fall back.
+pub fn ui_tab(r: Rect, active: bool) -> bool {
+    nine_slice(if active { "tab_active" } else { "tab_inactive" }, r, 18.0, (r.h * 0.3).clamp(5.0, 12.0), WHITE)
 }

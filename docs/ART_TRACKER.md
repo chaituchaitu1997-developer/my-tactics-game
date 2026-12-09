@@ -115,9 +115,69 @@ Common class sprites drawn with blue cloth; the game recolours them red (enemy) 
 | Fighter | Fighter, Brigand | `assets/units/class_fighter/` | Done |
 | Warrior | promoted Fighter / Brigand | `assets/units/class_warrior/` | Done |
 | Archer | Archer | `assets/units/class_archer/` | Done |
-| 17 other classes | | | To make |
+| Mage, Cleric, Mercenary, Knight, Cavalier, Pegasus Knight, Thief | those classes (all teams) | `assets/units/class_<name>/` | Done (9 Dec) |
+| Sniper ("Elite Archer 13-Frame Sprite Sheet.png") | Sniper (all teams) | `assets/units/class_sniper/` | Done (9 Dec) |
+| Hero ("Chibi Knight Combat Sprite Sheet.png") | Hero (all teams) | `assets/units/class_hero/` | Done (9 Dec) |
+| General ("Thirteen-Frame Knight Sprite Sheet.png") | General (all teams) | `assets/units/class_general/` | Done (9 Dec) |
+| Paladin ("Armoured Cavalier Pixel Sprite Sheet.png") | Paladin (all teams) | `assets/units/class_paladin/` | Done (9 Dec) |
+| 6 other classes (4 promoted + Warlord, Sorcerer) | | | To make |
 
-## Map tiles (hand-made)
+## Item icons (hand-made, 64 x 64)
+
+| Sheet | Items | Folder | Status |
+|---|---|---|---|
+| A: swords and lances | Iron/Steel/Silver/Keen Sword, Oathblade, Armorslayer, Iron/Steel/Silver Lance, Javelin, Horseslayer, Wing Spear | `assets/items/` | Done (7 Dec) |
+| B: axes and bows | Iron/Steel/Silver Axe, Hand Axe, Cleaver, Hammer, Short/Steel Bow, Longbow, Wyvern Bow | `assets/items/` | Done (7 Dec) |
+| C: tomes and staves | Ember, Blaze, Inferno, Spark, Thunderbolt, Stormcall, Gale, Lumen, Gloom, Umbra, Mend, Renew | `assets/items/` | Done (7 Dec) |
+| D: potions, keys, boosters, money | Vulnerary, Elixir, Master Seal, Door/Chest Key, gold coins (also the money icon), repair hammer, 7 stat boosters | `assets/items/` | Done (7 Dec) |
+
+All 46 items have hand-made icons (7 Dec). Files are named after the item in snake case (`iron_sword.png`, `mend.png`); `gold.png` is also the money icon.
+
+## Battle effects (hand-made, 128 x 128 frames)
+
+| Sheet | Effects | Used for | Status |
+|---|---|---|---|
+| E: weapon hits | slash, thrust, chop, arrow_hit, crit | Fight close-up: on the target when a sword, lance, axe or bow hits; golden flash on critical hits | Done (7 Dec) |
+| F: magic | fire, thunder, wind, light, dark | Fight close-up: on the target when a tome hits, by element | Done (7 Dec) |
+| G: status | heal, levelup, defeat, arrival | Map: on the unit's tile when healed, levelling up, falling, or arriving as reinforcements | Done (7 Dec) |
+
+Files: `assets/fx/<name>.png`, frames side by side.
+
+## Interface (hand-made, 7 Dec)
+
+| Piece | Source | Status |
+|---|---|---|
+| Window frame (gold corners, stretched) | "Fantasy RPG Pixel UI Asset Sheet.png" (Sheet H) | Done: every window |
+| Buttons (normal, pressed, primary, disabled), tabs, list highlight, price tag | "Pixel-Art RPG UI Sprite Sheet.png" (refined, thin rims) | Done |
+| HP bars (gold frame; green / gold / red fill by HP left) | same refined sheet | Done (bars 7 px and taller; the tiny bars under units on the map stay plain) |
+| Small icons: 9 stats, 6 weapon types, 5 rank badges, 3 arena medals, star, cursor, arrow, warning, crown, flag | "Retro RPG Pixel Icon Sprite Sheet.png" (Sheet I), `assets/ui/icons/` | Cut, not yet placed in the game |
+
+Files: `assets/ui/`. Set `EMBERFALL_UI=classic` (desktop) to see the old code-drawn look for comparison. The first status-bar sheet ("Pixel Art RPG Status Bars Sprite Sheet.png") was replaced by the thinner bars of the refined sheet.
+
+## Common faces for generic units (team-recoloured)
+
+| Sheet | Faces | Status |
+|---|---|---|
+| 1 ("Eight Pixel Art RPG Soldier Portraits.png") | Lancer, Soldier, Fighter, Brigand, Mercenary, Archer, Thief, Knight | Done (8 Dec), `assets/portraits/class/` |
+| 2 ("Eight Blue-Clad RPG Portraits.png") | Mage, Cleric, Cavalier, Pegasus Knight, Hero, Halberdier, Warrior, Sniper | Done (9 Dec) |
+| 3 ("Blue and Gold Fantasy Portraits.png") | General, Sage, Bishop, Paladin, Falcon Knight, Rogue, Warlord, Sorcerer | Done (9 Dec) |
+
+## Extra weapon sheets (attack + stance per extra weapon)
+
+| Class | Extra weapon | Attack + critical | Standing + hit |
+|---|---|---|---|
+| Hero | Axe | Done | Done |
+| Highlord (Kael) | Lance | Done | Done |
+| Cavalier | Sword | Done | To make |
+| Halberdier | Sword | Done | To make |
+| Warrior | Bow | Done | To make |
+| General | Axe | Done | Done |
+| Paladin | Sword | Done | Done |
+| Paladin | Axe | Done | Done |
+| Falcon Knight | Sword | After its main sheet | |
+| Warlord | Sword | After its main sheet | |
+
+
 
 | Tile | File | Status |
 |---|---|---|

@@ -190,9 +190,6 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 ## Added 1 Dec 2026
 - [x] docs/SPRITE_BRIEF.md (prompt brief for class sprites) and docs/HANDOVER.md (project handover)
 - [x] Team tinting (blue cloth recoloured to red / green) and class sprite sets: Lancer, Halberdier, Fighter, Warrior, Archer; Kael (Lord) and Highlord; battle close-up uses detailed 128-px frames with a critical strike
-- [ ] Remaining 17 class sprite sets (Mage and Sniper prompts ready)
-- [ ] Decide late-game weapon wear (Chapter 24 runs longer with the new uses)
-- [ ] APK rebuild (version code 11) and emulator check
 - [x] Meadow tiles: mountain, village (2 designs + visited), fort, bridge, drifting water
 - [x] Castle tiles (floor, wall + battlements, carpet, pillar, throne, gate, door, chest + opened)
 - [x] Snow tiles
@@ -204,3 +201,39 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 - [x] Map review (3 Dec): roads now join villages and forts with one path each (no more ladder-like parallel roads); Skirmish and Daily battles use the current chapter's region (they were always Meadow); docs map images re-exported with and without units
 - [x] Roads rebuilt (3 Dec): routed around walls, water and mountains, crossing bridges and leading to castle gates; all road shapes made from the one straight piece, so they join without seams; dead-end piece added
 - [x] Arena redesigned (3 Dec): larger oval floor, a stone barrier wall with a rail, torches and an entrance gate on each side, crowd only in the stands behind the wall with empty seats
+- [x] Item icons: every item in the game (46) plus the gold coin, from sheets A-D
+- [x] Battle effects (7 Dec): weapon hits, critical flash and five magic elements in the fight close-up; heal, level-up, defeat and arrival on the map
+- [x] Interface art (7 Dec): gold-cornered windows, thin-rim buttons, tabs, list highlight, price tags, framed HP bars
+
+## Current open tasks (as of 7 Dec 2026)
+
+Art and assets:
+- [ ] Place the Sheet I small UI icons (already cut in `assets/ui/icons/`): stat icons and weapon-type icons on the Status screen, rank badges on the victory screen, arena medals, map cursor, upgrade star, reinforcement "!", boss crown, leader flag, dialogue "continue" arrow
+- [x] Base class sprites (9 Dec): Mage, Cleric, Mercenary, Knight, Cavalier, Pegasus Knight, Thief; every base class now has hand-made sprites
+- [x] Sniper sprites (9 Dec)
+- [ ] Stance sheets (2 poses: idle + hit) for each extra weapon (5 of 10 done: Highlord + Lance, Hero + Axe, General + Axe, Paladin + Sword, Paladin + Axe; next: Cavalier + Sword, Halberdier + Sword, Warrior + Bow, each in a new chat with its weapon sheet attached; prompts in docs/PROMPTS_CLASS_SPRITES.md)
+- [ ] Extra weapon sheets for multi-weapon classes (8 of 10 done: Hero + Axe, Highlord + Lance, Cavalier + Sword, Halberdier + Sword, Warrior + Bow, General + Axe, Paladin + Sword, Paladin + Axe; left: Falcon Knight + Sword, Warlord + Sword): see docs/PROMPTS_CLASS_SPRITES.md "Extra weapon sheets"
+- [x] Hero sprites (9 Dec)
+- [x] General sprites (9 Dec; drawn checkerboard removed by script)
+- [x] Paladin sprites (9 Dec; drawn checkerboard removed by script)
+- [ ] 6 class sprite sets: Sage, Bishop, Falcon Knight, Rogue; Warlord, Sorcerer (prompts: docs/PROMPTS_CLASS_SPRITES.md; build with scripts/class-sprite.py)
+- [ ] Fight close-up backgrounds: one per region (Meadow, Autumn, Snow, Marsh, Ash, Desert) plus a castle hall; the backdrop behind fights is still code-drawn and is the biggest remaining visual gap (prompts still to write)
+- [x] Common class faces, Sheet 1 (8 Dec): Lancer, Soldier, Fighter, Brigand, Mercenary, Archer, Thief, Knight
+- [x] Common class faces, Sheet 3 (9 Dec): General, Sage, Bishop, Paladin, Falcon Knight, Rogue, Warlord, Sorcerer
+- [x] Common class faces, Sheet 2 (9 Dec): Mage, Cleric, Cavalier, Pegasus Knight, Hero, Halberdier, Warrior, Sniper; all 24 classes now have a face
+- [ ] Optional: promoted hero portraits (heroes keep their base portrait after promotion)
+- [ ] Final app icon (512 x 512) and Google Play store screenshots
+
+Check on screen (built, not yet seen working):
+- [ ] Map effects: heal, level-up, defeat, arrival
+- [ ] Fight effects: lance, axe and arrow hits; thunder, wind, light and dark spells
+- [ ] Visited villages; icy (Snow) and oasis (Desert) water
+- [ ] Critical-strike animations (Kael, Highlord and each class sheet)
+- [ ] Steal UI, slayer "Effective x3!" preview, booster use in battle, level-up timing
+
+Release:
+- [ ] Music and sound effects: currently generated in code and simple next to the new art; real music and sound would lift a commercial release
+- [ ] APK rebuild (version code 11) and a phone test: none of the new art has run on a phone yet (performance, memory, load time)
+- [ ] Confirm the image tool's licence allows commercial use; keep a note of which tool made each image
+- [ ] Decide late-game weapon wear (Chapter 24 runs longer with the new uses: silver back to 20, or more repair villages)
+

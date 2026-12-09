@@ -2484,6 +2484,20 @@ impl BattleScreen {
         if !self.fx_started {
             return;
         }
+        // Hand-made map effects on the unit's tile.
+        {
+            let on_tile = |unit: usize, name: &str, p: f32, scale: f32| {
+                let r = lay.tile_rect(self.vis_pos[unit].x, self.vis_pos[unit].y);
+                crate::ui::sprites::draw_fx(name, p, r.x + r.w / 2.0, r.y + r.h * 0.45, r.w * scale, false, 1.0);
+            };
+            match self.fx.front() {
+                Some(Fx::Heal { target, .. }) => on_tile(*target, "heal", self.fx_t / 0.8, 1.6),
+                Some(Fx::Die { unit }) => on_tile(*unit, "defeat", self.fx_t / 0.7, 1.5),
+                Some(Fx::Spawn { unit }) => on_tile(*unit, "arrival", self.fx_t / 0.5, 1.6),
+                Some(Fx::LevelUp { unit, .. }) => on_tile(*unit, "levelup", (self.fx_t / 1.2).fract(), 1.8),
+                _ => {}
+            }
+        }
         match self.fx.front() {
             Some(Fx::Card { top, title, sub }) => {
                 let (sw, sh) = (screen_width(), screen_height());
@@ -2853,9 +2867,38 @@ impl BattleScreen {
         if let Some((by, target, hit, crit, dmg, _)) = strike {
             let tx = xs.iter().find(|(id, _)| *id == target).map(|(_, x)| *x).unwrap_or(0.0) + size * 0.5;
             let ty = base_y + size * 0.45;
-            if k > impact && k < impact + 0.2 && hit {
+            // Hand-made hit effects: a slash, thrust, chop or arrow burst on the target,
+            // and a golden flash on critical hits.
+            let kind = self.b.units[by].weapon().map(|w| w.kind).unwrap_or(WeaponKind::Sword);
+            let art_hit = match kind {
+                WeaponKind::Sword => Some("slash"),
+                WeaponKind::Lance => Some("thrust"),
+                WeaponKind::Axe => Some("chop"),
+                WeaponKind::Bow => Some("arrow_hit"),
+                WeaponKind::Magic => Some(match self.b.units[by].weapon().map(|w| w.element) {
+                    Some(Element::Thunder) => "thunder",
+                    Some(Element::Wind) => "wind",
+                    Some(Element::Light) => "light",
+                    Some(Element::Dark) => "dark",
+                    _ => "fire",
+                }),
+                _ => None,
+            };
+            let hit_len = 0.32;
+            let mut art_drawn = false;
+            if hit && k > impact - 0.04 && k < impact + hit_len {
+                let p = (k - (impact - 0.04)) / (hit_len + 0.04);
+                let flip = tx < w / 2.0;
+                if let Some(name) = art_hit {
+                    let s = if kind == WeaponKind::Magic { size * 1.3 } else { size * 1.1 };
+                    art_drawn = crate::ui::sprites::draw_fx(name, p, tx, ty, s, flip, 1.0);
+                }
+                if crit {
+                    crate::ui::sprites::draw_fx("crit", p, tx, ty, size * 1.4, flip, 1.0);
+                }
+            }
+            if k > impact && k < impact + 0.2 && hit && !art_drawn {
                 let a = 1.0 - (k - impact) / 0.2;
-                let kind = self.b.units[by].weapon().map(|w| w.kind).unwrap_or(WeaponKind::Sword);
                 if kind == WeaponKind::Magic {
                     let el = self.b.units[by].weapon().map(|w| w.element).unwrap_or(Element::Fire);
                     let (glow, _) = spell_colors(el);

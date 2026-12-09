@@ -1240,9 +1240,11 @@ impl PrepScreen {
             for (k, t) in tabs.iter().enumerate() {
                 let r = Rect::new(list.x + u * 0.5 + k as f32 * (tw + u * 0.2), list.y - u * 1.9, tw, u * 2.0);
                 let on = self.shop_tab == k;
-                let (top, bot) = if on { (rgb(96, 128, 226), rgb(50, 70, 160)) } else { (rgb(60, 66, 110), rgb(36, 40, 74)) };
-                gradient(r, top, bot);
-                draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, if on { rgb(230, 210, 140) } else { rgb(120, 126, 170) });
+                if !super::sprites::ui_tab(r, on) {
+                    let (top, bot) = if on { (rgb(96, 128, 226), rgb(50, 70, 160)) } else { (rgb(60, 66, 110), rgb(36, 40, 74)) };
+                    gradient(r, top, bot);
+                    draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, if on { rgb(230, 210, 140) } else { rgb(120, 126, 170) });
+                }
                 text_centered(t, r.x + r.w / 2.0, r.y + u * 1.35, u * 0.85, if on { INK } else { DIM });
                 if input.tapped_in(r) {
                     self.shop_tab = k;
@@ -1310,7 +1312,7 @@ impl PrepScreen {
             let row = k - page * rows;
             let r = Rect::new(list.x + u * 0.6, list.y + u * 0.8 + row as f32 * rh, list.w - u * 1.2, rh - 2.0);
             let sel = k == self.shop_item;
-            if sel {
+            if sel && !super::sprites::nine_slice("row_highlight", r, 20.0, (r.h * 0.45).min(16.0), WHITE) {
                 gradient(r, Color::new(0.45, 0.6, 1.0, 0.55), Color::new(0.25, 0.38, 0.85, 0.55));
             }
             let afford = self.selling || c.gold >= *price;
@@ -1337,8 +1339,11 @@ impl PrepScreen {
             }
             text_right(uses, r.x + r.w - price_w - u * 1.4, r.y + rh * 0.66, u * 0.8, DIM);
             let pr = Rect::new(r.x + r.w - price_w, r.y + 3.0, price_w - u * 0.3, rh - 8.0);
-            draw_rectangle(pr.x, pr.y, pr.w, pr.h, if afford { rgb(170, 56, 46) } else { rgb(80, 60, 66) });
-            draw_rectangle_lines(pr.x, pr.y, pr.w, pr.h, 2.0, rgb(240, 200, 120));
+            let dim = if afford { WHITE } else { Color::new(0.55, 0.5, 0.55, 1.0) };
+            if !super::sprites::nine_slice("price_tag", pr, 16.0, (pr.h * 0.25).clamp(4.0, 10.0), dim) {
+                draw_rectangle(pr.x, pr.y, pr.w, pr.h, if afford { rgb(170, 56, 46) } else { rgb(80, 60, 66) });
+                draw_rectangle_lines(pr.x, pr.y, pr.w, pr.h, 2.0, rgb(240, 200, 120));
+            }
             let ptxt = if self.selling && *price == 0 { "Keep".to_string() } else { format!("{} G", price) };
             text_centered(&ptxt, pr.x + pr.w / 2.0, pr.y + pr.h * 0.7, u * 0.78, INK);
             // Only the price button buys (or sells); tapping the row just selects it.
