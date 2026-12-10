@@ -73,6 +73,7 @@ async fn main() {
             }
         }
         app.frame();
+        ui::audio::update();
         #[cfg(not(target_os = "android"))]
         if let Some(s) = script.as_ref() {
             s.after();

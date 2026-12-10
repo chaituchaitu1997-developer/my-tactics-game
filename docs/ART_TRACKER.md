@@ -120,7 +120,12 @@ Common class sprites drawn with blue cloth; the game recolours them red (enemy) 
 | Hero ("Chibi Knight Combat Sprite Sheet.png") | Hero (all teams) | `assets/units/class_hero/` | Done (9 Dec) |
 | General ("Thirteen-Frame Knight Sprite Sheet.png") | General (all teams) | `assets/units/class_general/` | Done (9 Dec) |
 | Paladin ("Armoured Cavalier Pixel Sprite Sheet.png") | Paladin (all teams) | `assets/units/class_paladin/` | Done (9 Dec) |
-| 6 other classes (4 promoted + Warlord, Sorcerer) | | | To make |
+| Falcon Knight ("Pegasus Knight Pixel Sprite Sheet.png", 10 Dec) | Falcon Knight (all teams) | `assets/units/class_falcon_knight/` | Done |
+| Sage ("sage_sprite_sheet_transparent.png", 10 Dec) | Sage (all teams) | `assets/units/class_sage/` | Done |
+| Bishop ("Bishop Mage Pixel Sprite Sheet.png", 10 Dec) | Bishop (all teams) | `assets/units/class_bishop/` | Done |
+| Rogue ("Pixel Rogue Assassin Sprite Sheet.png", 10 Dec) | Rogue (all teams) | `assets/units/class_rogue/` | Done |
+| Sorcerer ("Pixel Sorcerer Spellbook Sprite Sheet.png", 10 Dec) | Sorcerer (all teams) | `assets/units/class_sorcerer/` | Done |
+| Warlord ("Pixel-Art Warlord Sprite Sheet.png", 10 Dec) | Warlord (all teams) | `assets/units/class_warlord/` | Done |
 
 ## Item icons (hand-made, 64 x 64)
 
@@ -168,14 +173,14 @@ Files: `assets/ui/`. Set `EMBERFALL_UI=classic` (desktop) to see the old code-dr
 |---|---|---|---|
 | Hero | Axe | Done | Done |
 | Highlord (Kael) | Lance | Done | Done |
-| Cavalier | Sword | Done | To make |
-| Halberdier | Sword | Done | To make |
-| Warrior | Bow | Done | To make |
+| Cavalier | Sword | Done | Done (10 Dec) |
+| Halberdier | Sword | Done | Done (10 Dec) |
+| Warrior | Bow | Done | Done (10 Dec) |
 | General | Axe | Done | Done |
 | Paladin | Sword | Done | Done |
 | Paladin | Axe | Done | Done |
-| Falcon Knight | Sword | After its main sheet | |
-| Warlord | Sword | After its main sheet | |
+| Falcon Knight | Sword | Done (10 Dec) | Done (10 Dec) |
+| Warlord | Sword | Done (10 Dec) | Done (10 Dec) |
 
 
 

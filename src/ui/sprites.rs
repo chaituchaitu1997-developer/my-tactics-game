@@ -17,6 +17,9 @@ use macroquad::prelude::*;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Pose {
     Idle,
+    /// The walk cycle. Not used at the moment (units keep their idle pose while moving,
+    /// by the owner's choice); the walk sheets stay so it can come back.
+    #[allow(dead_code)]
     Walk,
     /// Attack with progress 0..1 through the swing.
     Attack(f32),
@@ -80,6 +83,12 @@ const SETS: &[SpriteSet] = &[
     sprite_set!("class_hero", true),
     sprite_set!("class_general", true),
     sprite_set!("class_paladin", true),
+    sprite_set!("class_falcon_knight", true),
+    sprite_set!("class_sage", true),
+    sprite_set!("class_bishop", true),
+    sprite_set!("class_rogue", true),
+    sprite_set!("class_sorcerer", true),
+    sprite_set!("class_warlord", true),
 ];
 
 /// Extra weapon sheets: a class that can use more than one weapon type has its main
@@ -109,6 +118,8 @@ const WEAPON_SETS: &[WeaponSet] = &[
     weapon_set!("class_general", Axe, "axe"),
     weapon_set!("class_paladin", Sword, "sword"),
     weapon_set!("class_paladin", Axe, "axe"),
+    weapon_set!("class_falcon_knight", Sword, "sword"),
+    weapon_set!("class_warlord", Sword, "sword"),
 ];
 
 /// Standing and hit poses holding an extra weapon (`idle_<weapon>.png`, 2 frames, and
@@ -135,6 +146,11 @@ const WEAPON_STANCES: &[WeaponStance] = &[
     weapon_stance!("class_general", Axe, "axe"),
     weapon_stance!("class_paladin", Sword, "sword"),
     weapon_stance!("class_paladin", Axe, "axe"),
+    weapon_stance!("class_falcon_knight", Sword, "sword"),
+    weapon_stance!("class_warlord", Sword, "sword"),
+    weapon_stance!("class_warrior", Bow, "bow"),
+    weapon_stance!("class_halberdier", Sword, "sword"),
+    weapon_stance!("class_cavalier", Sword, "sword"),
 ];
 
 /// Hero sheet for a character, if they have their own hand-made sprites.
@@ -163,8 +179,15 @@ pub fn for_class(class: crate::logic::unit::Class) -> Option<&'static str> {
         Hero => "class_hero",
         General => "class_general",
         Paladin => "class_paladin",
+        FalconKnight => "class_falcon_knight",
+        Sage => "class_sage",
+        Bishop => "class_bishop",
+        Rogue => "class_rogue",
+        Sorcerer => "class_sorcerer",
+        Warlord => "class_warlord",
         Highlord => "class_highlord",
-        _ => return None,
+        // Lord: only Kael, who uses his own sheet (see `has`).
+        Lord => return None,
     };
     SETS.iter().find(|s| s.0 == key).map(|s| s.0)
 }
@@ -336,18 +359,50 @@ pub fn draw(key: &'static str, team: crate::logic::unit::Team, weapon: crate::lo
     let dx = feet_x - fx * k;
     let dy = feet_y - ground * k;
     let tint = if done { Color::new(0.55, 0.55, 0.6, alpha) } else { Color::new(1.0, 1.0, 1.0, alpha) };
-    draw_texture_ex(
-        tex,
-        dx.round(),
-        dy.round(),
-        tint,
-        DrawTextureParams {
-            dest_size: Some(vec2((fw * k).round(), (fh * k).round())),
-            source: Some(Rect::new(step.min(frames - 1) as f32 * fw, 0.0, fw, fh)),
-            flip_x: face_left,
-            ..Default::default()
-        },
-    );
+    let frame = |step: usize, tint: Color| {
+        draw_texture_ex(
+            tex,
+            dx.round(),
+            dy.round(),
+            tint,
+            DrawTextureParams {
+                dest_size: Some(vec2((fw * k).round(), (fh * k).round())),
+                source: Some(Rect::new(step.min(frames - 1) as f32 * fw, 0.0, fw, fh)),
+                flip_x: face_left,
+                ..Default::default()
+            },
+        );
+    };
+    // On the map (small draws) a dark outline keeps units readable on busy terrain.
+    if !big && alpha > 0.0 {
+        let o = (size / 40.0).max(1.0).round();
+        let ink = Color::new(0.03, 0.03, 0.06, 0.85 * alpha);
+        for (ox, oy) in [(-o, 0.0), (o, 0.0), (0.0, -o), (0.0, o)] {
+            draw_texture_ex(
+                tex,
+                (dx + ox).round(),
+                (dy + oy).round(),
+                ink,
+                DrawTextureParams {
+                    dest_size: Some(vec2((fw * k).round(), (fh * k).round())),
+                    source: Some(Rect::new(if sheet == 0 { 0.0 } else { step.min(frames - 1) as f32 * fw }, 0.0, fw, fh)),
+                    flip_x: face_left,
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    if sheet == 0 && frames > 1 {
+        // Standing: breathe smoothly instead of snapping between the two frames - the
+        // "breathing in" frame fades over the resting one and back. Each unit has its own
+        // phase (from where it stands), so an army does not breathe in step.
+        let phase = time * 1.6 + (x * 0.37 + y * 0.61).sin() * 3.0;
+        let blend = 0.5 - 0.5 * phase.cos();
+        frame(0, tint);
+        frame(1, Color::new(tint.r, tint.g, tint.b, tint.a * blend));
+    } else {
+        frame(step, tint);
+    }
 }
 
 // ------------------------------------------------------------------ map tiles
@@ -572,6 +627,84 @@ pub fn icon_named(name: &str) -> Option<Texture2D> {
             })
             .clone()
     }))
+}
+
+// ------------------------------------------------------------------ interface icons
+
+/// Hand-made interface icons (`assets/ui/icons/<name>.png`, 64 x 64): stats, weapon
+/// types, rank badges, markers (crown, star, warning, flag...).
+const UI_ICONS: &[(&str, &[u8])] = &[
+    ("badge_a", include_bytes!("../../assets/ui/icons/badge_a.png")),
+    ("badge_b", include_bytes!("../../assets/ui/icons/badge_b.png")),
+    ("badge_c", include_bytes!("../../assets/ui/icons/badge_c.png")),
+    ("badge_d", include_bytes!("../../assets/ui/icons/badge_d.png")),
+    ("badge_s", include_bytes!("../../assets/ui/icons/badge_s.png")),
+    ("continue", include_bytes!("../../assets/ui/icons/continue.png")),
+    ("crown", include_bytes!("../../assets/ui/icons/crown.png")),
+    ("cursor", include_bytes!("../../assets/ui/icons/cursor.png")),
+    ("def", include_bytes!("../../assets/ui/icons/def.png")),
+    ("flag", include_bytes!("../../assets/ui/icons/flag.png")),
+    ("hp", include_bytes!("../../assets/ui/icons/hp.png")),
+    ("lck", include_bytes!("../../assets/ui/icons/lck.png")),
+    ("mag", include_bytes!("../../assets/ui/icons/mag.png")),
+    ("medal_bronze", include_bytes!("../../assets/ui/icons/medal_bronze.png")),
+    ("medal_gold", include_bytes!("../../assets/ui/icons/medal_gold.png")),
+    ("medal_silver", include_bytes!("../../assets/ui/icons/medal_silver.png")),
+    ("mov", include_bytes!("../../assets/ui/icons/mov.png")),
+    ("res", include_bytes!("../../assets/ui/icons/res.png")),
+    ("skl", include_bytes!("../../assets/ui/icons/skl.png")),
+    ("spd", include_bytes!("../../assets/ui/icons/spd.png")),
+    ("star", include_bytes!("../../assets/ui/icons/star.png")),
+    ("str", include_bytes!("../../assets/ui/icons/str.png")),
+    ("w_axe", include_bytes!("../../assets/ui/icons/w_axe.png")),
+    ("w_bow", include_bytes!("../../assets/ui/icons/w_bow.png")),
+    ("w_lance", include_bytes!("../../assets/ui/icons/w_lance.png")),
+    ("w_staff", include_bytes!("../../assets/ui/icons/w_staff.png")),
+    ("w_sword", include_bytes!("../../assets/ui/icons/w_sword.png")),
+    ("w_tome", include_bytes!("../../assets/ui/icons/w_tome.png")),
+    ("warning", include_bytes!("../../assets/ui/icons/warning.png")),
+];
+
+thread_local! {
+    static UI_ICON_TEX: RefCell<HashMap<&'static str, Texture2D>> = RefCell::new(HashMap::new());
+}
+
+/// An interface icon by name, e.g. "crown", "w_sword", "badge_a".
+pub fn ui_icon(name: &str) -> Option<Texture2D> {
+    let (n, bytes) = UI_ICONS.iter().find(|(n, _)| *n == name)?;
+    Some(UI_ICON_TEX.with(|t| {
+        t.borrow_mut()
+            .entry(n)
+            .or_insert_with(|| {
+                let tex = Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png));
+                tex.set_filter(FilterMode::Nearest);
+                tex
+            })
+            .clone()
+    }))
+}
+
+/// The icon for a stat label ("HP", "Str", "Mag", "Skl", "Spd", "Lck", "Def", "Res", "Mov").
+pub fn stat_icon(label: &str) -> Option<&'static str> {
+    Some(match label {
+        "HP" => "hp",
+        "Str" => "str",
+        "Mag" => "mag",
+        "Skl" => "skl",
+        "Spd" => "spd",
+        "Lck" => "lck",
+        "Def" => "def",
+        "Res" => "res",
+        "Mov" => "mov",
+        _ => return None,
+    })
+}
+
+/// Draws interface icon `name` in the square (`x`, `y`, `size`); false if there is none.
+pub fn draw_ui_icon(name: &str, x: f32, y: f32, size: f32, tint: Color) -> bool {
+    let Some(tex) = ui_icon(name) else { return false };
+    draw_texture_ex(&tex, x.round(), y.round(), tint, DrawTextureParams { dest_size: Some(vec2(size.round(), size.round())), ..Default::default() });
+    true
 }
 
 // ------------------------------------------------------------------ battle effects

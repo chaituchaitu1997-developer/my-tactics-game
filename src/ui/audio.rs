@@ -1,5 +1,5 @@
-//! Chiptune music and sound effects, synthesised in code at startup (no
-//! audio files). Tracks are written in a tiny note language:
+//! Music and sound effects. Produced audio files are used where there are some
+//! (`MUSIC_FILES`); everything else is chiptune synthesised in code at startup. Tracks are written in a tiny note language:
 //! `C4` = note, `C#4`/`Db4` = sharps/flats, `-` = rest, `C4:2` = two steps long.
 
 use std::cell::RefCell;
@@ -348,9 +348,49 @@ fn effect(e: Sfx) -> Vec<u8> {
     s.wav()
 }
 
+/// Produced music files (`assets/music/<track>.wav` or `.ogg`), used instead of the
+/// synthesised tune for that track. Tracks without a file keep the chiptune.
+const MUSIC_FILES: &[(Track, &[u8])] = &[
+    (Track::Title, include_bytes!("../../assets/music/title.ogg")),
+    (Track::Player, include_bytes!("../../assets/music/player.ogg")),
+    (Track::Enemy, include_bytes!("../../assets/music/enemy.ogg")),
+    (Track::Boss, include_bytes!("../../assets/music/boss.ogg")),
+    (Track::Story, include_bytes!("../../assets/music/story.ogg")),
+    (Track::Victory, include_bytes!("../../assets/music/victory.ogg")),
+    (Track::Sands, include_bytes!("../../assets/music/sands.ogg")),
+    (Track::Cinders, include_bytes!("../../assets/music/cinders.ogg")),
+    (Track::Frost, include_bytes!("../../assets/music/frost.ogg")),
+];
+
+/// Produced sound effects (`assets/sfx/<name>.wav`, see scripts/prepare-sfx.py), used
+/// instead of the synthesised one. Effects without a file keep the chiptune.
+const SFX_FILES: &[(Sfx, &[u8])] = &[
+    (Sfx::Hit, include_bytes!("../../assets/sfx/hit.wav")),
+    (Sfx::Crit, include_bytes!("../../assets/sfx/crit.wav")),
+    (Sfx::Miss, include_bytes!("../../assets/sfx/miss.wav")),
+    (Sfx::Select, include_bytes!("../../assets/sfx/select.wav")),
+    (Sfx::Back, include_bytes!("../../assets/sfx/back.wav")),
+    (Sfx::Heal, include_bytes!("../../assets/sfx/heal.wav")),
+    (Sfx::LevelUp, include_bytes!("../../assets/sfx/level_up.wav")),
+    (Sfx::Death, include_bytes!("../../assets/sfx/death.wav")),
+    (Sfx::Chest, include_bytes!("../../assets/sfx/chest.wav")),
+    (Sfx::Door, include_bytes!("../../assets/sfx/door.wav")),
+    (Sfx::Steal, include_bytes!("../../assets/sfx/steal.wav")),
+    (Sfx::Achievement, include_bytes!("../../assets/sfx/achievement.wav")),
+];
+
+/// Lead-ins played once before a track's loop starts: (track, file, length in seconds).
+const MUSIC_INTROS: &[(Track, &[u8], f64)] = &[(Track::Victory, include_bytes!("../../assets/music/victory_intro.ogg"), 4.83)];
+
 #[derive(Default)]
 struct Bank {
     tracks: HashMap<Track, Sound>,
+    /// Lead-in sounds and their lengths (see `MUSIC_INTROS`).
+    intros: HashMap<Track, (Sound, f64)>,
+    /// A loop waiting for its lead-in to finish: (track, time to start it).
+    pending: Option<(Track, f64)>,
+    /// Tracks that come from produced files (they always loop).
+    from_file: Vec<Track>,
     sfx: HashMap<Sfx, Sound>,
     current: Option<Track>,
     music_on: bool,
@@ -365,19 +405,36 @@ thread_local! {
 pub async fn init(music_on: bool, sfx_on: bool) {
     let mut tracks = HashMap::new();
     for t in [Track::Title, Track::Story, Track::Player, Track::Enemy, Track::Boss, Track::Victory, Track::Sands, Track::Frost, Track::Cinders] {
-        if let Ok(s) = load_sound_from_bytes(&render(&track(t))).await {
+        let loaded = match MUSIC_FILES.iter().find(|(k, _)| *k == t) {
+            Some((_, bytes)) => load_sound_from_bytes(bytes).await,
+            None => load_sound_from_bytes(&render(&track(t))).await,
+        };
+        if let Ok(s) = loaded {
             tracks.insert(t, s);
         }
     }
+    let mut intros = HashMap::new();
+    for (t, bytes, len) in MUSIC_INTROS {
+        if let Ok(s) = load_sound_from_bytes(bytes).await {
+            intros.insert(*t, (s, *len));
+        }
+    }
+    let from_file = MUSIC_FILES.iter().map(|(t, _)| *t).collect();
     let mut sfx = HashMap::new();
     for e in [Sfx::Select, Sfx::Back, Sfx::Hit, Sfx::Crit, Sfx::Miss, Sfx::Heal, Sfx::LevelUp, Sfx::Death, Sfx::Chest, Sfx::Door, Sfx::Steal, Sfx::Achievement] {
-        if let Ok(s) = load_sound_from_bytes(&effect(e)).await {
+        let loaded = match SFX_FILES.iter().find(|(k, _)| *k == e) {
+            Some((_, bytes)) => load_sound_from_bytes(bytes).await,
+            None => load_sound_from_bytes(&effect(e)).await,
+        };
+        if let Ok(s) = loaded {
             sfx.insert(e, s);
         }
     }
     BANK.with(|b| {
         let mut b = b.borrow_mut();
         b.tracks = tracks;
+        b.intros = intros;
+        b.from_file = from_file;
         b.sfx = sfx;
         b.music_on = music_on;
         b.sfx_on = sfx_on;
@@ -395,6 +452,35 @@ pub fn sfx(e: Sfx) {
     });
 }
 
+/// Whether track `t` loops: produced files always do; the synthesised victory jingle
+/// plays once.
+fn loops(b: &Bank, t: Track) -> bool {
+    t != Track::Victory || b.from_file.contains(&t)
+}
+
+/// Stops whatever is playing (loop and lead-in).
+fn stop_all(b: &mut Bank) {
+    if let Some(c) = b.current {
+        if let Some(s) = b.tracks.get(&c) {
+            stop_sound(s);
+        }
+        if let Some((s, _)) = b.intros.get(&c) {
+            stop_sound(s);
+        }
+    }
+    b.pending = None;
+}
+
+/// Starts track `t`: its lead-in first when it has one, the loop after it (see `update`).
+fn start(b: &mut Bank, t: Track) {
+    if let Some((s, len)) = b.intros.get(&t) {
+        play_sound(s, PlaySoundParams { looped: false, volume: 0.45 });
+        b.pending = Some((t, macroquad::time::get_time() + len));
+    } else if let Some(s) = b.tracks.get(&t) {
+        play_sound(s, PlaySoundParams { looped: loops(b, t), volume: 0.45 });
+    }
+}
+
 /// Switches background music (no-op if already playing `t`).
 pub fn music(t: Track) {
     BANK.with(|b| {
@@ -402,13 +488,26 @@ pub fn music(t: Track) {
         if b.current == Some(t) {
             return;
         }
-        if let Some(cur) = b.current.and_then(|c| b.tracks.get(&c)) {
-            stop_sound(cur);
-        }
+        stop_all(&mut b);
         b.current = Some(t);
         if b.music_on {
-            if let Some(s) = b.tracks.get(&t) {
-                play_sound(s, PlaySoundParams { looped: t != Track::Victory, volume: 0.45 });
+            start(&mut b, t);
+        }
+    });
+}
+
+/// Call once a frame: starts a track's loop when its lead-in has finished.
+pub fn update() {
+    BANK.with(|b| {
+        let mut b = b.borrow_mut();
+        if let Some((t, at)) = b.pending {
+            if macroquad::time::get_time() >= at {
+                b.pending = None;
+                if b.music_on && b.current == Some(t) {
+                    if let Some(s) = b.tracks.get(&t) {
+                        play_sound(s, PlaySoundParams { looped: true, volume: 0.45 });
+                    }
+                }
             }
         }
     });
@@ -421,12 +520,12 @@ pub fn set_enabled(music_on: bool, sfx_on: bool) {
         b.music_on = music_on;
         b.sfx_on = sfx_on;
         if let Some(t) = b.current {
-            if let Some(s) = b.tracks.get(&t) {
-                if was && !music_on {
-                    stop_sound(s);
-                } else if !was && music_on {
-                    play_sound(s, PlaySoundParams { looped: t != Track::Victory, volume: 0.45 });
-                }
+            if was && !music_on {
+                let cur = b.current;
+                stop_all(&mut b);
+                b.current = cur;
+            } else if !was && music_on {
+                start(&mut b, t);
             }
         }
     });

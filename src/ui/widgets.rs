@@ -364,6 +364,22 @@ pub enum ButtonStyle {
 }
 
 pub fn button(input: &mut Input, r: Rect, label: &str, style: ButtonStyle, u: f32) -> bool {
+    button_sized(input, r, label, style, fit_size(&[label], r.w, u))
+}
+
+/// The largest label size (at most `u`) at which every one of `labels` fits a button `w`
+/// wide: buttons side by side use it so their text matches.
+pub fn fit_size(labels: &[&str], w: f32, u: f32) -> f32 {
+    let room = (w - u * 0.8).max(u);
+    let mut size = u;
+    while size > 10.0 && labels.iter().any(|l| text_w(l, size) > room) {
+        size -= 1.0;
+    }
+    size
+}
+
+/// A button with a given label size (see `fit_size`).
+pub fn button_sized(input: &mut Input, r: Rect, label: &str, style: ButtonStyle, size: f32) -> bool {
     let (top, bottom, border) = match style {
         ButtonStyle::Normal => (rgb(78, 104, 196), rgb(40, 56, 132), rgb(190, 204, 244)),
         ButtonStyle::Primary => (rgb(206, 72, 62), rgb(130, 30, 34), rgb(240, 204, 112)),
@@ -386,12 +402,6 @@ pub fn button(input: &mut Input, r: Rect, label: &str, style: ButtonStyle, u: f3
         gradient(r, top, bottom);
         draw_rectangle(r.x + 3.0, r.y + 3.0, r.w - 6.0, (r.h * 0.12).max(2.0), Color::new(1.0, 1.0, 1.0, 0.16));
         draw_rectangle_lines(r.x, r.y, r.w, r.h, 3.0, border);
-    }
-    // Shrink long labels to fit the button (narrow phone screens, long item names).
-    let room = (r.w - u * 0.8).max(u);
-    let mut size = u;
-    while size > 10.0 && text_w(label, size) > room {
-        size -= 1.0;
     }
     let c = if style == ButtonStyle::Disabled { DIM } else { INK };
     text_centered(label, r.x + r.w / 2.0, r.y + r.h / 2.0 + size * 0.33, size, c);
@@ -530,4 +540,12 @@ pub fn wrap(s: &str, max_w: f32, size: f32) -> Vec<String> {
 /// Base UI unit (font size) for full-screen menus.
 pub fn ui_unit() -> f32 {
     (screen_width().min(screen_height()) / 26.0).clamp(14.0, 48.0) * super::settings::ui_scale()
+}
+
+/// "a" or "an" for a following word ("an Iron Lance", "a Steel Sword").
+pub fn a_or_an(word: &str) -> &'static str {
+    match word.chars().next().map(|c| c.to_ascii_lowercase()) {
+        Some('a' | 'e' | 'i' | 'o' | 'u') => "an",
+        _ => "a",
+    }
 }

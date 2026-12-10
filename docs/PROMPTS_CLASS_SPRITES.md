@@ -462,15 +462,15 @@ game shows it whenever that weapon is equipped (idle, walk and hit stay the same
 
 | Class | Main weapon (in its sheet) | Extra sheets needed | Status (attack sheet; stance sheet) |
 |---|---|---|---|
-| Cavalier | Lance | Sword | Done (9 Dec); stance to make |
+| Cavalier | Lance | Sword | Done (9 Dec); stance done 10 Dec (scale 0.95) |
 | Highlord (Kael) | Sword | Lance | Done (9 Dec); stance done |
-| Halberdier | Lance | Sword | Done (9 Dec); stance to make |
-| Warrior | Axe | Bow | Done (9 Dec); stance to make |
+| Halberdier | Lance | Sword | Done (9 Dec); stance done 10 Dec (scale 0.88) |
+| Warrior | Axe | Bow | Done (9 Dec); stance done 10 Dec (replaced with a cleaner version) |
 | Hero | Sword | Axe | Done (9 Dec); stance done (scale 0.92) |
 | General | Lance | Axe | Done (9 Dec); stance done |
 | Paladin | Lance | Sword, Axe | Done (9 Dec): Sword and Axe, attacks and stances |
-| Falcon Knight | Lance | Sword | After its main sheet |
-| Warlord | Axe | Sword | After its main sheet |
+| Falcon Knight | Lance | Sword | Done (10 Dec): attack and stance (stance scale 0.92) |
+| Warlord | Axe | Sword | Done (10 Dec): attack and stance (stance built with --feet 0.25: sword point-down) |
 
 Not needed: Sage and Bishop (the casting pose fits both magic and staff), Sniper (bows only).
 
@@ -510,4 +510,5 @@ Build: `python3 scripts/class-sprite.py <sheet.png> class_<name> --stance <weapo
 then add `weapon_stance!("class_<name>", Sword, "sword")` to `WEAPON_STANCES`.
 
 Compare the result with the main attack frames; if the size is off, add `--scale` (used so far: Hero axe 0.92, Highlord lance 0.9, Cavalier sword 1.14, Halberdier sword 0.95, Warrior bow 1.12, Hero axe stance 0.92).
+Main-sheet heights used (the --height value): most 108; mounted 126 (Cavalier 141 and Paladin 145: their upright lance counts toward the height); Knight 134 and General 139 (their idle holds an upright lance); Thief and Rogue 97 (crouched idle); Warlord 116 (boss). Check new sets in a line-up next to Kael.
 The tool also: ignores golden glow and stray bits when finding the feet (median of the lowest body rows), keeps every pose inside its frame, removes glow from neighbouring poses, and has a checkerboard remover (`scripts/remove-checker.py`).

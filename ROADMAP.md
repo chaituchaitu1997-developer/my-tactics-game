@@ -95,11 +95,11 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 - [ ] Limited undo, e.g. 3 per chapter (earlier declined; reconsider for mis-taps)
 
 ## 3. Art and feel
-- [ ] App icon (owner): 512x512 PNG, filled square, bold and simple
-- [ ] Map sprites for 13 base classes (owner): 64x64, facing right, transparent, 2 idle frames, neutral colours for tinting
+- [x] App icon (10 Dec): Kael with sword and flames ("Pixel Hero with Flaming Sword.png") - res/mipmap-*/ic_launcher.png, assets/icon-512.png (Play Store), assets/icon-1024.png (source)
+- [x] Map sprites for every class (done 9-10 Dec)
 - [ ] Optional promoted portraits (owner), e.g. kael_promoted
-- [ ] Walking animation for units on the map
-- [ ] Better sound effects (sword, arrow, spell, level up)
+- [x] Walking animation for units on the map (sheets made; the owner chose the idle pose while moving, 10 Dec)
+- [x] Better sound effects (10 Dec: all 12 produced)
 
 ## 4. More content
 - [ ] 4-6 side chapters (paralogues) unlocked by supports or recruits, with rare rewards
@@ -152,7 +152,7 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 - [ ] Test Save / Load on the phone: loading a slot, Load Game on the title screen, a mid-battle save
 - [x] Save times show local time (UTC on the web)
 - [ ] Chapter 24's chest (7,250 G) and side quest (5,600 G) pay out after the last battle; turn them into something useful
-- [ ] Title screen: walking sprites pass behind the Back button
+- [x] Title screen: the army only shows on the main menu (10 Dec)
 - [x] Battle start: camera may run past the edge so corner units clear the info panels
 - [ ] Watch for a crash on the very first launch after install (seen once on the emulator)
 - [x] Next Unit button; Battle stats (Atk / Hit / Avo / Crit) on the Status screen
@@ -208,21 +208,36 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 ## Current open tasks (as of 7 Dec 2026)
 
 Art and assets:
-- [ ] Place the Sheet I small UI icons (already cut in `assets/ui/icons/`): stat icons and weapon-type icons on the Status screen, rank badges on the victory screen, arena medals, map cursor, upgrade star, reinforcement "!", boss crown, leader flag, dialogue "continue" arrow
+- [x] Sheet I small UI icons placed (10 Dec): stat and weapon icons, rank badges, crown / "!" markers (arena medals, map cursor and dialogue arrow still optional)
 - [x] Base class sprites (9 Dec): Mage, Cleric, Mercenary, Knight, Cavalier, Pegasus Knight, Thief; every base class now has hand-made sprites
 - [x] Sniper sprites (9 Dec)
-- [ ] Stance sheets (2 poses: idle + hit) for each extra weapon (5 of 10 done: Highlord + Lance, Hero + Axe, General + Axe, Paladin + Sword, Paladin + Axe; next: Cavalier + Sword, Halberdier + Sword, Warrior + Bow, each in a new chat with its weapon sheet attached; prompts in docs/PROMPTS_CLASS_SPRITES.md)
-- [ ] Extra weapon sheets for multi-weapon classes (8 of 10 done: Hero + Axe, Highlord + Lance, Cavalier + Sword, Halberdier + Sword, Warrior + Bow, General + Axe, Paladin + Sword, Paladin + Axe; left: Falcon Knight + Sword, Warlord + Sword): see docs/PROMPTS_CLASS_SPRITES.md "Extra weapon sheets"
+- [x] Playtest fixes (10 Dec): Knight and General were too small (their upright lance counted as height) and the Thief too big (crouched pose) - rescaled; generic speakers in conversations and hired units' info sheets now show their class face instead of the old drawn face; title buttons share one text size ("Normal Mode", "Permadeath ON/OFF"); shop tabs tucked behind the list window (folder style) with centred text; the title description box keeps one size for every difficulty and permadeath setting; the title army (led by Kael's own sprite) stands in a line on the road with the idle (breathing) animation; map units keep the idle pose while moving (walk sheets kept, unused); smoother animation: walk frames steadied so the body no longer slides sideways between steps (scripts/steady-walk.py, also built into class-sprite.py), and standing units breathe smoothly (frames blend instead of snapping) with their own timing
+- [x] Arena results (10 Dec): fights in an arena-hall backdrop (not the region's), the loser yields instead of dying ("I yield! The crowd is yours."), ARENA VICTORY / ARENA DEFEAT panels show the gold won or lost and an Arena Master line, "Knocked out - recovers at camp"
+- [x] Map readability (10 Dec): dark outline around every unit on the map, team ring at the feet (blue ours, red enemy, green ally), terrain toned down slightly; markers are icons (crown = lord, red "!" = boss, speech bubble = can talk) instead of coloured dots; Status screen weapon ranks use the weapon icons and rank badges (Sheet I icons now in the game: sprites::ui_icon)
+- [x] Stat icons on the Status screen and the level-up window (10 Dec)
+- [x] Layout test pass (10 Dec; 20:9 phone, 16:9, 4:3 tablet): Army/Hire sheets no longer show growth rates (stat icons instead); Deployment cards use one text size; the title army only stands on the main menu (Settings' Back button overlapped it); the unit action menu stays above the bottom unit/terrain windows; camp info lines wrap inside their panel on 4:3 screens
+- [x] Full test pass (10 Dec): all 24 chapters auto-played 5x each (118/120 won; chapters 4 and 24 each had one run reach the 40-turn limit - the AI, not a hang); one chapter played through level-up, chapter clear (S rank), story scene and the next chapter's opening; Items, Trade, Wait, enemy phase, buy/sell/hire/save/camp talk; Large Text and 16:9 / 20:9 / 4:3. Fixed: camp roster cut off with Large Text, "1 turns" / "1 wins" / "1 foes", "Bought a Iron Lance" (a/an), camp messages covering buttons and prices
+- [x] Stance sheets (2 poses: idle + hit) for every extra weapon: all 10 done (10 Dec). Every class now has every weapon animated.
+- [x] Extra weapon sheets for multi-weapon classes (10 of 10 done: Hero + Axe, Highlord + Lance, Cavalier + Sword, Halberdier + Sword, Warrior + Bow, General + Axe, Paladin + Sword, Paladin + Axe, Falcon Knight + Sword, Warlord + Sword: all done): see docs/PROMPTS_CLASS_SPRITES.md "Extra weapon sheets"
 - [x] Hero sprites (9 Dec)
 - [x] General sprites (9 Dec; drawn checkerboard removed by script)
 - [x] Paladin sprites (9 Dec; drawn checkerboard removed by script)
-- [ ] 6 class sprite sets: Sage, Bishop, Falcon Knight, Rogue; Warlord, Sorcerer (prompts: docs/PROMPTS_CLASS_SPRITES.md; build with scripts/class-sprite.py)
-- [ ] Fight close-up backgrounds: one per region (Meadow, Autumn, Snow, Marsh, Ash, Desert) plus a castle hall; the backdrop behind fights is still code-drawn and is the biggest remaining visual gap (prompts still to write)
+- [x] Falcon Knight sprites (10 Dec)
+- [x] Sage sprites (10 Dec)
+- [x] Bishop sprites (10 Dec)
+- [x] Rogue sprites (10 Dec; height 97 like the Thief: crouched idle)
+- [x] Sorcerer sprites (10 Dec; sheet had one idle pose: built with --one-idle)
+- [x] Warlord sprites (10 Dec; height 116, a little taller as a boss) - every class now has hand-made sprites
+- [x] Fight close-up backgrounds: all 7 done (10 Dec; Meadow, Autumn, Snow, Marsh, Ash, Desert, Castle hall - the hall is used indoors and for arena bouts; saved with a 256-colour palette, 4.9 MB total). Game support ready: add `assets/backgrounds/fight_<region>.png` and its line in ui/portraits.rs BACKGROUNDS; the horizon must sit at 60% of the image height. Prompts in docs/PROMPTS_BACKGROUNDS.md
 - [x] Common class faces, Sheet 1 (8 Dec): Lancer, Soldier, Fighter, Brigand, Mercenary, Archer, Thief, Knight
 - [x] Common class faces, Sheet 3 (9 Dec): General, Sage, Bishop, Paladin, Falcon Knight, Rogue, Warlord, Sorcerer
 - [x] Common class faces, Sheet 2 (9 Dec): Mage, Cleric, Cavalier, Pegasus Knight, Hero, Halberdier, Warrior, Sniper; all 24 classes now have a face
 - [ ] Optional: promoted hero portraits (heroes keep their base portrait after promotion)
-- [ ] Final app icon (512 x 512) and Google Play store screenshots
+- [x] Final app icon (10 Dec)
+- [x] Title logo (10 Dec): assets/backgrounds/logo.png on the title screen (code-drawn title kept as fallback)
+- [x] Google Play feature graphic (10 Dec): store/feature_graphic_1024x500_logo.png (with logo) and store/feature_graphic_1024x500.png (without)
+- [ ] Google Play store screenshots (Claude can capture them from the game)
+- [x] Music and sound effects (10 Dec): all 9 tracks and all 12 sound effects are produced audio; budget 5 MB for all audio): prompts in docs/PROMPTS_AUDIO.md, prepare with scripts/prepare-music.py (9 tracks + 12 sounds the game plays today, plus optional extras)
 
 Check on screen (built, not yet seen working):
 - [ ] Map effects: heal, level-up, defeat, arrival
@@ -232,7 +247,7 @@ Check on screen (built, not yet seen working):
 - [ ] Steal UI, slayer "Effective x3!" preview, booster use in battle, level-up timing
 
 Release:
-- [ ] Music and sound effects: currently generated in code and simple next to the new art; real music and sound would lift a commercial release
+- [x] Music and sound effects: replaced with produced audio (10 Dec), 3.4 MB in total
 - [ ] APK rebuild (version code 11) and a phone test: none of the new art has run on a phone yet (performance, memory, load time)
 - [ ] Confirm the image tool's licence allows commercial use; keep a note of which tool made each image
 - [ ] Decide late-game weapon wear (Chapter 24 runs longer with the new uses: silver back to 20, or more repair villages)

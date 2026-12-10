@@ -35,6 +35,9 @@ import numpy as np
 from PIL import Image
 
 ROWS = [6, 4, 3]
+# Share of the widest row a row must reach to count as the body when finding the feet.
+# Raise it (--feet 0.2) when a weapon reaches below the boots (a sword point-down).
+FEET_SHARE = 0.1
 
 
 def runs(v, thr, gap_min, min_len):
@@ -170,6 +173,15 @@ def find_poses(img, rows=None):
     return poses
 
 
+def steady_walk():
+    """scripts/steady-walk.py as a module (its file name has a dash)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("steady_walk", os.path.join(os.path.dirname(__file__), "steady-walk.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def body_box(p):
     a = np.asarray(p)[..., 3] > 60
     ys = np.nonzero(a.any(1))[0]
@@ -192,7 +204,7 @@ def feet_x(p):
     # The feet are the lowest rows that are part of the body: skip thin stray bits
     # (flame tips, specks) by only counting rows a tenth as wide as the widest.
     w = a.sum(1)
-    ys = np.nonzero(w >= max(3, w.max() * 0.1))[0]
+    ys = np.nonzero(w >= max(3, w.max() * FEET_SHARE))[0]
     bot = ys.max()
     band = a[max(bot - 10, 0): bot + 1]
     # Median, not mean: a weapon resting on the ground beside the boots must not pull it.
@@ -246,29 +258,41 @@ def main():
     ap.add_argument("--height", type=float, default=108.0)
     ap.add_argument("--mounted", action="store_true", help="wider frames for horses and wings")
     ap.add_argument("--preview")
+    ap.add_argument("--feet", type=float, help="body share for finding the feet (default 0.1)")
+    ap.add_argument("--one-idle", action="store_true", help="row 1 has 5 poses (1 idle + 4 walk)")
     ap.add_argument("--stance", help="stance sheet for an extra weapon (2 poses: idle, hit), e.g. lance")
     ap.add_argument("--scale", type=float, help="extra size factor for --weapon sheets")
     ap.add_argument("--weapon", help="extra weapon sheet (6 poses: 3 attack, 3 crit), e.g. sword")
     args = ap.parse_args()
     img = Image.open(args.sheet).convert("RGBA")
+    if args.feet:
+        global FEET_SHARE
+        FEET_SHARE = args.feet
     if args.weapon:
         return weapon_sheet(img, args)
     if args.stance:
         return stance_sheet(img, args)
-    poses = find_poses(img)
+    if args.one_idle:
+        # Only one idle pose drawn: the second idle frame is made from it anyway.
+        poses = find_poses(img, [5, 4, 3])
+        assert len(poses) == 12, f"found {len(poses)} poses, expected 12"
+        poses = poses[:1] + poses[:1] + poses[1:]
+    else:
+        poses = find_poses(img)
     assert len(poses) == 13, f"found {len(poses)} poses, expected 13"
     idle, walk, attack, hit, crit = poses[0:1], poses[2:6], poses[6:9], poses[9:10], poses[10:13]
     t, b, _ = body_box(idle[0])
     k = args.height / (b - t + 1)
     wide = 176 if args.mounted else 128
-    atk_w = 256 if args.mounted else 224
+    atk_w = 288 if args.mounted else 224
     crit_w = 352 if args.mounted else 320
     H0 = 160
     H2 = 184
     f1 = place(idle[0], k, wide, H0, 0.5)
     big = {
         "idle": strip([f1, breathe(f1, 2)]),
-        "walk": strip([place(p, k, wide, H0, 0.5) for p in walk]),
+        # Walk frames steadied so the body does not slide sideways between steps.
+        "walk": strip(steady_walk().steady([place(p, k, wide, H0, 0.5) for p in walk])),
         "attack": strip([place(p, k, atk_w, H0, 80 / 224) for p in attack]),
         "hit": strip([place(p, k, wide, H0, 0.5) for p in hit]),
         # Critical strikes carry big glows and long streaks: a wider frame (same feet share).
@@ -316,7 +340,7 @@ def weapon_sheet(img, args):
     k = target / min(body_height(p) for p in attack)
     if args.scale:
         k *= args.scale
-    atk_w = 256 if args.mounted else 224
+    atk_w = 288 if args.mounted else 224
     big_a = strip([place(p, k, atk_w, 160, 80 / 224) for p in attack])
     big_c = strip([place(p, k, 352 if args.mounted else 320, 184, 80 / 224) for p in crit])
     w = args.weapon.lower()

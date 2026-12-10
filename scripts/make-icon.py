@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Generates the placeholder launcher icon (pixel-art sword + ember on a shield).
+"""NOTE (10 Dec 2026): the real icon is now hand-made art (assets/icon-1024.png); running
+this script would overwrite it with the old placeholder - don't, unless you want that.
+
+Generates the placeholder launcher icon (pixel-art sword + ember on a shield).
 
     python3 scripts/make-icon.py
 

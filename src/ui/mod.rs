@@ -545,11 +545,18 @@ impl App {
             (Class::Cleric, WeaponKind::Staff),
             (Class::Thief, WeaponKind::Sword),
         ];
-        let march = (t * tile * 0.6).rem_euclid(w + tile * 11.0) - tile * 9.0;
+        // The army stands in a line on the road, idle (breathing), facing right - only on
+        // the main menu: the longer sub-screens (Settings...) reach down over the road.
+        let lead = w * 0.62;
+        let party: &[(Class, WeaponKind)] = if matches!(self.view, TitleView::Main) { &party } else { &[] };
         for (i, (class, weapon)) in party.iter().enumerate() {
-            let x = march - i as f32 * tile * 1.1;
-            let bob = ((t * 6.0) as i32 + i as i32) % 2 == 0;
-            gfx::draw_unit(UnitLook::plain(*class, Team::Player, *weapon), x, gy - tile * 0.25, tile, false, 1.0, bob);
+            let x = lead - i as f32 * tile * 1.1;
+            let mut look = UnitLook::plain(*class, Team::Player, *weapon);
+            // Kael leads the march with his own sprites (no common Lord sheet: he is the only one).
+            if *class == Class::Lord {
+                look.hero = sprites::has("Kael");
+            }
+            gfx::draw_unit_posed(look, x, gy - tile * 0.25, tile, false, 1.0, false, false, sprites::Pose::Idle);
         }
         // Embers rising
         for i in 0..70 {
@@ -561,9 +568,14 @@ impl App {
             let a = (y / h).clamp(0.0, 1.0);
             draw_rectangle(x, y, s, s, Color::new(1.0, 0.55 + (i % 3) as f32 * 0.12, 0.2, 0.85 * a));
         }
-        // Logo: ember emblem, outlined title, ribbon subtitle
+        // Logo: the hand-made title image, in the space above the menu (the buttons start
+        // at h * 0.19 + u * 3.3); the code-drawn title below is the fallback.
         let cx = w / 2.0;
         let ty = h * 0.19;
+        let logo_box = Rect::new(cx - (w * 0.9).min(u * 26.0) / 2.0, u * 0.3, (w * 0.9).min(u * 26.0), ty + u * 2.6 - u * 0.3);
+        if super::ui::portraits::draw_image_fit("logo", logo_box) {
+            return;
+        }
         let big = u * 3.2;
         let pulse = (t * 2.0).sin() * 0.5 + 0.5;
         let ex = cx;
@@ -734,11 +746,14 @@ impl App {
             return None;
         }
         let mut next = None;
+        // Every title button uses one text size, set by the longest label on a half-width
+        // button, so the menu reads evenly (settings toggles never change it).
+        let ts = fit_size(&["New Game", "New Game+", "Normal Mode", "Permadeath OFF", "Achievements", "Settings", "How to Play", "Load Game"], half, u);
         if let Some(saved) = &self.saved {
             let ng = if saved.ng_plus > 0 { format!(" (NG+{})", saved.ng_plus) } else { String::new() };
             let mid = if saved.suspended.is_some() { " (in battle)" } else { "" };
             let label = format!("Continue - Chapter {}{}{}", saved.chapter + 1, mid, ng);
-            if button(&mut input, Rect::new(bx, y, full, bh), &label, ButtonStyle::Primary, u) {
+            if button_sized(&mut input, Rect::new(bx, y, full, bh), &label, ButtonStyle::Primary, ts) {
                 let mut c = saved.clone();
                 c.begin_chapter();
                 next = Some(match c.suspended.clone() {
@@ -750,7 +765,7 @@ impl App {
             y += bh + gap;
         }
         let style = if self.saved.is_some() { ButtonStyle::Normal } else { ButtonStyle::Primary };
-        if button(&mut input, Rect::new(bx, y, half, bh), "New Game", style, u) {
+        if button_sized(&mut input, Rect::new(bx, y, half, bh), "New Game", style, ts) {
             if self.saved.is_some() {
                 self.view = TitleView::ConfirmNew;
             } else {
@@ -758,17 +773,18 @@ impl App {
             }
         }
         let ng_style = if self.profile.completed.is_some() { ButtonStyle::Primary } else { ButtonStyle::Disabled };
-        if button(&mut input, Rect::new(bx + half + gap, y, half, bh), "New Game+", ng_style, u) {
+        if button_sized(&mut input, Rect::new(bx + half + gap, y, half, bh), "New Game+", ng_style, ts) {
             let prev = self.profile.completed.clone();
             next = Some(self.new_game(prev));
         }
         y += bh + gap;
-        if button(&mut input, Rect::new(bx, y, half, bh), &format!("Difficulty: {}", self.difficulty.name()), ButtonStyle::Normal, u) {
+        let diff = format!("{} Mode", self.difficulty.name());
+        if button_sized(&mut input, Rect::new(bx, y, half, bh), &diff, ButtonStyle::Normal, ts) {
             self.difficulty = self.difficulty.next();
         }
-        let label = if self.permadeath { "Permadeath: ON" } else { "Permadeath: OFF" };
+        let label = if self.permadeath { "Permadeath ON" } else { "Permadeath OFF" };
         let st = if self.permadeath { ButtonStyle::Danger } else { ButtonStyle::Normal };
-        if button(&mut input, Rect::new(bx + half + gap, y, half, bh), label, st, u) {
+        if button_sized(&mut input, Rect::new(bx + half + gap, y, half, bh), label, st, ts) {
             self.permadeath = !self.permadeath;
         }
         y += bh + u * 0.15;
@@ -779,18 +795,24 @@ impl App {
         };
         let pd = if self.permadeath { " Fallen allies are lost forever." } else { " Fallen allies return." };
         let hint = format!("{}{}", note, pd);
-        let hw = text_w(&hint, u * 0.65) + u * 1.6;
+        // One box size for every setting (the longest description decides), so switching
+        // Easy / Normal / Hard or Permadeath never makes the box jump.
+        let hw = ["Easy: weaker foes.", "Normal: the intended challenge.", "Hard: tougher, deadlier foes."]
+            .iter()
+            .flat_map(|n| [" Fallen allies are lost forever.", " Fallen allies return."].map(|p| text_w(&format!("{}{}", n, p), u * 0.65)))
+            .fold(0.0f32, f32::max)
+            + u * 1.6;
         draw_rectangle(cx - hw / 2.0, y + u * 0.05, hw, u * 1.0, Color::new(0.05, 0.03, 0.1, 0.7));
         text_centered(&hint, cx, y + u * 0.75, u * 0.65, INK);
         y += u * 1.2;
-        if button(&mut input, Rect::new(bx, y, half, bh), "Achievements", ButtonStyle::Normal, u) {
+        if button_sized(&mut input, Rect::new(bx, y, half, bh), "Achievements", ButtonStyle::Normal, ts) {
             self.view = TitleView::Achievements;
         }
-        if button(&mut input, Rect::new(bx + half + gap, y, half, bh), "Settings", ButtonStyle::Normal, u) {
+        if button_sized(&mut input, Rect::new(bx + half + gap, y, half, bh), "Settings", ButtonStyle::Normal, ts) {
             self.view = TitleView::Settings;
         }
         y += bh + gap;
-        if button(&mut input, Rect::new(bx, y, half, bh), "How to Play", ButtonStyle::Normal, u) {
+        if button_sized(&mut input, Rect::new(bx, y, half, bh), "How to Play", ButtonStyle::Normal, ts) {
             self.view = TitleView::Help;
         }
         // Checked now and then, not every frame (it reads the slot files).
@@ -799,7 +821,7 @@ impl App {
         }
         let any_slot = self.slots_checked.1;
         let ls = if any_slot { ButtonStyle::Normal } else { ButtonStyle::Disabled };
-        if button(&mut input, Rect::new(bx + half + gap, y, half, bh), "Load Game", ls, u) && any_slot {
+        if button_sized(&mut input, Rect::new(bx + half + gap, y, half, bh), "Load Game", ls, ts) && any_slot {
             self.title_saves = Some(saves::SaveMenu::new(saves::SaveMode::Load, false, false));
         }
         next

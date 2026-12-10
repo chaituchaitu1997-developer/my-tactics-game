@@ -39,7 +39,12 @@ no blur, no characters, no animals, no text, no border, no UI.
 | 6 | Desert | `Scene: desert; warm golden sand with gentle dunes; tall orange sandstone mesas and a few palm trees in the distance; hot pale yellow-blue sky with a bright sun.` |
 | 7 | Castle hall | `Scene: inside a stone castle throne hall; flat grey flagstone floor with a red carpet running across the middle; tall stone walls with arched windows letting in light; red and blue banners and lit wall torches; pillars at the far left and far right only.` |
 
-Files when added: `assets/backgrounds/fight_<region>.png`.
+Files when added: `assets/backgrounds/fight_<region>.png`, plus its line in `BACKGROUNDS` (ui/portraits.rs). The game lines the image's 60% line up with the fighters' ground, so the horizon must be there.
+
+| Region | Status |
+|---|---|
+| Meadow | Done (10 Dec): "Pixel Art Countryside Battle Meadow.png" |
+| Autumn, Snow, Marsh, Ash, Desert, Castle hall | Done (10 Dec). Castle hall is used indoors and for arena bouts. All saved with a 256-colour palette (about 0.7 MB each) |
 
 ## App icon (1)
 

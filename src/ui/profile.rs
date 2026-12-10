@@ -99,7 +99,7 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
             let col = [rgb(205, 127, 50), rgb(200, 205, 215), rgb(250, 204, 70)][rank];
             y += u * 0.95;
             draw_circle(lx + u * 0.3, y - u * 0.25, u * 0.3, col);
-            text(&format!("Arena: {} ({} wins)", crate::logic::unit::ARENA_RANKS[rank], r.arena_wins), lx + u * 0.9, y, u * 0.68, col);
+            text(&format!("Arena: {} ({} {})", crate::logic::unit::ARENA_RANKS[rank], r.arena_wins, if r.arena_wins == 1 { "win" } else { "wins" }), lx + u * 0.9, y, u * 0.68, col);
         }
     }
 
@@ -126,7 +126,11 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
         draw_rectangle(stripe.x, stripe.y, stripe.w, stripe.h, Color::new(0.05, 0.07, 0.2, if row % 2 == 0 { 0.55 } else { 0.35 }));
         let base = ry + rh * 0.66;
         let name = if i == 1 { un.pow_label() } else { STAT_NAMES[i] };
-        text(name, cx + u * 0.5, base, u * 0.85, rgb(170, 186, 230));
+        // Stat icon, then the name.
+        let is = (rh * 0.62).min(u * 1.3);
+        let drawn = crate::ui::sprites::stat_icon(name).is_some_and(|n| crate::ui::sprites::draw_ui_icon(n, cx + u * 0.3, stripe.y + (stripe.h - is) / 2.0, is, WHITE));
+        let nx = if drawn { cx + u * 0.3 + is + u * 0.3 } else { cx + u * 0.5 };
+        text(name, nx, base, u * 0.85, rgb(170, 186, 230));
         // A capped stat shows in gold.
         let capped = st[i] >= STAT_CAPS[i];
         text_right(&st[i].to_string(), cx + half - u * 0.5, base + u * 0.05, u * 1.1, if capped { ACCENT } else { INK });
@@ -219,7 +223,7 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
     if tab == 0 {
         // Five fixed slots: the layout never moves, empty ones say so.
         let kinds = un.class.info().kinds;
-        let ranks_h = u * 1.3 + kinds.len() as f32 * u * 0.95;
+        let ranks_h = u * 1.3 + kinds.len() as f32 * u * 1.25;
         let ih = ((bottom - top - ranks_h - u * 0.8) / crate::logic::items::MAX_ITEMS as f32).clamp(u * 0.95, u * 1.25);
         let eq = un.weapon_index();
         let mut y = top + u * 0.4;
@@ -276,16 +280,44 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
         y += u * 1.1;
         for k in kinds {
             let r = un.rank(*k);
-            text(k.name(), x0, y, u * 0.75, INK);
-            text(crate::logic::unit::RANK_NAMES[r], x0 + u * 4.4, y, u * 0.9, ACCENT);
-            let bx = x0 + u * 5.8;
+            // Weapon icon, name, then the rank letter on its badge (bronze to gold).
+            use crate::logic::unit::WeaponKind as W;
+            let icon = match k {
+                W::Sword => "w_sword",
+                W::Lance => "w_lance",
+                W::Axe => "w_axe",
+                W::Bow => "w_bow",
+                W::Magic => "w_tome",
+                W::Staff => "w_staff",
+            };
+            let is = u * 0.95;
+            let has_icon = crate::ui::sprites::draw_ui_icon(icon, x0, y - is * 0.78, is, WHITE);
+            let nx = if has_icon { x0 + is + u * 0.25 } else { x0 };
+            text(k.name(), nx, y, u * 0.75, INK);
+            let letter = crate::logic::unit::RANK_NAMES[r];
+            let (badge, tint) = match letter {
+                "S" => ("badge_s", WHITE),
+                "A" => ("badge_a", WHITE),
+                "B" => ("badge_b", WHITE),
+                "C" => ("badge_c", WHITE),
+                "D" => ("badge_d", WHITE),
+                _ => ("badge_d", Color::new(0.6, 0.6, 0.65, 1.0)),
+            };
+            let bs = u * 1.15;
+            let bxr = x0 + u * 5.0;
+            if crate::ui::sprites::draw_ui_icon(badge, bxr, y - bs * 0.75, bs, tint) {
+                text_centered(letter, bxr + bs / 2.0, y - bs * 0.75 + bs * 0.68, u * 0.75, WHITE);
+            } else {
+                text(letter, x0 + u * 4.4, y, u * 0.9, ACCENT);
+            }
+            let bx = x0 + u * 6.5;
             let bw = x1 - bx;
             draw_rectangle(bx, y - u * 0.5, bw, u * 0.4, rgb(14, 18, 40));
             match un.rank_progress(*k) {
                 Some((cur, need)) => draw_rectangle(bx + 1.0, y - u * 0.5 + 1.0, (bw - 2.0) * cur as f32 / need.max(1) as f32, u * 0.4 - 2.0, rgb(120, 200, 255)),
                 None => draw_rectangle(bx + 1.0, y - u * 0.5 + 1.0, bw - 2.0, u * 0.4 - 2.0, rgb(250, 200, 80)),
             }
-            y += u * 0.95;
+            y += u * 1.25;
         }
     } else {
         // Skill, class notes and bonds; anything that would run past the panel is cut

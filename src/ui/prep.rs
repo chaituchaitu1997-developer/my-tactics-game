@@ -157,7 +157,8 @@ impl PrepScreen {
         if self.info.as_ref().is_none_or(|i| i.0 != c.chapter) {
             let b = c.battle(0);
             let def = c.def();
-            let size = format!("{} map {}x{}, {} foes", def.tier.name(), b.map.width, b.map.height, b.living(crate::logic::unit::Team::Enemy).count() + b.reinforcements.len());
+            let foes = b.living(crate::logic::unit::Team::Enemy).count() + b.reinforcements.len();
+            let size = format!("{} map {}x{}, {} {}", def.tier.name(), b.map.width, b.map.height, foes, if foes == 1 { "foe" } else { "foes" });
             let slots = b.living(crate::logic::unit::Team::Player).count().max(crate::logic::campaign::setup(c.chapter).starts.len());
             self.info = Some((c.chapter, slots, b.objective_text(), size));
         }
@@ -266,11 +267,18 @@ impl PrepScreen {
         };
         if let Some((s, t)) = &self.msg {
             let a = t.min(1.0);
-            let mw = text_w(s, u) + u * 2.0;
-            let my = if self.tab == Tab::Shop { h * 0.42 } else { h - u * 3.0 };
-            let r = Rect::new((w - mw) / 2.0, my, mw, u * 2.0);
-            draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.0, 0.0, 0.0, 0.8 * a));
-            text_centered(s, w / 2.0, r.y + u * 1.35, u, Color::new(1.0, 0.9, 0.5, a));
+            // A framed toast just above the bottom edge, centred: every camp screen keeps
+            // its buttons on the right column or in a bottom bar, so it sits over plain
+            // panel area (or background), never on a control the player is about to tap.
+            let mw = text_w(s, u * 0.9) + u * 2.4;
+            // On the shop it sits over the list's left half near the top (item names, not
+            // the prices, the tabs or the Buy buttons).
+            let ty = if self.tab == Tab::Shop { u * 2.6 } else { h * 0.5 - u * 0.95 };
+            let tx = if self.tab == Tab::Shop { u * 1.5 } else { (w - mw) / 2.0 };
+            let r = Rect::new(tx, ty, mw, u * 1.9);
+            draw_rectangle(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0, Color::new(0.86, 0.72, 0.36, 0.9 * a));
+            draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.04, 0.05, 0.14, 0.95 * a));
+            text_centered(s, r.x + r.w / 2.0, r.y + r.h / 2.0 + u * 0.3, u * 0.9, Color::new(1.0, 0.9, 0.5, a));
         }
         exit
     }
@@ -286,10 +294,16 @@ impl PrepScreen {
             text(&line, left.x + u, y, u * 1.5, ACCENT);
             y += u * 1.7;
         }
-        text(&format!("Goal: {}", objective), left.x + u, y, u * 0.85, INK);
-        y += u * 1.1;
-        text(size, left.x + u, y, u * 0.8, DIM);
-        y += u * 1.0;
+        // Long lines wrap inside the panel (narrow 4:3 screens would run them past its edge).
+        let tw = left.w - u * 2.0;
+        for line in wrap(&format!("Goal: {}", objective), tw, u * 0.85) {
+            text(&line, left.x + u, y, u * 0.85, INK);
+            y += u * 1.1;
+        }
+        for line in wrap(size, tw, u * 0.8) {
+            text(&line, left.x + u, y, u * 0.8, DIM);
+            y += u * 1.0;
+        }
         if let Some((q, reward)) = crate::logic::campaign::side_quest(c.chapter) {
             let done = c.quests_done.contains(&c.chapter);
             let rw = match reward {
@@ -297,8 +311,11 @@ impl PrepScreen {
                 crate::logic::battle::Reward::Item(i) => i.name().to_string(),
                 crate::logic::battle::Reward::Repair => "Weapon repair".to_string(),
             };
-            text(&format!("Side quest: {} ({}){}", q.text(), rw, if done { " - done" } else { "" }), left.x + u, y, u * 0.75, if done { GOOD } else { rgb(190, 214, 255) });
-            y += u * 1.0;
+            for line in wrap(&format!("Side quest: {} ({}){}", q.text(), rw, if done { " - done" } else { "" }), tw, u * 0.75) {
+                text(&line, left.x + u, y, u * 0.75, if done { GOOD } else { rgb(190, 214, 255) });
+                y += u * 0.95;
+            }
+            y += u * 0.05;
         }
         // Scouting hint: what the enemy is heavy in, and which shop weapon answers it.
         if self.scout.as_ref().is_none_or(|s| s.0 != c.chapter) {
@@ -326,7 +343,18 @@ impl PrepScreen {
         text(&format!("{}   {}{}", mode, c.difficulty.name(), ng), left.x + u, y, u * 0.8, if c.permadeath { BAD } else { DIM });
         y += u * 1.4;
         let dep = c.deployment(slots);
-        let size = (u * 2.6).min((left.w - u * 2.0) / 6.0);
+        // Shrink the roster figures just enough for the whole army to fit in the space left
+        // (Large Text or a long briefing leaves less room).
+        let mut size = (u * 2.6).min((left.w - u * 2.0) / 6.0);
+        let avail = left.y + left.h - u * 0.5 - y;
+        loop {
+            let per_row = (((left.w - u * 2.0) + u * 0.2) / (size + u * 0.2)).floor().max(1.0) as usize;
+            let rows = c.army.len().div_ceil(per_row);
+            if rows as f32 * (size + u * 0.3) <= avail || size <= u * 1.2 {
+                break;
+            }
+            size -= 1.0;
+        }
         let mut x = left.x + u;
         for (k, unit) in c.army.iter().enumerate() {
             if x + size > left.x + left.w - u {
@@ -455,6 +483,21 @@ impl PrepScreen {
         let cw = (gw / cols as f32).floor();
         let ch = (gh / rows as f32).min(cw * 0.55).floor();
         let mut msg = None;
+        // One name size and one class-line size for every card (the longest decides), so
+        // the cards match instead of each shrinking its own text.
+        let (name_size, sub_size) = {
+            let ps = ch - u * 0.3 - u * 0.6;
+            let room = cw - u * 0.3 - ps - u * 0.9;
+            let fit = |label: &str, mut size: f32, min: f32| {
+                while size > min && text_w(label, size) > room {
+                    size -= 1.0;
+                }
+                size
+            };
+            c.army.iter().take(n).fold((u * 0.8, u * 0.6), |(a, b), un| {
+                (a.min(fit(&un.name, u * 0.8, 9.0)), b.min(fit(&format!("Lv{} {}", un.level, un.class.name()), u * 0.6, 8.0)))
+            })
+        };
         for i in 0..n {
             let un = &c.army[i];
             let cell = Rect::new(gx + (i % cols) as f32 * cw, gy + (i / cols) as f32 * ch, cw - u * 0.3, ch - u * 0.3);
@@ -467,18 +510,9 @@ impl PrepScreen {
             let ps = cell.h - u * 0.6;
             gfx::draw_portrait_of(&un.name, Some(UnitLook::of(un)), cell.x + u * 0.3, cell.y + u * 0.3, ps);
             let tx = cell.x + ps + u * 0.6;
-            let room = cell.x + cell.w - tx - u * 0.3;
-            let mut size = u * 0.8;
-            while size > 9.0 && text_w(&un.name, size) > room {
-                size -= 1.0;
-            }
-            text(&un.name, tx, cell.y + cell.h * 0.38, size, if on { INK } else { DIM });
+            text(&un.name, tx, cell.y + cell.h * 0.38, name_size, if on { INK } else { DIM });
             let sub = format!("Lv{} {}", un.level, un.class.name());
-            let mut ss = u * 0.6;
-            while ss > 8.0 && text_w(&sub, ss) > room {
-                ss -= 1.0;
-            }
-            text(&sub, tx, cell.y + cell.h * 0.62, ss, DIM);
+            text(&sub, tx, cell.y + cell.h * 0.62, sub_size, DIM);
             let tag = if locked { "Required" } else if on { "Deployed" } else { "" };
             if !tag.is_empty() {
                 text(tag, tx, cell.y + cell.h * 0.86, u * 0.55, if locked { ACCENT } else { GOOD });
@@ -845,7 +879,7 @@ impl PrepScreen {
                             c.army[self.unit].hp = c.army[self.unit].stats.hp;
                             profile.promotions += 1;
                             self.item = None;
-                            self.say(format!("{} became a {}!", c.army[self.unit].name, p.to.name()));
+                            self.say(format!("{} became {} {}!", c.army[self.unit].name, a_or_an(p.to.name()), p.to.name()));
                         } else {
                             self.say("Needs level 10 or higher.");
                         }
@@ -1023,7 +1057,7 @@ impl PrepScreen {
         let panel = Rect::new((w - pw) / 2.0, (h - ph) / 2.0, pw, ph);
         window(panel, 0.98);
         let rank = crate::logic::unit::arena_rank(me.record.arena_wins);
-        text_centered(&format!("Choose {}'s opponent ({} rank, {} wins)", me.name, crate::logic::unit::ARENA_RANKS[rank], me.record.arena_wins), panel.x + pw / 2.0, panel.y + u * 1.8, u * 0.95, ACCENT);
+        text_centered(&format!("Choose {}'s opponent ({} rank, {} {})", me.name, crate::logic::unit::ARENA_RANKS[rank], me.record.arena_wins, if me.record.arena_wins == 1 { "win" } else { "wins" }), panel.x + pw / 2.0, panel.y + u * 1.8, u * 0.95, ACCENT);
         let gap = u * 0.8;
         let cw = (pw - u * 2.0 - gap * 2.0) / 3.0;
         let ch = ph - u * 6.4;
@@ -1236,25 +1270,28 @@ impl PrepScreen {
         let list = Rect::new(m, m + u * 1.9, lw, h - m * 2.0 - u * 1.9 - u * 4.6);
         let tabs = ["Weapons", "Items", "Magic"];
         let tw = ((list.w - u * 1.0) / 3.0).min(u * 8.0).floor();
+        // Folder tabs: drawn first and reaching down into the window, which is drawn over
+        // them, so they sit behind its top border with no gap.
+        let tab_y = list.y - u * 1.55;
         if !self.selling {
             for (k, t) in tabs.iter().enumerate() {
-                let r = Rect::new(list.x + u * 0.5 + k as f32 * (tw + u * 0.2), list.y - u * 1.9, tw, u * 2.0);
+                let r = Rect::new(list.x + u * 0.5 + k as f32 * (tw + u * 0.2), tab_y, tw, u * 1.9);
                 let on = self.shop_tab == k;
                 if !super::sprites::ui_tab(r, on) {
                     let (top, bot) = if on { (rgb(96, 128, 226), rgb(50, 70, 160)) } else { (rgb(60, 66, 110), rgb(36, 40, 74)) };
                     gradient(r, top, bot);
                     draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, if on { rgb(230, 210, 140) } else { rgb(120, 126, 170) });
                 }
-                text_centered(t, r.x + r.w / 2.0, r.y + u * 1.35, u * 0.85, if on { INK } else { DIM });
+                text_centered(t, r.x + r.w / 2.0, r.y + r.h / 2.0 + u * 0.85 * 0.33, u * 0.85, if on { INK } else { DIM });
                 if input.tapped_in(r) {
                     self.shop_tab = k;
                     self.shop_item = 0;
                 }
             }
         } else {
-            let r = Rect::new(list.x + u * 0.5, list.y - u * 1.9, tw * 1.4, u * 2.0);
+            let r = Rect::new(list.x + u * 0.5, tab_y, tw * 1.4, u * 1.9);
             gradient(r, rgb(206, 72, 62), rgb(130, 30, 34));
-            text_centered(&format!("Sell: {}", c.army.get(self.unit).map(|u| u.name.as_str()).unwrap_or("")), r.x + r.w / 2.0, r.y + u * 1.35, u * 0.85, INK);
+            text_centered(&format!("Sell: {}", c.army.get(self.unit).map(|u| u.name.as_str()).unwrap_or("")), r.x + r.w / 2.0, r.y + r.h / 2.0 + u * 0.85 * 0.33, u * 0.85, INK);
         }
         window(list, 0.96);
         let rh = (u * 1.75).floor();
@@ -1447,7 +1484,7 @@ impl PrepScreen {
             c.gold -= price;
             super::audio::sfx(super::audio::Sfx::Chest);
             let to = if full { "the convoy".to_string() } else { c.army[self.unit].name.clone() };
-            self.say(format!("Bought a {} for {}.", id.name(), to));
+            self.say(format!("Bought {} {} for {}.", a_or_an(id.name()), id.name(), to));
         } else {
             self.say("Bag and convoy are full.");
         }
@@ -1463,7 +1500,8 @@ fn sell_price(it: &crate::logic::items::Item) -> i32 {
 fn unit_sheet(un: &Unit, x: f32, mut y: f32, w: f32, u: f32, time: f32) -> f32 {
     let ps = u * 4.0;
     let bob = (time * 2.0) as i32 % 2 == 0;
-    if super::portraits::get(&un.name).is_some() {
+    // Own portrait, or the class's common face for hired / generic units.
+    if super::portraits::get(&un.name).is_some() || super::portraits::class_face(un.class, un.team).is_some() {
         gfx::draw_portrait_of(&un.name, Some(UnitLook::of(un)), x, y - u * 0.9, ps);
     } else {
         gfx::draw_unit(UnitLook::of(un), x, y - u * 0.8, ps, false, 1.0, bob);
@@ -1476,15 +1514,16 @@ fn unit_sheet(un: &Unit, x: f32, mut y: f32, w: f32, u: f32, time: f32) -> f32 {
     text(&format!("HP {}   Mov {}", un.stats.hp, un.mov()), tx, y, u * 0.8, INK);
     y += u * 1.4;
     let s = un.stats.to_array();
-    let g = un.growths.to_array();
     let cw = w / 3.0;
     for i in 1..7 {
         let cx = x + ((i - 1) % 3) as f32 * cw;
         let cy = y + ((i - 1) / 3) as f32 * u * 1.0;
         let name = if i == 1 { un.pow_label() } else { STAT_NAMES[i] };
-        text(name, cx, cy, u * 0.8, DIM);
-        text_right(&s[i].to_string(), cx + cw * 0.62, cy, u * 0.8, INK);
-        text(&format!("{}%", g[i]), cx + cw * 0.66, cy, u * 0.6, rgb(120, 130, 170));
+        // Icon, name and value (no growth rates: the owner wants the numbers only).
+        let is = u * 0.8;
+        let drawn = super::sprites::stat_icon(name).is_some_and(|n| super::sprites::draw_ui_icon(n, cx, cy - is * 0.8, is, WHITE));
+        text(name, if drawn { cx + is + u * 0.2 } else { cx }, cy, u * 0.8, DIM);
+        text_right(&s[i].to_string(), cx + cw * 0.85, cy, u * 0.8, INK);
     }
     y + u * 2.3
 }

@@ -139,10 +139,47 @@ const BACKGROUNDS: &[(&str, &[u8])] = &[
     ("tavern", include_bytes!("../../assets/backgrounds/tavern.png")),
     ("camp", include_bytes!("../../assets/backgrounds/camp.png")),
     ("title", include_bytes!("../../assets/backgrounds/title.png")),
+    // The game's title logo (transparent), drawn on the title screen.
+    ("logo", include_bytes!("../../assets/backgrounds/logo.png")),
+    // Fight close-up backdrops, one per region (`fight_<region>`); regions without one
+    // keep the backdrop drawn in code. The horizon sits at 60% of the image height.
+    ("fight_meadow", include_bytes!("../../assets/backgrounds/fight_meadow.png")),
+    ("fight_autumn", include_bytes!("../../assets/backgrounds/fight_autumn.png")),
+    ("fight_snow", include_bytes!("../../assets/backgrounds/fight_snow.png")),
+    ("fight_marsh", include_bytes!("../../assets/backgrounds/fight_marsh.png")),
+    ("fight_ash", include_bytes!("../../assets/backgrounds/fight_ash.png")),
+    ("fight_desert", include_bytes!("../../assets/backgrounds/fight_desert.png")),
+    ("fight_castle", include_bytes!("../../assets/backgrounds/fight_castle.png")),
 ];
 
 thread_local! {
     static BG: RefCell<HashMap<&'static str, Texture2D>> = RefCell::new(HashMap::new());
+}
+
+/// Draws image `name` as large as fits inside `r` (keeping its shape), centred
+/// horizontally and resting on `r`'s bottom edge. False if missing.
+pub fn draw_image_fit(name: &str, r: Rect) -> bool {
+    let Some((n, bytes)) = BACKGROUNDS.iter().find(|(n, _)| *n == name) else { return false };
+    let tex = BG.with(|t| t.borrow_mut().entry(n).or_insert_with(|| Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png))).clone());
+    let k = (r.w / tex.width()).min(r.h / tex.height());
+    let (dw, dh) = (tex.width() * k, tex.height() * k);
+    draw_texture_ex(&tex, r.x + (r.w - dw) / 2.0, r.y + r.h - dh, WHITE, DrawTextureParams { dest_size: Some(vec2(dw, dh)), ..Default::default() });
+    true
+}
+
+/// Draws background `name` across the whole screen with its horizon (`horizon`, share of
+/// the image height) on screen line `gy`, scaled to cover the screen. False if missing.
+pub fn draw_background_at_horizon(name: &str, horizon: f32, gy: f32) -> bool {
+    let Some((n, bytes)) = BACKGROUNDS.iter().find(|(n, _)| *n == name) else { return false };
+    let tex = BG.with(|t| t.borrow_mut().entry(n).or_insert_with(|| Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png))).clone());
+    let (sw, sh) = (screen_width(), screen_height());
+    let (tw, th) = (tex.width(), tex.height());
+    // Big enough to cover the screen from the horizon both up and down.
+    let k = (sw / tw).max(gy / (th * horizon)).max((sh - gy) / (th * (1.0 - horizon)));
+    let (dw, dh) = (tw * k, th * k);
+    let (x, y) = ((sw - dw) / 2.0, gy - th * horizon * k);
+    draw_texture_ex(&tex, x, y, WHITE, DrawTextureParams { dest_size: Some(vec2(dw, dh)), ..Default::default() });
+    true
 }
 
 /// Draws background `name` scaled to cover `r` (cropping the overflow). Returns false if missing.

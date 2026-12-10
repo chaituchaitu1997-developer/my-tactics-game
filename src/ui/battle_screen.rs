@@ -1107,7 +1107,13 @@ impl BattleScreen {
         self.fx.push_back(Fx::CombatEnd);
         for &d in &r.deaths {
             let un = &self.b.units[d];
-            if let Some(line) = crate::logic::campaign::last_words(&un.name, un.team, un.is_boss, self.b.permadeath) {
+            // In the arena nobody dies: the loser yields.
+            let line = if self.arena {
+                Some(if un.team == Team::Player { "Enough... I yield. You win this bout." } else { "I yield! The crowd is yours." })
+            } else {
+                crate::logic::campaign::last_words(&un.name, un.team, un.is_boss, self.b.permadeath)
+            };
+            if let Some(line) = line {
                 self.fx.push_back(Fx::Say { speaker: un.name.clone(), text: line.to_string() });
             }
             self.fx.push_back(Fx::Die { unit: d });
@@ -1246,7 +1252,7 @@ impl BattleScreen {
                         Ok(item) => {
                             audio::sfx(audio::Sfx::Steal);
                             let to = if bag_full { " (bag full: sent to the convoy)" } else { "" };
-                            self.fx.push_back(Fx::Notice { text: format!("Stole a {} from {}!{}", item.name(), foe, to), color: GOOD });
+                            self.fx.push_back(Fx::Notice { text: format!("Stole {} {} from {}!{}", a_or_an(item.name()), item.name(), foe, to), color: GOOD });
                         }
                         Err(()) => {
                             audio::sfx(audio::Sfx::Miss);
@@ -1424,7 +1430,10 @@ impl BattleScreen {
             let h = row_h(u) * n + u * 1.6;
             let t = lay.tile_rect(self.vis_pos[*unit].x, self.vis_pos[*unit].y);
             let x = if t.x + t.w + u * 0.4 + w < sw - m { t.x + t.w + u * 0.4 } else { t.x - u * 0.4 - w };
-            let y = (t.center().y - h / 2.0).clamp(m, sh - h - m);
+            // Keep it above the unit / terrain windows along the bottom (see `hud_bottom`)
+            // when there is room, so it never covers them.
+            let hud_top = sh - (u * 4.6).floor() - m - u * 0.3;
+            let y = (t.center().y - h / 2.0).clamp(m, (hud_top - h).max(m));
             return Rect::new(x.clamp(m, sw - w - m), y, w, h);
         }
         let r = lay.panel;
@@ -2283,6 +2292,12 @@ impl BattleScreen {
         if self.arena {
             self.draw_arena_dressing(lay);
         }
+        // Tone the terrain down a touch so the units stand out against busy tile art.
+        {
+            let a = lay.tile_rect(vx0 as f32, vy0 as f32);
+            let b = lay.tile_rect(vx1 as f32, vy1 as f32);
+            draw_rectangle(a.x, a.y, b.x + b.w - a.x, b.y + b.h - a.y, Color::new(0.02, 0.03, 0.08, 0.14));
+        }
         if let Objective::Seize(p) = self.b.objective {
             let a = 0.5 + 0.5 * (self.time * 3.0).sin();
             let r = lay.tile_rect(p.x as f32, p.y as f32);
@@ -2384,23 +2399,51 @@ impl BattleScreen {
             let inset = r.w * 0.06;
             let mut lk = UnitLook::of(un);
             lk.team = self.vis_team[i];
-            // Walking while its move animation plays; standing otherwise.
+            // Units keep their standing (idle) animation while they glide along a move path;
+            // `walking` only turns them to face the way they go.
             let walking = self.fx_started && matches!(self.fx.front(), Some(Fx::Move { unit, .. }) if *unit == i);
-            let pose = if walking { crate::ui::sprites::Pose::Walk } else { crate::ui::sprites::Pose::Idle };
+            let pose = crate::ui::sprites::Pose::Idle;
             let face_left = lk.team == Team::Enemy || (walking && matches!(self.fx.front(), Some(Fx::Move { path, .. }) if path.len() >= 2 && {
                 let step = ((self.fx_t / STEP_TIME) as usize).min(path.len() - 2);
                 path[step + 1].x < path[step].x
             }));
-            gfx::draw_unit_posed(lk, r.x + inset, r.y + inset * 1.5, r.w - inset * 2.0, un.done, alpha, bob, face_left, pose);
-            if un.is_boss || un.is_lord || un.talk {
-                let c = if un.is_boss {
-                    ACCENT
-                } else if un.talk {
-                    GOOD
-                } else {
-                    rgb(120, 200, 255)
+            // Team ring at the feet: blue ours, red enemy, green ally - readable at a glance.
+            {
+                let tc = match lk.team {
+                    Team::Player => rgb(70, 140, 255),
+                    Team::Enemy => rgb(235, 60, 60),
+                    Team::Ally => rgb(80, 210, 110),
                 };
-                draw_rectangle(r.x + r.w * 0.06, r.y + r.h * 0.06, r.w * 0.12, r.w * 0.12, Color::new(c.r, c.g, c.b, alpha));
+                let fade = if un.done { 0.35 } else { 1.0 } * alpha;
+                let (fx, fy) = (r.x + r.w / 2.0, r.y + r.h * 0.86);
+                draw_ellipse(fx, fy, r.w * 0.36, r.h * 0.11, 0.0, Color::new(0.0, 0.0, 0.0, 0.35 * fade));
+                draw_ellipse_lines(fx, fy, r.w * 0.34, r.h * 0.1, 0.0, (r.w * 0.045).max(2.0), Color::new(tc.r, tc.g, tc.b, 0.9 * fade));
+            }
+            gfx::draw_unit_posed(lk, r.x + inset, r.y + inset * 1.5, r.w - inset * 2.0, un.done, alpha, bob, face_left, pose);
+            // Marker icons in the tile's top-left corner: a crown for the lord, a red "!"
+            // for a boss, a speech bubble for someone who can be talked to.
+            if un.is_boss || un.is_lord || un.talk {
+                let ms = (r.w * 0.34).max(12.0);
+                let (mx, my) = (r.x + r.w * 0.01, r.y + r.h * 0.0);
+                let bob_y = (self.time * 3.0 + i as f32).sin() * r.h * 0.02;
+                let tint = Color::new(1.0, 1.0, 1.0, alpha);
+                if un.talk && !un.is_lord {
+                    // Speech bubble: white rounded box with a tail and three dots.
+                    let (bw, bh) = (ms, ms * 0.72);
+                    let (bx, by) = (mx, my + bob_y);
+                    draw_rectangle(bx - 1.5, by - 1.5, bw + 3.0, bh + 3.0, Color::new(0.05, 0.05, 0.1, alpha));
+                    draw_rectangle(bx, by, bw, bh, Color::new(1.0, 1.0, 1.0, alpha));
+                    draw_triangle(vec2(bx + bw * 0.2, by + bh), vec2(bx + bw * 0.45, by + bh), vec2(bx + bw * 0.18, by + bh * 1.35), Color::new(1.0, 1.0, 1.0, alpha));
+                    for d in 0..3 {
+                        draw_circle(bx + bw * (0.27 + d as f32 * 0.23), by + bh * 0.5, bw * 0.07, Color::new(0.2, 0.55, 0.25, alpha));
+                    }
+                } else {
+                    let name = if un.is_boss { "warning" } else { "crown" };
+                    if !crate::ui::sprites::draw_ui_icon(name, mx, my + bob_y, ms, tint) {
+                        let c = if un.is_boss { ACCENT } else { rgb(120, 200, 255) };
+                        draw_rectangle(r.x + r.w * 0.06, r.y + r.h * 0.06, r.w * 0.12, r.w * 0.12, Color::new(c.r, c.g, c.b, alpha));
+                    }
+                }
             }
             let bw = r.w * 0.8;
             hp_bar(r.x + (r.w - bw) / 2.0, r.y + r.h - r.h * 0.1, bw, (r.h * 0.09).max(3.0), self.vis_hp[i], self.shown_max_hp(i));
@@ -2584,7 +2627,8 @@ impl BattleScreen {
         let (w, h) = (screen_width(), screen_height());
         let u = ui_unit();
         let t = self.time;
-        let indoor = matches!(sc.terrain, Terrain::Floor | Terrain::Pillar | Terrain::Throne | Terrain::Gate | Terrain::Wall);
+        // Arena bouts are fought in the arena hall, not in the open (its floor is sand).
+        let indoor = self.arena || matches!(sc.terrain, Terrain::Floor | Terrain::Pillar | Terrain::Throne | Terrain::Gate | Terrain::Wall);
 
         // Current strike, if any, and its progress (0..1 over the strike).
         let strike = match self.fx.front() {
@@ -2605,8 +2649,22 @@ impl BattleScreen {
         };
         let biome = self.b.biome;
 
-        // Backdrop
-        if indoor {
+        // Backdrop: a hand-painted scene for the region when there is one (ground included),
+        // otherwise the one drawn in code below.
+        let painted = {
+            use crate::logic::terrain::Biome;
+            let name = if indoor { "fight_castle" } else { match biome {
+                Biome::Meadow => "fight_meadow",
+                Biome::Autumn => "fight_autumn",
+                Biome::Snow => "fight_snow",
+                Biome::Marsh => "fight_marsh",
+                Biome::Ash => "fight_ash",
+                Biome::Desert => "fight_desert",
+            } };
+            crate::ui::portraits::draw_background_at_horizon(name, 0.6, (h * 0.6).floor())
+        };
+        if painted {
+        } else if indoor {
             // Castle hall: stone blocks, arched windows with light, banners, torches.
             gradient(Rect::new(0.0, 0.0, w, h * 0.62), rgb(54, 52, 70), rgb(36, 34, 48));
             let bh = (h * 0.045).floor();
@@ -2733,12 +2791,14 @@ impl BattleScreen {
         let gt = (h * 0.13).floor();
         let gy = (h * 0.6).floor();
         let cols = (w / gt).ceil() as i32 + 1;
-        for row in 0..4 {
-            for c in 0..cols {
-                gfx::draw_terrain(sc.terrain, c as f32 * gt, gy + row as f32 * gt, gt, c, row, t, false);
+        if !painted {
+            for row in 0..4 {
+                for c in 0..cols {
+                    gfx::draw_terrain(sc.terrain, c as f32 * gt, gy + row as f32 * gt, gt, c, row, t, false);
+                }
             }
+            draw_rectangle(0.0, gy, w, h * 0.02, Color::new(0.0, 0.0, 0.0, 0.18));
         }
-        draw_rectangle(0.0, gy, w, h * 0.02, Color::new(0.0, 0.0, 0.0, 0.18));
         if !indoor {
             use crate::logic::terrain::Biome;
             let (n, c, speed, size_p) = match biome {
@@ -3020,36 +3080,45 @@ impl BattleScreen {
                 draw_circle(x, y, u * 0.18, c);
                 draw_circle(x + u * 0.15, y + u * 0.05, u * 0.12, c);
             }
-            let rise = (self.time * 0.6) % 1.0;
-            let gy = map.y + map.h * (0.32 - rise * 0.12);
-            text_outlined(&format!("+{} G", self.arena_bet * 2), map.x + map.w / 2.0, gy, u * 2.0, Color::new(1.0, 0.85, 0.3, 1.0 - rise * 0.5));
         }
         draw_rectangle(map.x, map.y, map.w, map.h, Color::new(0.0, 0.0, 0.0, 0.45));
         let players: Vec<usize> = (0..self.b.units.len()).filter(|&i| self.b.units[i].team == Team::Player).collect();
         let w = (map.w * 0.7).max(u * 16.0).min(screen_width() - u);
         let report = (victory && !self.skirmish).then(|| crate::logic::campaign::battle_report(self.chapter, &self.b));
-        let extra = if report.is_some() { u * 3.2 } else { 0.0 };
+        let extra = if report.is_some() { u * 3.2 } else if self.arena { u * 3.6 } else { 0.0 };
         let h = (u * 9.2 + extra + players.len() as f32 * u * 1.0).min(screen_height() - u);
         let r = Rect::new(map.x + (map.w - w) / 2.0, (map.y + (map.h - h) / 2.0).max(0.0), w, h);
         frame(r);
         let (title, c) = match (victory, self.arena) {
             (true, true) => ("ARENA VICTORY", ACCENT),
             (true, false) => ("CHAPTER CLEAR", ACCENT),
-            (false, _) => ("DEFEAT", BAD),
+            (false, true) => ("ARENA DEFEAT", BAD),
+            (false, false) => ("DEFEAT", BAD),
         };
         text_centered(title, r.x + w / 2.0, r.y + u * 2.0, u * 1.8, c);
         let sub = if victory {
-            format!("{} - {} turns", self.title, self.b.turn)
+            format!("{} - {} {}", self.title, self.b.turn, if self.b.turn == 1 { "turn" } else { "turns" })
         } else {
             let lord = self.b.units.iter().find(|u| u.is_lord).map(|u| u.name.as_str()).unwrap_or("The lord");
             if self.arena {
-                format!("{} is carried from the arena. The bet is lost.", lord)
+                format!("{} is helped from the arena floor.", lord)
             } else {
                 format!("{} has fallen.", lord)
             }
         };
         text_centered(&sub, r.x + w / 2.0, r.y + u * 3.3, u * 0.8, INK);
         let mut y = r.y + u * 4.6;
+        if self.arena {
+            // The money, big and clear, and a word from the Arena Master.
+            let (gold, gc, say) = if victory {
+                (format!("+{} G", self.arena_bet * 2), ACCENT, "\"What a bout! Your winnings, as promised.\"")
+            } else {
+                (format!("-{} G", self.arena_bet), BAD, "\"Hah! The crowd loved it. Come back stronger.\"")
+            };
+            text_centered(&gold, r.x + w / 2.0, y + u * 0.9, u * 1.6, gc);
+            text_centered(&format!("Arena Master: {}", say), r.x + w / 2.0, y + u * 2.1, u * 0.7, DIM);
+            y += u * 3.6;
+        }
         if victory && !self.arena {
             if let Some(name) = crate::logic::campaign::battle_mvp(&self.b, &self.start_records) {
                 text_centered(&format!("MVP of the battle: {}", name), r.x + w / 2.0, r.y + u * 4.3, u * 0.8, ACCENT);
@@ -3098,6 +3167,8 @@ impl BattleScreen {
             text(&format!("{}  Lv {} {}", un.name, un.level, un.class.name()), r.x + u, y, u * 0.75, ALLY);
             let (status, sc) = if un.alive {
                 (format!("HP {}/{}", un.hp, un.stats.hp), INK)
+            } else if self.arena {
+                ("Knocked out - recovers at camp".to_string(), DIM)
             } else if self.b.permadeath {
                 ("Fallen - lost forever".to_string(), BAD)
             } else {
@@ -3146,7 +3217,9 @@ fn stat_popup(map: Rect, u: f32, title: &str, sub: &str, pow_label: &str, gains:
         let x = r.x + u + col * cw;
         let y = r.y + u * 4.4 + row * u * 1.15;
         let name = if i == 1 { pow_label } else { STAT_NAMES[i] };
-        text(name, x, y, u * 0.9, DIM);
+        let is = u * 0.95;
+        let drawn = crate::ui::sprites::stat_icon(name).is_some_and(|n| crate::ui::sprites::draw_ui_icon(n, x, y - is * 0.8, is, WHITE));
+        text(name, if drawn { x + is + u * 0.25 } else { x }, y, u * 0.9, DIM);
         text_right(&after[i].to_string(), x + cw * 0.6, y, u * 0.9, INK);
         if gains[i] > 0 {
             text(&format!("+{}", gains[i]), x + cw * 0.66, y, u * 0.9, GOOD);
@@ -3175,10 +3248,16 @@ pub fn dialogue_box(area: Rect, u: f32, speaker: &str, body: &str, look: Option<
             Some(tex) => {
                 draw_texture_ex(&tex, x, y, WHITE, DrawTextureParams { dest_size: Some(vec2(ps, ps)), flip_x: enemy, ..Default::default() });
             }
-            None => {
-                let s = ps * 0.6;
-                gfx::draw_portrait(look.unwrap(), x + (ps - s) / 2.0, y + ps - s, s);
-            }
+            None => match look.and_then(|l| super::portraits::class_face(l.class, l.team)) {
+                // A generic speaker (no portrait of their own): their class's common face.
+                Some(tex) => {
+                    draw_texture_ex(&tex, x, y, WHITE, DrawTextureParams { dest_size: Some(vec2(ps, ps)), flip_x: enemy, ..Default::default() });
+                }
+                None => {
+                    let s = ps * 0.6;
+                    gfx::draw_portrait(look.unwrap(), x + (ps - s) / 2.0, y + ps - s, s);
+                }
+            },
         }
     }
     window(r, 0.97);
