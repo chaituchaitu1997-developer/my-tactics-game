@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs INSIDE the notfl3/cargo-apk image (used by build-apk.sh and CI).
-# Builds for every Android ABI, then re-signs with APK Signature Scheme v1+v2+v3:
+# Builds for the ARM phone ABIs (+ x86_64 with EMBERFALL_APK_EMULATOR=1), then re-signs with APK Signature Scheme v1+v2+v3:
 # cargo-quad-apk signs with jarsigner (v1 only), which Android 11+ rejects for
 # apps targeting SDK 30+ ("App not installed / package appears to be invalid").
 set -euo pipefail
@@ -22,10 +22,16 @@ export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="$PAGE"
 
 # cargo-quad-apk bundles an older cargo that reads lockfile v3 only.
 cp Cargo.lock /tmp/Cargo.lock.orig
+cp Cargo.toml /tmp/Cargo.toml.orig
 sed -i "s/^version = 4$/version = 3/" Cargo.lock
+# Emulator build: add x86_64 to the phone (ARM) targets for this build only.
+if [ "${EMBERFALL_APK_EMULATOR:-0}" = 1 ]; then
+  sed -i 's/^build_targets = \[\(.*\)\]$/build_targets = [\1, "x86_64-linux-android"]/' Cargo.toml
+fi
 status=0
 cargo +stable quad-apk build --release || status=$?
 cp /tmp/Cargo.lock.orig Cargo.lock
+cp /tmp/Cargo.toml.orig Cargo.toml
 [ $status -eq 0 ] || exit $status
 
 APK=$(ls target/android-artifacts/release/apk/*.apk | head -1)

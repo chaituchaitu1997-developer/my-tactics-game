@@ -44,7 +44,6 @@ enum Screen {
 enum TitleView {
     Main,
     Help,
-    Settings,
     Achievements,
     ConfirmNew,
 }
@@ -170,6 +169,13 @@ impl App {
     pub fn frame(&mut self) {
         let dt = get_frame_time();
         self.time += dt;
+        widgets::new_frame();
+        // The Settings panel takes all input while it is open.
+        widgets::Input::block(settings::panel_open());
+        // Fight scenes is a setting like the others: the campaign follows it.
+        if let Some(c) = self.campaign.as_mut() {
+            c.battle_scenes = self.profile.fight_scenes;
+        }
         clear_background(rgb(16, 16, 30));
         match self.screen {
             Screen::Title | Screen::Ending => audio::music(audio::Track::Title),
@@ -292,6 +298,8 @@ impl App {
                         c.daily_pending = None;
                         if c.arena_pending.is_some() {
                             c.finish_arena(b.battle(), false);
+                        } else if b.is_skirmish() {
+                            c.keep_wear(b.battle());
                         }
                         storage::save(c);
                     }
@@ -359,7 +367,94 @@ impl App {
             self.fade = (self.fade - dt.min(0.05) * 3.0).max(0.0);
         }
         self.check_achievements();
+        if settings::panel_open() {
+            self.settings_panel();
+        }
         self.draw_toasts(dt);
+    }
+
+    /// The one Settings panel, drawn over any screen: sound, speed, scenes, text size,
+    /// vibration and auto end turn. Opened from the title screen, the camp and the
+    /// battle menu, so the options are the same everywhere.
+    fn settings_panel(&mut self) {
+        let (w, h) = (screen_width(), screen_height());
+        let u = ui_unit();
+        // The tap that opened the panel is still in this frame's input: reading it again
+        // would close the panel at once (the Settings button lies outside it) - the
+        // flicker - or toggle whatever row it lands on. Skip input on the opening frame.
+        let fresh = settings::take_fresh();
+        let mut input = if fresh { widgets::Input::empty() } else { widgets::Input::poll_any() };
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.0, 0.05, 0.6));
+        let rows = 9;
+        let pw = (u * 20.0).min(w - u * 2.0);
+        let gap = (u * 0.3).floor();
+        let title_h = u * 2.6;
+        let bh = ((h - u * 2.0 - title_h - u * 1.0) / rows as f32 - gap).min(u * 2.0).floor();
+        let ph = title_h + rows as f32 * (bh + gap) + u * 0.8;
+        let r = Rect::new((w - pw) / 2.0, (h - ph) / 2.0, pw, ph);
+        window(r, 0.97);
+        text_centered("Settings", r.x + r.w / 2.0, r.y + u * 1.8, u * 1.2, ACCENT);
+        let bx = r.x + u * 0.8;
+        let bw = r.w - u * 1.6;
+        let mut y = r.y + title_h;
+        let on_off = |b: bool| if b { "On" } else { "Off" };
+        let mut rows_list: Vec<(&str, String)> = vec![
+            ("music", format!("Music: {}", on_off(self.profile.music))),
+            ("sfx", format!("Sound Effects: {}", on_off(self.profile.sfx))),
+            ("speed", format!("Game Speed: {}", if self.profile.fast_moves { "Fast" } else { "Normal" })),
+        ];
+        rows_list.push(("scenes", format!("Fight Scenes: {}", on_off(self.profile.fight_scenes))));
+        rows_list.extend([
+            ("enemy", format!("Enemy Fight Scenes: {}", on_off(!self.profile.skip_enemy_scenes))),
+            ("text", format!("Large Text: {}", on_off(self.profile.large_text))),
+            ("vibe", format!("Vibration: {}", on_off(self.profile.vibration))),
+            ("auto", format!("Auto End Turn: {}", on_off(self.profile.auto_end))),
+        ]);
+        let ts = fit_size(&rows_list.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>(), bw, u);
+        let mut changed = false;
+        for (key, label) in &rows_list {
+            if button_sized(&mut input, Rect::new(bx, y, bw, bh), label, ButtonStyle::Normal, ts) {
+                changed = true;
+                match *key {
+                    "music" => self.profile.music = !self.profile.music,
+                    "sfx" => self.profile.sfx = !self.profile.sfx,
+                    "speed" => self.profile.fast_moves = !self.profile.fast_moves,
+                    "enemy" => self.profile.skip_enemy_scenes = !self.profile.skip_enemy_scenes,
+                    "text" => self.profile.large_text = !self.profile.large_text,
+                    "auto" => self.profile.auto_end = !self.profile.auto_end,
+                    "vibe" => {
+                        self.profile.vibration = !self.profile.vibration;
+                        if self.profile.vibration {
+                            haptics::buzz(40);
+                        }
+                    }
+                    _ => {
+                        self.profile.fight_scenes = !self.profile.fight_scenes;
+                        let on = self.profile.fight_scenes;
+                        if let Some(c) = self.campaign.as_mut() {
+                            c.battle_scenes = on;
+                            storage::save(c);
+                        }
+                        if let Screen::Battle(b) = &mut self.screen {
+                            b.set_scenes(on);
+                        }
+                    }
+                }
+            }
+            y += bh + gap;
+        }
+        if changed {
+            audio::set_enabled(self.profile.music, self.profile.sfx);
+            self.apply_settings();
+            storage::save_profile(&self.profile);
+        }
+        if button_sized(&mut input, Rect::new(bx, y, bw, bh), "Close", ButtonStyle::Primary, ts) {
+            settings::close_panel();
+        }
+        // A tap outside the panel closes it too.
+        if input.take().is_some_and(|p| !r.contains(p)) {
+            settings::close_panel();
+        }
     }
 
     fn draw_toasts(&mut self, dt: f32) {
@@ -545,12 +640,34 @@ impl App {
             (Class::Cleric, WeaponKind::Staff),
             (Class::Thief, WeaponKind::Sword),
         ];
-        // The army stands in a line on the road, idle (breathing), facing right - only on
-        // the main menu: the longer sub-screens (Settings...) reach down over the road.
-        let lead = w * 0.62;
+        // The army marches slowly along the road from left to right (idle pose), leaves the
+        // screen, waits a few seconds, then comes round again - only on the main menu: the
+        // longer sub-screens (Settings...) reach down over the road.
+        // Even gaps between the units' visible art, whatever their shape: each sheet's
+        // measured width (a pegasus reaches further than a soldier) sets the step.
+        let key_of = |c: &Class| if *c == Class::Lord { sprites::has("Kael") } else { sprites::for_class(*c) };
+        let ext = |c: &Class| key_of(c).and_then(sprites::extent).unwrap_or((0.4, 0.4));
+        let gap_px = tile * 0.3;
+        let offsets: Vec<f32> = party
+            .iter()
+            .scan((0.0f32, None::<f32>), |(x, prev_left), (c, _)| {
+                let (l, r) = ext(c);
+                if let Some(pl) = *prev_left {
+                    *x += (pl + r) * tile + gap_px;
+                }
+                *prev_left = Some(l);
+                Some(*x)
+            })
+            .collect();
+        let column = offsets.last().copied().unwrap_or(0.0) + tile; // the whole line
+        let speed = tile * 0.55; // slow walk, in pixels per second
+        let gap = 4.0; // seconds with the road empty between passes
+        let travel = w + column + tile;
+        let cycle = travel / speed + gap;
+        let lead = -tile + (t.rem_euclid(cycle) * speed).min(travel + tile);
         let party: &[(Class, WeaponKind)] = if matches!(self.view, TitleView::Main) { &party } else { &[] };
         for (i, (class, weapon)) in party.iter().enumerate() {
-            let x = lead - i as f32 * tile * 1.1;
+            let x = lead - offsets[i];
             let mut look = UnitLook::plain(*class, Team::Player, *weapon);
             // Kael leads the march with his own sprites (no common Lord sheet: he is the only one).
             if *class == Class::Lord {
@@ -625,60 +742,6 @@ impl App {
                 }
                 y += hh + u * 0.4;
                 if button(&mut input, Rect::new(bx, y.min(h - bh - u), full, bh), "Back", ButtonStyle::Normal, u) {
-                    self.view = TitleView::Main;
-                }
-                return None;
-            }
-            TitleView::Settings => {
-                // 7 settings + Back must fit on screen, even with Large Text.
-                let gap = (u * 0.3).floor();
-                let bh = bh.min(((h - y - u * 0.4) / 8.4 - gap).floor());
-                let m = if self.profile.music { "Music: On" } else { "Music: Off" };
-                if button(&mut input, Rect::new(bx, y, full, bh), m, ButtonStyle::Normal, u) {
-                    self.profile.music = !self.profile.music;
-                    audio::set_enabled(self.profile.music, self.profile.sfx);
-                    storage::save_profile(&self.profile);
-                }
-                y += bh + gap;
-                let s = if self.profile.sfx { "Sound Effects: On" } else { "Sound Effects: Off" };
-                if button(&mut input, Rect::new(bx, y, full, bh), s, ButtonStyle::Normal, u) {
-                    self.profile.sfx = !self.profile.sfx;
-                    audio::set_enabled(self.profile.music, self.profile.sfx);
-                    storage::save_profile(&self.profile);
-                }
-                y += bh + gap;
-                let opts: [(&str, bool); 5] = [
-                    ("Game Speed", self.profile.fast_moves),
-                    ("Enemy Fight Scenes", !self.profile.skip_enemy_scenes),
-                    ("Large Text", self.profile.large_text),
-                    ("Vibration", self.profile.vibration),
-                    ("Auto End Turn", self.profile.auto_end),
-                ];
-                for (k, (name, on)) in opts.iter().enumerate() {
-                    let r = Rect::new(bx, y, full, bh);
-                    let label = match k {
-                        0 => format!("{}: {}", name, if *on { "Fast" } else { "Normal" }),
-                        _ => format!("{}: {}", name, if *on { "On" } else { "Off" }),
-                    };
-                    if button(&mut input, r, &label, ButtonStyle::Normal, u) {
-                        match k {
-                            0 => self.profile.fast_moves = !self.profile.fast_moves,
-                            1 => self.profile.skip_enemy_scenes = !self.profile.skip_enemy_scenes,
-                            2 => self.profile.large_text = !self.profile.large_text,
-                            4 => self.profile.auto_end = !self.profile.auto_end,
-                            _ => {
-                                self.profile.vibration = !self.profile.vibration;
-                                if self.profile.vibration {
-                                    haptics::buzz(40);
-                                }
-                            }
-                        }
-                        self.apply_settings();
-                        storage::save_profile(&self.profile);
-                    }
-                    y += bh + gap;
-                }
-                if button(&mut input, Rect::new(bx, y, full, bh), "Back", ButtonStyle::Normal, u) {
                     self.view = TitleView::Main;
                 }
                 return None;
@@ -809,7 +872,7 @@ impl App {
             self.view = TitleView::Achievements;
         }
         if button_sized(&mut input, Rect::new(bx + half + gap, y, half, bh), "Settings", ButtonStyle::Normal, ts) {
-            self.view = TitleView::Settings;
+            settings::open_panel();
         }
         y += bh + gap;
         if button_sized(&mut input, Rect::new(bx, y, half, bh), "How to Play", ButtonStyle::Normal, ts) {

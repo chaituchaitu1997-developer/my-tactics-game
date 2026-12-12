@@ -81,6 +81,27 @@ pub fn decide(b: &Battle, id: usize) -> AiAction {
     if let Some((_, dest, target)) = best {
         return AiAction::Attack { dest, target };
     }
+    // Disarmed (its weapon was stolen or broke) - a fighting class with nothing to fight
+    // with: flee from the player's army instead of walking up to it. Bosses hold their
+    // ground (they guard thrones and goals); staff-only healers behave as before.
+    let fighter = u.class.info().kinds.iter().any(|k| *k != crate::logic::unit::WeaponKind::Staff);
+    if fighter && u.team != crate::logic::unit::Team::Player && u.weapon().is_none() && !u.is_boss && u.mov() > 0 {
+        let foes: Vec<Pos> = b.units.iter().filter(|f| f.alive && !f.carried && f.team.is_foe(u.team)).map(|f| f.pos).collect();
+        if foes.is_empty() {
+            return AiAction::Wait;
+        }
+        let field = distance_field(&b.map, &foes, u.class.move_type());
+        let far = |p: &Pos| *field.get(p).unwrap_or(&0);
+        let dest = reach
+            .stoppable
+            .iter()
+            .copied()
+            .max_by_key(|p| (far(p), b.map.at(*p).avoid(), std::cmp::Reverse(reach.cost[p]), std::cmp::Reverse(*p)));
+        return match dest {
+            Some(d) if d != u.pos && far(&d) > far(&u.pos) => AiAction::Move { dest: d },
+            _ => AiAction::Wait,
+        };
+    }
     if u.mov() == 0 || u.ai != AiMode::Aggressive {
         return AiAction::Wait;
     }
@@ -112,6 +133,20 @@ mod tests {
 
     fn u(team: Team, class: Class, pos: Pos, hp: i32, w: ItemId) -> Unit {
         Unit::new("U", class, team, 1, Stats::new(hp, 6, 5, 5, 0, 2, 0), Stats::default(), &[w], pos)
+    }
+
+    #[test]
+    fn a_disarmed_enemy_runs_away() {
+        let mut units = vec![
+            u(Team::Player, Class::Lancer, Pos::new(2, 0), 20, ItemId::IronLance),
+            u(Team::Enemy, Class::Fighter, Pos::new(5, 0), 20, ItemId::IronAxe),
+        ];
+        units[1].items.clear();
+        let b = Battle::new(Map::filled(16, 3, Terrain::Plains), units, 1, true);
+        match decide(&b, 1) {
+            AiAction::Move { dest } => assert!(dest.manhattan(Pos::new(2, 0)) > 3, "moves away, to {dest:?}"),
+            other => panic!("expected a retreat, got {other:?}"),
+        }
     }
 
     #[test]

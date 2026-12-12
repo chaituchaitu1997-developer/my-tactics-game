@@ -4,7 +4,10 @@
 #
 #   ./scripts/build-apk.sh            # build only
 #   ./scripts/build-apk.sh --install  # build, then install on a USB-connected phone via adb
+#   ./scripts/build-apk.sh --emulator # also include x86_64, for the Android emulator (bigger APK)
 set -euo pipefail
+EMULATOR=0
+for a in "$@"; do [[ "$a" == "--emulator" ]] && EMULATOR=1; done
 cd "$(dirname "$0")/.."
 
 if ! command -v docker >/dev/null; then
@@ -15,6 +18,7 @@ if ! command -v docker >/dev/null; then
 fi
 
 docker run --rm --platform linux/amd64 \
+  -e EMBERFALL_APK_EMULATOR=$EMULATOR \
   -v "$PWD":/root/src -w /root/src \
   -v emberfall-cargo-registry:/root/.cargo/registry \
   -v emberfall-cargo-registry:/usr/local/cargo/registry \
@@ -26,7 +30,7 @@ docker run --rm --platform linux/amd64 \
 
 echo "APK: dist/emberfall.apk"
 
-if [[ "${1:-}" == "--install" ]]; then
+if [[ " $* " == *" --install "* ]]; then
   ADB=$(command -v adb || echo "$HOME/Library/Android/sdk/platform-tools/adb")
   "$ADB" install -r dist/emberfall.apk
 fi

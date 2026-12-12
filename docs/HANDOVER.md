@@ -20,6 +20,7 @@ Written 1 Dec 2026, for an agent or developer taking over this project. Read thi
 | **Never reveal the chapter total** | The UI must not show how many chapters there are (e.g. "Ch 5", never "5/24"). |
 | **Mobile first** | Check layouts at phone sizes (see section 5); text must not overlap or be cut off. |
 | **Original content only** | Original names, art and story; no copying of existing games. |
+| **Update this handover before stopping** | When the session wraps up or the usage limit is near, update section 6 (current state, builds, open work, next steps) and `ROADMAP.md`, so the next session can continue without the chat history. |
 
 ## 3. Code map
 
@@ -92,36 +93,43 @@ The desktop build can be scripted:
 
 Useful tap points: title **Continue** (0.5, 0.355); camp **Shop** (0.579, 0.362), **Arena** (0.579, 0.553), **Profiles** (0.855, 0.935).
 
-## 6. Current state (1 Dec 2026)
+## 6. Current state (12 Dec 2026)
 
 **Builds:**
-- Web: up to date (built 29 Nov 21:14).
-- **APK: out of date.** The last APK is version code 10 (29 Nov 16:02); everything after that is only in the web build.
+- Web: up to date (built 12 Dec 18:24), with all the new class art below and the map zoom +/- fix. Served by `python3 -m http.server 8080` in `web/`.
+- **APK: out of date.** Last APK is version code 13 (11 Dec, 64 MB, ARM only, `dist/emberfall.apk`); it has none of the 12 Dec art. Next APK: bump `version_code` to 14. `scripts/build-apk.sh --emulator` adds the x86_64 build for the emulator.
+- **Uncommitted** (the owner commits): new art for 13 classes under `assets/units/`, including the new folder `assets/units/class_soldier/`; `src/ui/sprites.rs` (Soldier set); `src/ui/widgets.rs` + `src/ui/mod.rs` (zoom fix); `Cargo.toml` (version 13, ARM-only targets); `scripts/build-apk.sh`, `scripts/apk-in-container.sh`; docs.
 
-**Recently added, all in the web build:**
-- Battle: Menu → Back to Title (saves the battle so Continue resumes it); the chapter total is hidden; level and HP now update only when the level-up popup shows.
-- Shop: only the price button buys. 7 slayer weapons (×3 Might against armour, cavalry, fliers or dark magic) and 7 stat boosters. A scout report in the camp briefing.
-- Steal: chance-based, can take the weapon in hand at half the chance, and the thief waits afterwards. 1–2 random enemies per battle carry loot, and hurt enemies drink potions.
-- Weapon uses lowered: iron 25, steel 20, silver 15, top tomes 12, other tomes and staves 15, Oathblade 30.
-- Status screen: two-tab right panel (Items / Skills & Class), stats grid without bars.
-- Victory screen names the side-quest reward. The village message says whose bag the item went into.
-- Art: Kael's hand-made sprites (idle, walk, attack, hit) and Meadow grass and forest tiles.
+**Done 11-12 Dec:**
+- Zoom +/- on the map moved two steps per tap: `poll_any()` read the pointer twice a frame. Fixed with one cached reading per frame (`widgets::new_frame()` at the top of `App::frame()`).
+- APK size 129 MB -> 64 MB by building only the two ARM targets (assets are embedded once per target).
+- Class sprites regenerated in ChatGPT, each matching its class portrait, promoted classes drawn as the same person, no cut frames: General, Warrior, Halberdier, Cavalier, Paladin, Pegasus Knight, Falcon Knight, Thief, Rogue, Lancer, Soldier; Archer and Sniper refreshed to match each other. Soldiers now have their own sprite set (before they used the Lancer's). Sources, build options and fixes per class: `docs/ART_TRACKER.md` ("Sprite cut-off review").
 
-**Open items (7 Dec 2026):** the full checklist is at the end of `ROADMAP.md` ("Current open tasks"). In short:
+**Next steps (in order):**
+1. **Brigand:** own sprite set (Brigands still use the Fighter's sprites, but their portrait is a bearded bandit). A first sheet exists ("Bandit Axe Warrior Sprite Sheet.png" in the owner's Downloads) but its head is too small and the axe changes shape; the owner will regenerate it with three reference images (Warrior main sheet, `assets/portraits/class/brigand.png`, the first sheet). Then build it (`--feet 0.03`, likely `--mounted` for the hit pose), add `sprite_set!("class_brigand", true)` and map `Brigand => "class_brigand"` in `ui/sprites.rs`.
+2. **Warlord** (sword stance cut), then **Highlord** (hit), **Fighter** (crit) and **Knight** (crit): try a rebuild with `--feet 0.03` / `--mounted` first; regenerate only if that fails.
+3. Projectile art: the flying arrow and spell bolts are still code-drawn (`battle_screen.rs`, ~line 2960).
+4. Build APK 14 when the owner asks, then a phone test.
+
+**How the sprite work is done (keep doing it this way):**
+- The owner generates images in ChatGPT; Claude writes the prompts. Whole sets per class in one style: a 13-pose main sheet (6 / 4 / 3 rows: idle x2, walk x4, attack x3, hit, crit x3), plus per extra weapon a 6-pose attack sheet and a 2-pose stance sheet (idle + hit). Reference images: a finished sheet for quality and size, the class portrait for the look; promoted classes use the base class's sheet.
+- Prompt rules that work: describe each pose positively and hand by hand; "only one weapon in the picture"; size rule (crouched poses never bigger); "solid shapes, no soft haze, no shadow"; keep capes, wings and tails close. For a broken pose, ask for only that pose and splice it in. Never ask ChatGPT to edit an image (it cuts holes in the art).
+- Check every sheet before installing: trial build in a scratch folder (`class-sprite.py` writes `assets/units/...` relative to the current folder), cut audit, line-up against neighbouring classes, and head-to-feet size (about 101-105 px in the battle idle frame for foot units).
+- Clean-up: soft glow haze turns into solid blobs (alpha threshold 110) - remove pixels with alpha < 240 and brightness > 150 that are not next to the body. Flags: `--feet 0.03` (galloping hooves or lunges otherwise count as below the ground), `--mounted` (wider frames when a cape or hood touches the left edge), and a bigger `--height` (121-126) for classes that stand holding an upright spear or halberd, otherwise the weapon tip counts as the head and the unit comes out ~15% small.
+- Saved final sources go to the owner's Downloads as "<Class> ... (final).png"; `docs/ART_TRACKER.md` names every source file and option.
+
+**Other open items:**
 
 | Item | Notes |
 |---|---|
-| Art done | Maps (6 regions, castles, roads, arena), all 46 item icons, battle effects (14), interface (windows, buttons, tabs, HP bars), Kael + Highlord, Lancer, Halberdier, Fighter, Warrior, Archer. Status per asset: `docs/ART_TRACKER.md` |
-| Sheet I icons | Cut in `assets/ui/icons/` (stats, weapon types, rank badges, medals, cursor, star, warning, crown, flag, arrow); not yet placed in the game |
-| Class sprites | All base classes done (9 Dec); 10 still to make (8 promoted + Warlord, Sorcerer), prompts in `docs/PROMPTS_CLASS_SPRITES.md`. **Build a new sheet with `python3 scripts/class-sprite.py <sheet.png> class_<name> [--mounted --height 126]`**, then add it to `SETS` and `for_class` in `ui/sprites.rs`. Classes with several weapons get extra attack sheets per weapon (`--weapon`, `WEAPON_SETS`); the fight shows the one for the equipped weapon. If a generated sheet has a drawn checkerboard instead of transparency, clean it first with `python3 scripts/remove-checker.py <in.png> <out.png>`. A flat magenta background: `python3 scripts/remove-magenta.py <in.png> <out.png>`. Walk cycles are steadied automatically (or run `python3 scripts/steady-walk.py [set]` on an existing set). Team tinting: class sets have **blue** cloth, recoloured red (enemy) or green (ally) by `retint` in `ui/sprites.rs`. Add a class: sheets in `assets/units/class_<name>/`, add to `SETS`, map it in `for_class`. **Size rule:** head-top to feet about 107 px in the 128-px battle frame (scales used: Kael 0.39, Lancer 0.44, Fighter 0.38, Halberdier 0.46, Warrior 0.375, Highlord 0.378, Archer 0.398) |
-| Generic faces | Common portrait per class for non-named units (`portraits::class_face`, team-recoloured like the sprites); files go in `assets/portraits/class/<class>.png` and into `CLASS_ART` in `ui/portraits.rs`. All 24 faces done (9 Dec); Highlord and Lord use Kael's own portrait |
-| App icon | Hand-made (10 Dec): `assets/icon-1024.png` is the source; `res/mipmap-*/ic_launcher.png` (48-192 px) and `assets/icon-512.png` (Play Store) are resized from it. Do not run `scripts/make-icon.py` (old placeholder). |
-| Fight backgrounds | Still code-drawn; biggest remaining visual gap. One image per region plus a castle hall |
-| Not yet seen on screen | Map effects (heal, level-up, defeat, arrival); lance/axe/arrow hits and thunder/wind/light/dark spells; visited villages; icy and oasis water; critical strikes; steal UI; slayer preview; boosters in battle |
-| Sound | Music and sound effects are synthesised in code (`ui/audio.rs`); real audio recommended for release |
-| APK | Out of date (29 Nov, version code 10). Rebuild (bump to 11) and test on a phone only when the owner asks |
+| Sheet I icons | Cut in `assets/ui/icons/`; not yet placed in the game |
+| Fight backgrounds | Still code-drawn; biggest remaining visual gap |
+| Sound | Synthesised in code (`ui/audio.rs`); real audio recommended for release |
+| Smaller APK | Optional, owner to decide: 256-colour images (26 -> 13 MB tested) or shared asset folder |
 | Licence | Confirm the image tool allows commercial use; keep a note of the source tool per image |
-| Late-game weapon wear | Chapter 24 runs longer with the lower weapon uses; options: silver back to 20, or more repair villages. Not decided |
+| Late-game weapon wear | Chapter 24 runs longer with the lower weapon uses; not decided |
+
+The full checklist is at the end of `ROADMAP.md` ("Current open tasks").
 
 ## 7. Docs
 
@@ -132,7 +140,8 @@ Useful tap points: title **Continue** (0.5, 0.355); camp **Shop** (0.579, 0.362)
 | `docs/PROMPTS_CLASS_SPRITES.md` | Ready prompts for the 17 class sprite sheets still to make |
 | `docs/PROMPTS_ICONS_FX_UI.md` | Ready prompts for item icons (48), battle effects (14 strips) and interface pieces |
 | `docs/SPRITE_BRIEF.md` | Brief for whoever writes or runs the unit sprite prompts |
-| `docs/ART_TRACKER.md` | Portraits, backgrounds and exported map images |
+| `docs/ART_TRACKER.md` | Portraits, backgrounds, class sprite sources and the sprite cut-off review |
+| `docs/PROMPTS_SPRITE_FIXES.md` | Fit rule and prompts for the sprite cut-off fixes |
 | `docs/BALANCE_REPORT.md` | Difficulty simulation results |
 | `ROADMAP.md` | Done and planned work by date |
 | `docs/maps`, `docs/maps_extra`, `docs/maps_terrain`, `docs/sprites` | Exported images for reference |

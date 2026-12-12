@@ -29,10 +29,12 @@ package_name = "com.tactics.emberfall"
 # Launcher icon: res/mipmap-*/ic_launcher.png (regenerate with scripts/make-icon.py or replace).
 res = "res"
 label = "Emberfall Tactics"
-version_code = 12
+version_code = 13
 version_name = "0.1.0"
 fullscreen = true
-build_targets = ["armv7-linux-androideabi", "aarch64-linux-android", "i686-linux-android", "x86_64-linux-android"]
+# Phones only (ARM): each target carries a full copy of the game's art, so the x86
+# emulator targets are added only by `scripts/build-apk.sh --emulator` (x86_64).
+build_targets = ["armv7-linux-androideabi", "aarch64-linux-android"]
 min_sdk_version = 21
 # targetSdk 36 (Android 16): Play Protect blocks sideloaded apps that target old SDKs.
 # Compiled against the image's android-31 platform; its aapt cannot read newer android.jar files.

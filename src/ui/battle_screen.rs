@@ -20,7 +20,7 @@ use crate::logic::items::{ItemKind, MAX_ITEMS};
 use crate::logic::pathfinding::Reach;
 use crate::logic::terrain::{MoveType, Terrain};
 use crate::logic::unit::{Element, WeaponKind};
-use crate::logic::unit::{LevelUp, Promotion, Team, STAT_NAMES};
+use crate::logic::unit::{LevelUp, Promotion, Team, Weapon, STAT_NAMES};
 use crate::logic::Pos;
 
 pub enum BattleExit {
@@ -48,7 +48,7 @@ enum Fx {
     Notice { text: String, color: Color },
     Pause(f32),
     Move { unit: usize, path: Vec<Pos> },
-    CombatBegin { a: usize, d: usize, f: Box<Forecast> },
+    CombatBegin { a: usize, d: usize, f: Box<Forecast>, w: Box<(Option<Weapon>, Option<Weapon>)> },
     Strike { by: usize, target: usize, hit: bool, crit: bool, damage: i32, hp_after: i32 },
     CombatEnd,
     Heal { target: usize, amount: i32, hp_after: i32 },
@@ -241,6 +241,9 @@ pub struct BattleScreen {
     scenes: bool,
     scene: Option<Scene>,
     scene_skip: bool,
+    /// When the current close-up started (`self.time`): a tap in its first moments is
+    /// the tap that confirmed the attack, not a request to skip it.
+    scene_started: f32,
     impact_done: bool,
 }
 
@@ -249,6 +252,8 @@ struct Scene {
     a: usize,
     d: usize,
     f: Forecast,
+    /// Weapons the two fought with: a weapon that breaks mid-fight still shows.
+    w: (Option<Weapon>, Option<Weapon>),
     terrain: crate::logic::terrain::Terrain,
 }
 
@@ -348,6 +353,7 @@ impl BattleScreen {
             scenes,
             scene: None,
             scene_skip: false,
+            scene_started: 0.0,
             impact_done: false,
         };
         if let Some(lord) = s.b.units.iter().find(|u| u.is_lord) {
@@ -820,7 +826,10 @@ impl BattleScreen {
             self.impact_done = false;
             self.fx_start();
         }
-        if self.scene.is_some() && input.take().is_some() {
+        // Tap to skip the close-up - but not with the tap that confirmed the attack (it
+        // arrives in the scene's first moments): that skipped every player fight and piled
+        // the hit, miss and death sounds on top of each other.
+        if self.scene.is_some() && self.time - self.scene_started > 0.35 && input.take().is_some() {
             self.scene_skip = true;
         }
         self.fx_t += dt;
@@ -888,12 +897,13 @@ impl BattleScreen {
                 audio::sfx(audio::Sfx::LevelUp);
                 super::haptics::buzz(45);
             }
-            Fx::CombatBegin { a, d, ref f } => {
+            Fx::CombatBegin { a, d, ref f, ref w } => {
                 self.combat_pair = Some((a, d));
                 let skip = super::settings::get().skip_enemy_scenes && self.b.phase == Phase::Enemy;
                 if self.scenes && !skip {
                     let terrain = self.b.map.at(self.b.units[d].pos);
-                    self.scene = Some(Scene { a, d, f: (**f).clone(), terrain });
+                    self.scene = Some(Scene { a, d, f: (**f).clone(), w: (**w).clone(), terrain });
+                    self.scene_started = self.time;
                 }
             }
             _ => {}
@@ -1090,13 +1100,43 @@ impl BattleScreen {
         }
     }
 
-    fn push_broken(&mut self, unit: usize, item: &str) {
-        let name = self.b.units[unit].name.clone();
-        self.fx.push_back(Fx::Notice { text: format!("{}'s {} broke!", name, item), color: BAD });
+    /// A weapon or staff ran out: say so, and what the unit holds now - the next usable
+    /// weapon in its items is equipped automatically; with none left it can't attack.
+    /// Turns the fight close-ups on or off (from the Settings panel).
+    pub fn set_scenes(&mut self, on: bool) {
+        self.scenes = on;
+    }
+
+    /// The weapon `unit` fights with in the current close-up (the one it started the
+    /// fight with, even if it broke), else its equipped weapon.
+    fn fight_weapon(&self, unit: usize) -> Option<Weapon> {
+        match &self.scene {
+            Some(sc) if sc.a == unit => sc.w.0.clone(),
+            Some(sc) if sc.d == unit => sc.w.1.clone(),
+            _ => self.b.units[unit].weapon(),
+        }
+    }
+
+    fn push_broken(&mut self, unit: usize, item: &str, staff: bool) {
+        let un = &self.b.units[unit];
+        let name = un.name.clone();
+        let next = if staff {
+            match un.staff_index() {
+                Some(i) => format!(" Now using {}.", un.items[i].id.name()),
+                None => " No staff left.".to_string(),
+            }
+        } else {
+            match un.weapon_index() {
+                Some(i) => format!(" Now using {}.", un.items[i].id.name()),
+                None => format!(" {} has no weapon left and can't attack.", name),
+            }
+        };
+        audio::sfx(audio::Sfx::Miss);
+        self.fx.push_back(Fx::Notice { text: format!("{}'s {} broke!{}", name, item, next), color: BAD });
     }
 
     fn push_combat(&mut self, r: &CombatReport) {
-        self.fx.push_back(Fx::CombatBegin { a: r.attacker, d: r.defender, f: Box::new(r.forecast.clone()) });
+        self.fx.push_back(Fx::CombatBegin { a: r.attacker, d: r.defender, f: Box::new(r.forecast.clone()), w: Box::new(r.weapons.clone()) });
         for s in &r.outcome.strikes {
             let (by, target) = match s.by {
                 Side::Attacker => (r.attacker, r.defender),
@@ -1120,7 +1160,7 @@ impl BattleScreen {
         }
         for (u, item) in r.broken.clone() {
             if self.b.units[u].team == Team::Player {
-                self.push_broken(u, item);
+                self.push_broken(u, item, false);
             }
         }
         if let Some(x) = &r.xp {
@@ -1234,7 +1274,7 @@ impl BattleScreen {
                 let r = self.b.heal(unit, target);
                 self.fx.push_back(Fx::Heal { target: r.target, amount: r.amount, hp_after: r.hp_after });
                 if let Some(name) = r.broken {
-                    self.push_broken(unit, name);
+                    self.push_broken(unit, name, true);
                 }
                 if let Some(x) = &r.xp {
                     self.push_xp(x);
@@ -1253,6 +1293,11 @@ impl BattleScreen {
                             audio::sfx(audio::Sfx::Steal);
                             let to = if bag_full { " (bag full: sent to the convoy)" } else { "" };
                             self.fx.push_back(Fx::Notice { text: format!("Stole {} {} from {}!{}", a_or_an(item.name()), item.name(), foe, to), color: GOOD });
+                            // Took its last weapon: say so (it will flee from now on).
+                            let t = &self.b.units[target];
+                            if t.weapon().is_none() && t.class.info().kinds.iter().any(|k| *k != WeaponKind::Staff) {
+                                self.fx.push_back(Fx::Notice { text: format!("{} is unarmed!", foe), color: GOOD });
+                            }
                         }
                         Err(()) => {
                             audio::sfx(audio::Sfx::Miss);
@@ -1551,6 +1596,11 @@ impl BattleScreen {
                 y += bh + u * 0.35;
                 if button(input, Rect::new(x, y, bw, bh), "Save / Load", ButtonStyle::Normal, u * 0.9) {
                     self.open_saves();
+                }
+                y += bh + u * 0.35;
+                if button(input, Rect::new(x, y, bw, bh), "Settings", ButtonStyle::Normal, u * 0.9) {
+                    self.tools_open = false;
+                    crate::ui::settings::open_panel();
                 }
                 y += bh + u * 0.35;
                 // Not offered in an arena bout, which can't be resumed later.
@@ -2828,7 +2878,7 @@ impl BattleScreen {
         let mut projectile: Option<(f32, f32, WeaponKind)> = None;
         if let Some((by, target, hit, _crit, _dmg, hp_after)) = strike {
             let dir = if by == right_id { -1.0 } else { 1.0 };
-            let kind = self.b.units[by].weapon().map(|w| w.kind).unwrap_or(WeaponKind::Sword);
+            let kind = self.fight_weapon(by).map(|w| w.kind).unwrap_or(WeaponKind::Sword);
             let ranged = matches!(kind, WeaponKind::Bow | WeaponKind::Magic);
             let gap = (home(right_id) - home(left_id)) - size * 0.55;
             for (id, x) in xs.iter_mut() {
@@ -2869,6 +2919,10 @@ impl BattleScreen {
         for (slot, (id, x)) in xs.iter().enumerate() {
             let un = &self.b.units[*id];
             let mut lk = UnitLook::of(un);
+            // The weapon it fought with, even if that broke during the fight.
+            if let Some(fw) = self.fight_weapon(*id) {
+                lk.weapon = fw.kind;
+            }
             lk.team = self.vis_team[*id];
             let bob = ((t * 2.5) as i32 + slot as i32) % 2 == 0;
             let sink = (1.0 - alphas[slot]) * size * 0.25;
@@ -2911,7 +2965,7 @@ impl BattleScreen {
                     draw_triangle(vec2(px + dir * u * 0.6, py), vec2(px, py - u * 0.3), vec2(px, py + u * 0.3), rgb(220, 224, 236));
                 }
                 _ => {
-                    let el = strike.and_then(|s| self.b.units[s.0].weapon()).map(|w| w.element).unwrap_or(Element::Fire);
+                    let el = strike.and_then(|s| self.fight_weapon(s.0)).map(|w| w.element).unwrap_or(Element::Fire);
                     let (glow, core) = spell_colors(el);
                     let dir = if px > w / 2.0 { 1.0 } else { -1.0 };
                     for i in 1..7 {
@@ -2929,13 +2983,13 @@ impl BattleScreen {
             let ty = base_y + size * 0.45;
             // Hand-made hit effects: a slash, thrust, chop or arrow burst on the target,
             // and a golden flash on critical hits.
-            let kind = self.b.units[by].weapon().map(|w| w.kind).unwrap_or(WeaponKind::Sword);
+            let kind = self.fight_weapon(by).map(|w| w.kind).unwrap_or(WeaponKind::Sword);
             let art_hit = match kind {
                 WeaponKind::Sword => Some("slash"),
                 WeaponKind::Lance => Some("thrust"),
                 WeaponKind::Axe => Some("chop"),
                 WeaponKind::Bow => Some("arrow_hit"),
-                WeaponKind::Magic => Some(match self.b.units[by].weapon().map(|w| w.element) {
+                WeaponKind::Magic => Some(match self.fight_weapon(by).map(|w| w.element) {
                     Some(Element::Thunder) => "thunder",
                     Some(Element::Wind) => "wind",
                     Some(Element::Light) => "light",
@@ -2960,7 +3014,7 @@ impl BattleScreen {
             if k > impact && k < impact + 0.2 && hit && !art_drawn {
                 let a = 1.0 - (k - impact) / 0.2;
                 if kind == WeaponKind::Magic {
-                    let el = self.b.units[by].weapon().map(|w| w.element).unwrap_or(Element::Fire);
+                    let el = self.fight_weapon(by).map(|w| w.element).unwrap_or(Element::Fire);
                     let (glow, _) = spell_colors(el);
                     draw_circle(tx, ty, size * 0.45 * (1.0 - a * 0.5), Color::new(glow.r, glow.g, glow.b, 0.6 * a));
                     if el == Element::Thunder {
@@ -3042,7 +3096,7 @@ impl BattleScreen {
             draw_rectangle_lines(r.x + 9.0, r.y + 9.0, r.w - 18.0, r.h - 18.0, 1.5, rgb(220, 186, 96));
             let x = r.x + u;
             text(&un.name, x, r.y + u * 1.6, u * 1.2, INK);
-            let wn = un.weapon().map(|w| w.name).unwrap_or("-");
+            let wn = self.fight_weapon(id).map(|w| w.name).unwrap_or("-");
             text_right(wn, r.x + r.w - u, r.y + u * 1.6, u * 0.9, ACCENT);
             let stats = if side.strikes == 0 {
                 "HIT --  DMG --  CRT --".to_string()

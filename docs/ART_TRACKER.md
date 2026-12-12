@@ -114,16 +114,19 @@ Common class sprites drawn with blue cloth; the game recolours them red (enemy) 
 | Halberdier | promoted Lancer / Soldier | `assets/units/class_halberdier/` | Done |
 | Fighter | Fighter, Brigand | `assets/units/class_fighter/` | Done |
 | Warrior | promoted Fighter / Brigand | `assets/units/class_warrior/` | Done |
-| Archer | Archer | `assets/units/class_archer/` | Done |
+| Archer ("Chibi Archer Sprite Animation Sheet.png", Desktop/Archer) | Archer | `assets/units/class_archer/` | Done; replaced 12 Dec so Archer and Sniper are the same person (`--feet 0.03`, no cut frames) |
 | Mage, Cleric, Mercenary, Knight, Cavalier, Pegasus Knight, Thief | those classes (all teams) | `assets/units/class_<name>/` | Done (9 Dec) |
-| Sniper ("Elite Archer 13-Frame Sprite Sheet.png") | Sniper (all teams) | `assets/units/class_sniper/` | Done (9 Dec) |
+| Lancer ("Pixel Lancer Sprite Sheet.png", 12 Dec) | Lancer (all teams) | `assets/units/class_lancer/` | Done; replaced 12 Dec to match the portrait (kettle helmet, blue tunic, no cape) and look like a junior Halberdier. Glow haze removed (Downloads "Lancer sheet (glow removed, final).png"). Built with `--feet 0.03 --height 126` (the upright spear counted as body height and made him ~15% small at 108; 126 gives the same 103 px head-to-feet as other foot units). The gold flash of the second crit pose touches the bottom edge (spearhead whole; accepted) |
+| Soldier ("Pixel Soldier Spear Sprite Sheet.png", 12 Dec) | Soldier (all teams) | `assets/units/class_soldier/` | Done; replaced 12 Dec to match the portrait and stand apart from the Lancer (quilted blue jacket, shoulder straps, riveted kettle helmet, round wooden shield). Glow haze removed; both idle poses replaced by "Pixel Art Medieval Spearman Sprite.png" (scale 0.245; the first idle had two shields), and a stray second shield rim erased behind his hip in the first critical pose - saved as Downloads "Soldier main sheet (spliced, final).png". Built with `--feet 0.03 --height 122` (upright spear made him small at 108). No cut frames |
+| Thief ("13-Frame Rogue Attack Sprite Sheet.png", 12 Dec) | Thief (all teams) | `assets/units/class_thief/` | Done; replaced 12 Dec to match the portrait (blue hooded cloak, hood down). Glow haze removed (Downloads "Thief sheet (glow removed, final).png"). Built with `--feet 0.03`. No cut frames |
+| Sniper ("Chibi Sniper Sprite Sheet.png", Desktop/Archer) | Sniper (all teams) | `assets/units/class_sniper/` | Done; replaced 12 Dec to match the new Archer (`--feet 0.03`, no cut frames) |
 | Hero ("Chibi Knight Combat Sprite Sheet.png") | Hero (all teams) | `assets/units/class_hero/` | Done (9 Dec) |
 | General ("Thirteen-Frame Knight Sprite Sheet.png") | General (all teams) | `assets/units/class_general/` | Done (9 Dec) |
 | Paladin ("Armoured Cavalier Pixel Sprite Sheet.png") | Paladin (all teams) | `assets/units/class_paladin/` | Done (9 Dec) |
 | Falcon Knight ("Pegasus Knight Pixel Sprite Sheet.png", 10 Dec) | Falcon Knight (all teams) | `assets/units/class_falcon_knight/` | Done |
 | Sage ("sage_sprite_sheet_transparent.png", 10 Dec) | Sage (all teams) | `assets/units/class_sage/` | Done |
 | Bishop ("Bishop Mage Pixel Sprite Sheet.png", 10 Dec) | Bishop (all teams) | `assets/units/class_bishop/` | Done |
-| Rogue ("Pixel Rogue Assassin Sprite Sheet.png", 10 Dec) | Rogue (all teams) | `assets/units/class_rogue/` | Done |
+| Rogue ("Hooded Rogue Pixel Art Sprite Sheet.png", 12 Dec) | Rogue (all teams) | `assets/units/class_rogue/` | Done; replaced 12 Dec as the promoted Thief (hood up, gold trim, leather armour). Glow haze removed (Downloads "Rogue sheet (glow removed, final).png"). Built with `--feet 0.03 --mounted` (wider frames: the hood touched the left edge when hit). No cut frames |
 | Sorcerer ("Pixel Sorcerer Spellbook Sprite Sheet.png", 10 Dec) | Sorcerer (all teams) | `assets/units/class_sorcerer/` | Done |
 | Warlord ("Pixel-Art Warlord Sprite Sheet.png", 10 Dec) | Warlord (all teams) | `assets/units/class_warlord/` | Done |
 
@@ -181,6 +184,51 @@ Files: `assets/ui/`. Set `EMBERFALL_UI=classic` (desktop) to see the old code-dr
 | Paladin | Axe | Done | Done |
 | Falcon Knight | Sword | Done (10 Dec) | Done (10 Dec) |
 | Warlord | Sword | Done (10 Dec) | Done (10 Dec) |
+
+## Sprite cut-off review (11 Dec)
+
+Every frame of every class sheet (battle and map sets) was checked for art cut off at the frame edge. **16 classes need fixing, 10 are fine.**
+
+Priority follows how often a frame is seen: standing pose (always) > attack (every fight) > hit > critical hit (rare). Each file is in `assets/units/<class>/battle/` with a matching map-size copy in `assets/units/<class>/`; both are rebuilt together by `scripts/class-sprite.py`.
+
+**Approach (decided 12 Dec): regenerate each class's whole set in one chat**: the main 13-pose sheet first, then its extra weapon and stance sheets, so the character looks identical in every pose (redrawing single poses changes the character). Each prompt adds the **fit rule** from `docs/PROMPTS_SPRITE_FIXES.md` (compact poses, empty space all round, weapons and effects never below the feet). Check every sheet with a trial build and the cut-off audit before adding it.
+
+### Priority 1: standing pose cut (always visible)
+
+| Class | Problem | Files | Status |
+|---|---|---|---|
+| General | Left side of body and arm cut when holding the axe; also cut when hit | `idle_axe`, `hit_axe`, `hit` | Done (12 Dec): whole set regenerated in ChatGPT so every pose matches. Main sheet "Chibi Paladin Knight Sprite Sheet.png" with its attack row replaced by "general_lance_three_poses_transparent.png" (scaled 0.53 by glove size) and its critical row shrunk to 0.91 - saved as Downloads "General main sheet (spliced, final).png"; axe "Armoured Knight Axe Attack Sprite Sheet.png"; axe stance "Pixel Knight Battle Poses.png". Built with `--height 145 --mounted` (wider frames: the cape did not fit 128 px) |
+| Warrior | Bow cut on the right; hair cut when hit | `idle_bow`, `hit_bow` | Done (12 Dec): whole set regenerated in ChatGPT. Main sheet "Chibi Axe Warrior Pixel-Art Sprite Sheet.png" with its standing and hit poses replaced by "Pixel Warrior Idle and Hit Sprites.png" (scale 0.416 by height; the first versions had a second axe on his back) - saved as Downloads "Warrior main sheet (spliced, final).png"; bow attack "Pixel Archer Sprite Sheet (1).png" with its soft glow haze removed - "Warrior bow sheet (glow removed, final).png"; bow stance "Pixel Art Archer Sprite Sheet.png". Default height (108), no cut frames |
+| Halberdier | Halberd on the back cut on the left; sword tip cut when hit | `idle_sword`, `hit_sword`, `hit` | Done (12 Dec): whole set regenerated in ChatGPT. Main sheet "Chibi Halberdier 13-Pose Sprite Sheet.png" with its hit pose replaced by "Wincing Halberdier Pixel Sprite.png" (scale 0.29 by crest-to-feet; the first hit pose held a second pole) - saved as Downloads "Halberdier main sheet (spliced, final).png"; sword attack "Chibi Knight Pixel Art Attack Sprite Sheet.png"; sword stance "Pixel Knight Poses Sprite Sheet.png" (the halberd is no longer carried on his back in sword poses). Rebuilt 12 Dec at `--height 121` (the upright halberd made him ~15% small at 108). No cut frames |
+| Warlord | Sword tip cut at the bottom; axe cut when hit | `idle_sword`, `hit_sword` | To fix |
+
+### Priority 2: attack cut (every fight)
+
+| Class | Problem | Files | Status |
+|---|---|---|---|
+| Cavalier | Last lance thrust: motion trail cut on the left, hooves cut at the bottom | `attack` | Done (12 Dec): whole set regenerated in ChatGPT for quality and to match the portrait (helmet with raised barred visor, chestnut horse). Lance "Pixel-Art Cavalry Lancer Sprite Sheet.png", sword attack "cavalier_sword_sheet_transparent.png", sword stance "Mounted Knight_ Idle and Impact Poses.png". Built with `--mounted --height 141 --feet 0.03` (low feet share so a single galloping hoof counts as the ground). No cut frames |
+| Paladin | Hooves cut at the bottom during the charge | `attack`, `attack_sword` | Done (12 Dec): whole set regenerated in ChatGPT to match the portrait (blond, white plume, gold trim) on a white barded warhorse, as the promoted Cavalier. Lance "Chibi Paladin Cavalier Sprite Sheet.png", sword "Paladin Cavalry Attack Sprite Sheet.png", axe "Chibi Knight Horseback Attack Sprite Sheet.png" (all three with glow haze removed, saved in Downloads as "Paladin lance/sword/axe sheet (glow removed, final).png"); sword stance "Pixel Paladin_ Idle and Recoil Sprites.png"; axe stance "Paladin Horse_ Idle and Recoil Poses.png". Built with `--mounted --height 141 --feet 0.03`. No cut frames |
+| Pegasus Knight | Wing and motion trail cut on the left | `attack` | Done (12 Dec): set regenerated in ChatGPT to match the portrait (auburn ponytail, feather clip, no helmet) on a white pegasus. Main sheet "Pegasus Knight Pixel Sprite Sheet (1).png" (glow haze removed) with its idle and hit poses replaced by "Pegasus Knight Idle and Flinch Sprites.png" (scale 0.37 by tail-to-nose width; the first sheet folded the wings so tight she looked like a Cavalier) - saved as Downloads "Pegasus Knight main sheet (spliced, final).png". Built with `--mounted --height 141 --feet 0.03`. No cut frames |
+| Falcon Knight | Wing cut on the left; hooves touch the bottom edge in every pose (slight) | `attack` (then `idle`, `walk`) | Done (12 Dec): whole set regenerated in ChatGPT as the promoted Pegasus Knight (same girl, winged silver helmet, gold-trimmed armour, blue cape; wings visible in every pose). Lance "Pegasus Knight Pixel Animation Sheet.png", sword "Pegasus Knight Swordplay Sprite Sheet.png" (both with glow haze removed, saved in Downloads as "Falcon Knight lance/sword sheet (glow removed, final).png"); sword stance "Pixel Pegasus Knight Sprite Duo.png". Built with `--mounted --height 141 --feet 0.03`. No cut frames |
+
+### Priority 3: hit pose cut
+
+| Class | Problem | Files | Status |
+|---|---|---|---|
+| Highlord | Cape cut on the left | `hit` | To fix (Thief and Rogue: done 12 Dec with their new sets) |
+
+### Priority 4: critical hit cut (rare)
+
+| Class | Problem | Files | Status |
+|---|---|---|---|
+| General | Lance and flame clearly chopped on the right (most visible in this group) | `crit` | Done (12 Dec, with the new set) |
+| Cavalier | Horse legs cut at the bottom | `crit`, `crit_sword` | Done (12 Dec): whole set regenerated in ChatGPT for quality and to match the portrait (helmet with raised barred visor, chestnut horse). Lance "Pixel-Art Cavalry Lancer Sprite Sheet.png", sword attack "cavalier_sword_sheet_transparent.png", sword stance "Mounted Knight_ Idle and Impact Poses.png". Built with `--mounted --height 141 --feet 0.03` (low feet share so a single galloping hoof counts as the ground). No cut frames |
+| Fighter | Back or cape cut on the left | `crit` | To fix (Warrior, Halberdier and Lancer: done 12 Dec with their new sets) |
+| Knight | Feet or flame cut at the bottom | `crit` | To fix (Paladin, Thief and Rogue: done 12 Dec with their new sets) |
+
+**Size rule (12 Dec):** classes that stand holding an upright spear or halberd need a bigger `--height` (about 121-126), or the weapon tip is counted as the head and the whole body comes out ~15% small. Check head-to-feet against a foot unit (about 103 px in the battle idle frame).
+
+**No problems:** Archer, Bishop, Cleric, Hero, Mage, Mercenary, Sage, Sniper, Sorcerer, Kael (loose pieces in their sheets are intended sparks and sweat drops). Knight's slightly cut `walk` frame is left as is: walk frames are no longer used.
 
 
 

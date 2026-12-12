@@ -68,6 +68,7 @@ const SETS: &[SpriteSet] = &[
     sprite_set!("class_highlord", false),
     // Common class sets, drawn with blue cloth and recoloured per team.
     sprite_set!("class_lancer", true),
+    sprite_set!("class_soldier", true),
     sprite_set!("class_fighter", true),
     sprite_set!("class_halberdier", true),
     sprite_set!("class_warrior", true),
@@ -159,11 +160,12 @@ pub fn has(name: &str) -> Option<&'static str> {
     SETS.iter().find(|s| s.0 == key && !s.1).map(|s| s.0)
 }
 
-/// Common sheet for a class, if one exists (Soldiers share the Lancer's, Brigands the Fighter's).
+/// Common sheet for a class, if one exists (Brigands share the Fighter's).
 pub fn for_class(class: crate::logic::unit::Class) -> Option<&'static str> {
     use crate::logic::unit::Class::*;
     let key = match class {
-        Lancer | Soldier => "class_lancer",
+        Lancer => "class_lancer",
+        Soldier => "class_soldier",
         Fighter | Brigand => "class_fighter",
         Halberdier => "class_halberdier",
         Warrior => "class_warrior",
@@ -317,6 +319,40 @@ fn set(key: &'static str, team: crate::logic::unit::Team) -> Option<std::rc::Rc<
             })
             .clone()
     }))
+}
+
+thread_local! {
+    static EXTENT: RefCell<HashMap<&'static str, (f32, f32)>> = RefCell::new(HashMap::new());
+}
+
+/// How far the visible art of sheet `key`'s standing frame reaches left and right of the
+/// feet, as a share of the tile size it is drawn on (see `draw`). For lining units up with
+/// even gaps between them whatever their shape (a pegasus is wider than a soldier).
+pub fn extent(key: &'static str) -> Option<(f32, f32)> {
+    if let Some(e) = EXTENT.with(|m| m.borrow().get(key).copied()) {
+        return Some(e);
+    }
+    let (_, _, _, battle) = SETS.iter().find(|s| s.0 == key)?;
+    let img = Image::from_file_with_format(battle[0], Some(ImageFormat::Png)).ok()?;
+    let fw = img.width() / FRAMES[0];
+    let (mut lo, mut hi) = (usize::MAX, 0usize);
+    for y in 0..img.height() {
+        for x in 0..fw {
+            if img.get_pixel(x as u32, y as u32).a > 0.25 {
+                lo = lo.min(x);
+                hi = hi.max(x);
+            }
+        }
+    }
+    if lo > hi {
+        return None;
+    }
+    // Same scale as `draw`: the frame is drawn 1.25 tiles per 128 px.
+    let k = 1.25 / BATTLE_UNIT;
+    let feet = fw as f32 * FEET_X[0];
+    let e = ((feet - lo as f32) * k, (hi as f32 + 1.0 - feet) * k);
+    EXTENT.with(|m| m.borrow_mut().insert(key, e));
+    Some(e)
 }
 
 /// Draws sheet `key` (team-coloured for class sets) in `pose` standing on the `size` x

@@ -24,6 +24,28 @@ impl Default for Settings {
 
 thread_local! {
     static CURRENT: Cell<Settings> = Cell::new(Settings::default());
+    static PANEL: Cell<bool> = const { Cell::new(false) };
+    /// Set when the panel opens: the tap that opened it must not also act on it.
+    static FRESH: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Opens the shared Settings panel (title screen, camp and battle all use this).
+pub fn open_panel() {
+    PANEL.with(|p| p.set(true));
+    FRESH.with(|f| f.set(true));
+}
+
+/// True once, on the frame the panel opened (its input is ignored that frame).
+pub fn take_fresh() -> bool {
+    FRESH.with(|f| f.replace(false))
+}
+
+pub fn panel_open() -> bool {
+    PANEL.with(|p| p.get())
+}
+
+pub fn close_panel() {
+    PANEL.with(|p| p.set(false));
 }
 
 pub fn get() -> Settings {

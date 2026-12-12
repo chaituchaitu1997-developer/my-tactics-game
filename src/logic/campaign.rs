@@ -1867,6 +1867,17 @@ impl Campaign {
         }
     }
 
+    /// A Skirmish or Daily Challenge retreated from (lost): the fighters keep the wear on
+    /// their weapons and staves (and anything used up), like the arena - only the reward
+    /// and EXP are lost. A lost story chapter is retried from its start instead.
+    pub fn keep_wear(&mut self, b: &Battle) {
+        for u in b.units.iter().filter(|u| u.team == Team::Player) {
+            if let Some(home) = self.army.iter_mut().find(|a| a.name == u.name) {
+                home.items = u.items.clone();
+            }
+        }
+    }
+
     /// Whether today's Daily Challenge can still pay its bonus.
     pub fn daily_open(&self, day: u64) -> bool {
         self.unlocked(Feature::Skirmish) && self.daily_done != Some(day)
@@ -2447,6 +2458,45 @@ mod tests {
         let me = Unit::generic("K", Class::Knight, Team::Player, 10, &[ItemId::IronLance], Pos::new(5, 2));
         let b = Battle::new(map, vec![foe, me], 1, true);
         assert_eq!(decide(&b, 0), AiAction::Heal { item: 1 });
+    }
+
+    #[test]
+    fn weapon_wear_is_kept_after_chapters_skirmishes_and_the_arena() {
+        // Every strike (hit or miss) costs a use, and the count carries over.
+        let mut c = Campaign::new(false);
+        c.begin_chapter();
+        let kael = c.army.iter().position(|u| u.name == "Kael").unwrap();
+        let full = c.army[kael].items[0].uses;
+        let wear = |c: &Campaign| full - c.army[kael].items[0].uses;
+        // A won chapter.
+        let mut b = c.battle(1);
+        let i = b.units.iter().position(|u| u.name == "Kael").unwrap();
+        b.units[i].items[0].uses -= 6;
+        c.finish_chapter(&b);
+        assert_eq!(wear(&c), 6, "chapter wear kept");
+        // A lost skirmish (retreat).
+        let mut s = c.skirmish(7);
+        let i = s.units.iter().position(|u| u.name == "Kael").unwrap();
+        s.units[i].items[0].uses -= 2;
+        c.keep_wear(&s);
+        assert_eq!(wear(&c), 8, "lost skirmish wear kept");
+        // A won skirmish.
+        let mut s = c.skirmish(8);
+        let i = s.units.iter().position(|u| u.name == "Kael").unwrap();
+        s.units[i].items[0].uses -= 1;
+        c.finish_skirmish(&s);
+        assert_eq!(wear(&c), 9, "won skirmish wear kept");
+        // The arena, lost.
+        c.gold = 100_000;
+        let foe = c.arena_challenger(kael, 3);
+        let mut a = c.start_arena(kael, foe, 100, 3).unwrap();
+        let i = a.units.iter().position(|u| u.team == Team::Player).unwrap();
+        a.units[i].items[0].uses -= 3;
+        c.finish_arena(&a, false);
+        assert_eq!(wear(&c), 12, "arena wear kept");
+        // The next chapter starts with the same worn weapon.
+        c.begin_chapter();
+        assert_eq!(wear(&c), 12, "no reset at the next chapter");
     }
 
     #[test]

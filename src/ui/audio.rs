@@ -441,7 +441,24 @@ pub async fn init(music_on: bool, sfx_on: bool) {
     });
 }
 
+/// Debug: with EMBERFALL_AUDIO_LOG set, every sound and music change is printed with the
+/// time, to find sounds that overlap (desktop only).
+fn audio_log(what: std::fmt::Arguments) {
+    #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+    {
+        thread_local! {
+            static ON: bool = std::env::var("EMBERFALL_AUDIO_LOG").is_ok();
+        }
+        if ON.with(|o| *o) {
+            eprintln!("AUDIO {:.3} {}", macroquad::time::get_time(), what);
+        }
+    }
+    #[cfg(any(target_os = "android", target_arch = "wasm32"))]
+    let _ = what;
+}
+
 pub fn sfx(e: Sfx) {
+    audio_log(format_args!("sfx {:?}", e));
     BANK.with(|b| {
         let b = b.borrow();
         if b.sfx_on {
@@ -488,6 +505,7 @@ pub fn music(t: Track) {
         if b.current == Some(t) {
             return;
         }
+        audio_log(format_args!("music {:?} (was {:?})", t, b.current));
         stop_all(&mut b);
         b.current = Some(t);
         if b.music_on {

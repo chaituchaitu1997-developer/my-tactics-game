@@ -86,6 +86,8 @@ pub struct CombatReport {
     pub deaths: Vec<usize>,
     /// (unit, item name) of weapons that broke during the fight.
     pub broken: Vec<(usize, &'static str)>,
+    /// The weapons attacker and defender fought with (before any broke).
+    pub weapons: (Option<crate::logic::unit::Weapon>, Option<crate::logic::unit::Weapon>),
 }
 
 #[derive(Clone, Debug)]
@@ -322,7 +324,13 @@ impl Battle {
         let d = &self.units[def];
         let ca = Combatant::new(a, self.map.at(from)).with_bonus(self.support_bonus(att, from).plus(self.skill_bonus(att, a, from)));
         let cd = Combatant::new(d, self.map.at(d.pos)).with_bonus(self.support_bonus(def, d.pos).plus(self.skill_bonus(def, d, d.pos)));
-        combat::forecast(&ca, &cd, from.manhattan(d.pos))
+        let mut f = combat::forecast(&ca, &cd, from.manhattan(d.pos));
+        // A weapon can't strike more times than it has uses left: the strike that breaks
+        // it is its last (so a 1-use weapon never doubles).
+        let left = |u: &Unit| u.weapon_index().map_or(0, |i| u.items[i].uses.max(0));
+        f.attacker.strikes = f.attacker.strikes.min(left(a));
+        f.defender.strikes = f.defender.strikes.min(left(d));
+        f
     }
 
     /// Forecast for `att` attacking `def` while standing on `from`, using equipped weapons.
@@ -392,6 +400,7 @@ impl Battle {
         let dist = self.units[att].pos.manhattan(self.units[def].pos);
         self.units[att].equip_for_range(dist);
         let forecast = self.forecast(att, def);
+        let weapons = (self.units[att].weapon(), self.units[def].weapon());
         let outcome = combat::resolve(&forecast, &mut self.rng);
         self.units[att].hp = outcome.attacker_hp;
         self.units[def].hp = outcome.defender_hp;
@@ -450,7 +459,7 @@ impl Battle {
             None
         };
 
-        CombatReport { attacker: att, defender: def, forecast, outcome, xp, deaths, broken }
+        CombatReport { attacker: att, defender: def, forecast, outcome, xp, deaths, broken, weapons }
     }
 
     pub fn heal(&mut self, healer: usize, target: usize) -> HealReport {
@@ -979,6 +988,47 @@ mod tests {
         assert!(b.can_seize(0));
         b.seize(0);
         assert_eq!(b.outcome(), Outcome::Victory);
+    }
+
+    #[test]
+    fn stealing_the_only_weapon_leaves_the_enemy_unarmed() {
+        // A thief takes a Fighter's only axe: the Fighter can no longer attack or strike
+        // back, and the game carries on.
+        let mut thief = unit(Class::Thief, Team::Player, Pos::new(0, 0), 20, 99, 30, ItemId::IronSword);
+        thief.stats.skl = 99;
+        let foe = unit(Class::Fighter, Team::Enemy, Pos::new(1, 0), 20, 1, 0, ItemId::IronAxe);
+        let mut b = Battle::new(plains(6, 6), vec![thief, foe], 1, true);
+        let idx = b.steal_options(0, 1)[0];
+        let mut got = b.steal(0, 1, idx);
+        for _ in 0..50 {
+            if got.is_ok() {
+                break;
+            }
+            got = b.steal(0, 1, idx);
+        }
+        assert_eq!(got, Ok(ItemId::IronAxe));
+        assert!(b.units[1].weapon().is_none());
+        assert!(b.targets_from(1, Pos::new(1, 0)).is_empty(), "can't attack");
+        assert_eq!(b.forecast(0, 1).defender.strikes, 0, "can't strike back");
+    }
+
+    #[test]
+    fn a_weapon_with_one_use_left_strikes_only_once() {
+        let p = Pos::new(0, 0);
+        let mut a = Unit::generic("A", Class::Mercenary, Team::Player, 10, &[ItemId::IronSword, ItemId::SteelSword], p);
+        a.stats.spd = 30;
+        a.items[0].uses = 1;
+        let mut d = Unit::generic("D", Class::Fighter, Team::Enemy, 1, &[ItemId::IronAxe], Pos::new(1, 0));
+        d.stats.hp = 99;
+        d.hp = 99;
+        let mut b = Battle::new(plains(6, 6), vec![a, d], 1, false);
+        assert_eq!(b.forecast(0, 1).attacker.strikes, 1, "no double with 1 use left");
+        let r = b.attack(0, 1);
+        assert!(r.outcome.strikes_by(Side::Attacker) <= 1);
+        assert_eq!(r.broken, vec![(0, "Iron Sword")]);
+        // The next weapon is equipped and doubles again.
+        assert_eq!(b.units[0].weapon().map(|w| w.name), Some("Steel Sword"));
+        assert_eq!(b.forecast(0, 1).attacker.strikes, 2);
     }
 
     #[test]

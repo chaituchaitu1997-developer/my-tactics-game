@@ -60,6 +60,7 @@ impl Script {
 
     /// Runs after drawing, before presenting.
     pub fn after(&self) {
+        crate::ui::widgets::clear_injected();
         for (f, cmd) in &self.steps {
             if *f == self.frame {
                 if let Some(name) = cmd.strip_prefix("shot ") {

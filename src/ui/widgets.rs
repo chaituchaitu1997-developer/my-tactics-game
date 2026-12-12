@@ -6,6 +6,7 @@ use super::gfx::rgb;
 
 /// One tap per frame (a press and release without dragging), plus drag
 /// movement for panning. The first widget that claims the tap consumes it.
+#[derive(Clone, Copy)]
 pub struct Input {
     tap: Option<Vec2>,
     /// A press held still for half a second (fires once; its release is not a tap).
@@ -32,7 +33,18 @@ thread_local! {
     static LAST_TAP: std::cell::Cell<Option<Vec2>> = const { std::cell::Cell::new(None) };
     static INJECTED: std::cell::Cell<Option<Vec2>> = const { std::cell::Cell::new(None) };
     static SCRIPTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// While the Settings panel is open, screens underneath get no input.
+    static BLOCKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static POINTER: std::cell::RefCell<Pointer> = std::cell::RefCell::new(Pointer::default());
+    /// This frame's pointer reading: the mouse / touch state is read once per frame, so a
+    /// second poll (an overlay over a screen) sees the same click instead of turning its
+    /// release into a second tap.
+    static THIS_FRAME: std::cell::Cell<Option<Input>> = const { std::cell::Cell::new(None) };
+}
+
+/// Starts a new frame of input (call once, at the top of the app's frame).
+pub fn new_frame() {
+    THIS_FRAME.with(|c| c.set(None));
 }
 
 /// Position of the most recent tap claimed by `tapped_in`.
@@ -41,19 +53,55 @@ pub fn last_tap() -> Option<Vec2> {
 }
 
 /// Queue a synthetic tap for the next frame (used by the desktop debug script).
+/// Ends a scripted tap (debug script, after the frame).
+pub fn clear_injected() {
+    INJECTED.with(|c| c.set(None));
+}
+
 pub fn inject_tap(p: Vec2) {
     SCRIPTED.with(|c| c.set(true));
     INJECTED.with(|c| c.set(Some(p)));
 }
 
 impl Input {
+    /// This frame's input for a screen (nothing while an overlay holds the input).
     pub fn poll() -> Input {
-        if let Some(p) = INJECTED.with(|c| c.take()) {
+        if BLOCKED.with(|b| b.get()) {
+            return Input { tap: None, long: None, drag: None };
+        }
+        Self::poll_any()
+    }
+
+    /// No input at all.
+    pub fn empty() -> Input {
+        Input { tap: None, long: None, drag: None }
+    }
+
+    /// Keeps the screens underneath from reacting while an overlay is open.
+    pub fn block(on: bool) {
+        BLOCKED.with(|b| b.set(on));
+    }
+
+    /// This frame's input regardless of `block` (for the overlay itself).
+    pub fn poll_any() -> Input {
+        // A scripted tap stays visible for the whole frame, like a real click (every
+        // poll in that frame sees it), so tests catch double reads; cleared at frame end.
+        if let Some(p) = INJECTED.with(|c| c.get()) {
             return Input { tap: Some(p), long: None, drag: None };
         }
         if SCRIPTED.with(|c| c.get()) {
             return Input { tap: None, long: None, drag: None };
         }
+        if let Some(i) = THIS_FRAME.with(|c| c.get()) {
+            return i;
+        }
+        let i = Self::read_pointer();
+        THIS_FRAME.with(|c| c.set(Some(i)));
+        i
+    }
+
+    /// Reads the mouse / touch state and updates the press tracking (once per frame).
+    fn read_pointer() -> Input {
         let (pressed, held, released, pos) = match touches().first() {
             Some(t) => (
                 t.phase == TouchPhase::Started,

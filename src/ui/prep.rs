@@ -383,9 +383,9 @@ impl PrepScreen {
         if button(input, col.next(), "Save / Load", ButtonStyle::Normal, u) {
             self.saves = Some(super::saves::SaveMenu::new(super::saves::SaveMode::Save, true, true));
         }
-        let scenes = if c.battle_scenes { "Scenes: On" } else { "Scenes: Off" };
-        if button(input, col.next(), scenes, ButtonStyle::Normal, u) {
-            c.battle_scenes = !c.battle_scenes;
+        // Sound, fight scenes and the rest: the same Settings panel as the title screen.
+        if button(input, col.next(), "Settings", ButtonStyle::Normal, u) {
+            super::settings::open_panel();
         }
         // In unlock order: Hire (Ch 5) before Forge (Ch 7).
         if self.feature_button(c, input, col.next(), Feature::Hire, u) {
