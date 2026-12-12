@@ -1488,6 +1488,16 @@ pub struct ArenaBout {
     pub bet: i32,
 }
 
+/// What an arena bout paid: gold, plus a prize the first time the fighter reaches
+/// Silver (an Elixir) or Gold rank (a Power Ring).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ArenaPayout {
+    pub gold: i32,
+    pub reward: Option<ItemId>,
+    /// The rank just reached ("Silver" / "Gold").
+    pub rank: Option<&'static str>,
+}
+
 /// The arena: an oval wooden fighting floor with four posts for cover, ringed by
 /// tiered spectator stands (walls; the battle screen paints the planks and the crowd).
 pub fn arena_map() -> Map {
@@ -1909,35 +1919,84 @@ impl Campaign {
         300 + 40 * self.army[idx].effective_level()
     }
 
+    /// Weapon tier of arena gladiators: 0 iron (chapters 1-8), 1 steel (9-16), 2 silver
+    /// (17+). Promoted gladiators and New Game+ start at steel.
+    pub fn arena_tier(&self, promoted: bool) -> usize {
+        let t = match self.chapter {
+            0..=8 => 0,
+            9..=16 => 1,
+            _ => 2,
+        };
+        if promoted || self.ng_plus > 0 { t.max(1) } else { t }
+    }
+
+    /// The weapon a gladiator of `class` carries at weapon tier `tier`. Late archers
+    /// carry a Longbow (range 2-3) or a Steel Bow, half and half.
+    fn arena_weapon(class: Class, tier: usize, rng: &mut Rng) -> ItemId {
+        use ItemId::*;
+        let set = match class {
+            Class::Mercenary | Class::Hero => [IronSword, SteelSword, SilverSword],
+            Class::Fighter | Class::Warrior => [IronAxe, SteelAxe, SilverAxe],
+            Class::Soldier | Class::Halberdier => [IronLance, SteelLance, SilverLance],
+            Class::Mage | Class::Sage => [Ember, Blaze, Inferno],
+            _ => [ShortBow, SteelBow, if rng.next_u64().is_multiple_of(2) { Longbow } else { SteelBow }],
+        };
+        set[tier.min(2)]
+    }
+
     /// Fights a one-on-one arena bout. Losing costs the bet, never the unit.
     /// The gladiator waiting for army unit `idx`: a class picked by `seed`, about the
     /// unit's level (promoted classes face promoted foes).
+    #[cfg(test)]
     pub fn arena_challenger(&self, idx: usize, seed: u64) -> Unit {
+        self.arena_gladiator(idx, seed, self.army[idx].class.is_promoted())
+    }
+
+    /// A gladiator for army unit `idx`, promoted or not. A promoted gladiator facing an
+    /// unpromoted unit is 10 levels lower (the same effective level).
+    fn arena_gladiator(&self, idx: usize, seed: u64, promoted: bool) -> Unit {
         let mut rng = Rng::new(seed);
         let me = &self.army[idx];
-        let picks: [(Class, ItemId); 5] = if me.class.is_promoted() {
-            [(Class::Hero, ItemId::SteelSword), (Class::Warrior, ItemId::SteelAxe), (Class::Halberdier, ItemId::SteelLance), (Class::Sage, ItemId::Blaze), (Class::Sniper, ItemId::SteelBow)]
+        let picks: [Class; 5] = if promoted {
+            [Class::Hero, Class::Warrior, Class::Halberdier, Class::Sage, Class::Sniper]
         } else {
-            [(Class::Mercenary, ItemId::IronSword), (Class::Fighter, ItemId::IronAxe), (Class::Soldier, ItemId::IronLance), (Class::Mage, ItemId::Ember), (Class::Archer, ItemId::ShortBow)]
+            [Class::Mercenary, Class::Fighter, Class::Soldier, Class::Mage, Class::Archer]
         };
-        let (class, item) = picks[rng.next_u64() as usize % picks.len()];
-        let lvl = (me.level + (rng.next_u64() % 3) as i32 - 1).clamp(1, super::unit::MAX_LEVEL);
+        let class = picks[rng.next_u64() as usize % picks.len()];
+        let base = if promoted && !me.class.is_promoted() { me.level - 10 } else { me.level };
+        let lvl = (base + (rng.next_u64() % 3) as i32 - 1).clamp(1, super::unit::MAX_LEVEL);
+        let item = Self::arena_weapon(class, self.arena_tier(promoted), &mut rng);
         let mut foe = Unit::generic("Gladiator", class, Team::Enemy, lvl, &[item], Pos::new(0, 0));
         self.harden(&mut foe);
         foe
     }
 
+    /// Whether the Hard offer for army unit `idx` is a promoted gladiator: only for
+    /// unpromoted units of level 12+, from chapter 11; half the time up to chapter 16,
+    /// always after.
+    fn arena_hard_promoted(&self, idx: usize, seed: u64) -> bool {
+        let me = &self.army[idx];
+        if me.class.is_promoted() || me.level < 12 || self.chapter < 11 {
+            return false;
+        }
+        self.chapter >= 17 || Rng::new(seed ^ 0xA2E4A).next_u64().is_multiple_of(2)
+    }
+
     /// Three gladiators to choose from: Easy (2 levels weaker, 60% bet), Even, and
     /// Hard (2 levels stronger, 160% bet). Higher arena ranks face stronger foes for
-    /// bigger stakes (Silver: +2 levels, x1.5; Gold: +4 levels, x2).
+    /// bigger stakes (Silver: +2 levels, x1.5; Gold: +4 levels, x2). From chapter 11
+    /// the Hard gladiator of an unpromoted unit may be a promoted class.
     pub fn arena_offers(&self, idx: usize, seed: u64) -> Vec<ArenaOffer> {
         let rank = super::unit::arena_rank(self.army[idx].record.arena_wins);
         let base = self.arena_bet(idx) * (2 + rank as i32) / 2;
+        let mine_promoted = self.army[idx].class.is_promoted();
         [("Easy", -2, 60), ("Even", 0, 100), ("Hard", 2, 160)]
             .into_iter()
             .enumerate()
             .map(|(k, (label, dl, pct))| {
-                let pick = self.arena_challenger(idx, seed.wrapping_add(k as u64 * 7_919));
+                let s = seed.wrapping_add(k as u64 * 7_919);
+                let promoted = mine_promoted || (k == 2 && self.arena_hard_promoted(idx, s));
+                let pick = self.arena_gladiator(idx, s, promoted);
                 let target = (pick.level + dl + 2 * rank as i32).clamp(1, super::unit::MAX_LEVEL);
                 let items: Vec<ItemId> = pick.items.iter().map(|i| i.id).collect();
                 let mut foe = Unit::generic("Gladiator", pick.class, Team::Enemy, target, &items, Pos::new(0, 0));
@@ -1949,7 +2008,8 @@ impl Campaign {
 
     /// Starts a hand-played arena bout of unit `idx` against `foe` for `bet` gold on
     /// the arena map. Takes the bet now; `finish_arena` pays out. None if it can't be paid.
-    pub fn start_arena(&mut self, idx: usize, mut foe: Unit, bet: i32, seed: u64) -> Option<Battle> {
+    /// An `easy` bout (the Easy offer) gives half EXP.
+    pub fn start_arena(&mut self, idx: usize, mut foe: Unit, bet: i32, seed: u64, easy: bool) -> Option<Battle> {
         let me = self.army.get(idx)?;
         if self.gold < bet || me.weapon().is_none() {
             return None;
@@ -1969,14 +2029,18 @@ impl Campaign {
         self.arena_pending = Some(ArenaBout { name: mine.name.clone(), bet });
         let mut b = Battle::new(arena_map(), vec![mine, foe], seed, false);
         b.objective = Objective::Boss;
+        b.arena = true;
+        b.arena_easy = easy;
         b.biome = super::terrain::Biome::Desert;
         Some(b)
     }
 
     /// Ends an arena bout: the fighter keeps EXP, ranks and weapon wear, returns at full
-    /// HP whatever happened, and a win pays double the bet. Returns the gold won.
-    pub fn finish_arena(&mut self, b: &Battle, won: bool) -> i32 {
-        let Some(bout) = self.arena_pending.take() else { return 0 };
+    /// HP whatever happened, and a win pays double the bet. The first win that reaches
+    /// Silver or Gold rank also gives a prize (into the fighter's items, else the convoy,
+    /// else its value in gold).
+    pub fn finish_arena(&mut self, b: &Battle, won: bool) -> ArenaPayout {
+        let Some(bout) = self.arena_pending.take() else { return ArenaPayout::default() };
         if let (Some(fought), Some(home)) = (b.units.iter().find(|u| u.team == Team::Player), self.army.iter_mut().find(|a| a.name == bout.name)) {
             let lord = home.is_lord;
             let pos = home.pos;
@@ -1987,15 +2051,26 @@ impl Campaign {
             home.hp = home.stats.hp;
             home.done = false;
         }
-        if won {
-            if let Some(home) = self.army.iter_mut().find(|a| a.name == bout.name) {
-                home.record.arena_wins += 1;
-            }
-            self.gold += bout.bet * 2;
-            bout.bet * 2
-        } else {
-            0
+        if !won {
+            return ArenaPayout::default();
         }
+        let mut pay = ArenaPayout { gold: bout.bet * 2, ..Default::default() };
+        if let Some(i) = self.army.iter().position(|a| a.name == bout.name) {
+            let before = super::unit::arena_rank(self.army[i].record.arena_wins);
+            self.army[i].record.arena_wins += 1;
+            let after = super::unit::arena_rank(self.army[i].record.arena_wins);
+            if after > before {
+                let prize = if after == 1 { ItemId::Elixir } else { ItemId::PowerRing };
+                pay.rank = Some(super::unit::ARENA_RANKS[after]);
+                if self.receive(i, Item::new(prize)) {
+                    pay.reward = Some(prize);
+                } else {
+                    pay.gold += prize.info().price;
+                }
+            }
+        }
+        self.gold += pay.gold;
+        pay
     }
 
     #[cfg(test)]
@@ -2489,7 +2564,7 @@ mod tests {
         // The arena, lost.
         c.gold = 100_000;
         let foe = c.arena_challenger(kael, 3);
-        let mut a = c.start_arena(kael, foe, 100, 3).unwrap();
+        let mut a = c.start_arena(kael, foe, 100, 3, false).unwrap();
         let i = a.units.iter().position(|u| u.team == Team::Player).unwrap();
         a.units[i].items[0].uses -= 3;
         c.finish_arena(&a, false);
@@ -2550,7 +2625,7 @@ mod tests {
         c.gold = 5000;
         let foe = c.arena_challenger(0, 7);
         let bet = c.arena_bet(0);
-        let mut b = c.start_arena(0, foe, bet, 7).unwrap();
+        let mut b = c.start_arena(0, foe, bet, 7, false).unwrap();
         assert_eq!(c.gold, 5000 - bet, "bet taken up front");
         assert_eq!(b.map.width, arena_map().width);
         assert_eq!(b.units.len(), 2);
@@ -2559,16 +2634,16 @@ mod tests {
         b.units[me].alive = false;
         b.units[me].hp = 0;
         assert_eq!(b.outcome(), Outcome::Defeat);
-        assert_eq!(c.finish_arena(&b, false), 0);
+        assert_eq!(c.finish_arena(&b, false).gold, 0);
         assert!(c.army[0].alive && c.army[0].hp == c.army[0].stats.hp && c.fallen.is_empty());
         // Win: double the bet back.
         let foe = c.arena_challenger(0, 8);
-        let mut b = c.start_arena(0, foe, bet, 8).unwrap();
+        let mut b = c.start_arena(0, foe, bet, 8, false).unwrap();
         let them = b.units.iter().position(|u| u.team == Team::Enemy).unwrap();
         b.units[them].alive = false;
         assert_eq!(b.outcome(), Outcome::Victory);
         let gold = c.gold;
-        assert_eq!(c.finish_arena(&b, true), bet * 2);
+        assert_eq!(c.finish_arena(&b, true).gold, bet * 2);
         assert_eq!(c.gold, gold + bet * 2);
         assert!(c.arena_pending.is_none());
         assert_eq!(c.army[0].record.arena_wins, 1);
@@ -3201,6 +3276,171 @@ mod tests {
         assert_eq!(c.chapter, 0, "skirmishes don't advance the story");
         assert_eq!(c.army[0].level, 9);
         assert!(c.gold > gold);
+    }
+
+    #[test]
+    fn arena_gladiators_carry_better_weapons_as_the_story_goes_on() {
+        let mut c = Campaign::new(true);
+        c.begin_chapter();
+        let tier_of = |id: ItemId| match id {
+            ItemId::IronSword | ItemId::IronAxe | ItemId::IronLance | ItemId::Ember | ItemId::ShortBow => 0,
+            ItemId::SteelSword | ItemId::SteelAxe | ItemId::SteelLance | ItemId::Blaze => 1,
+            ItemId::SteelBow => 1,
+            ItemId::SilverSword | ItemId::SilverAxe | ItemId::SilverLance | ItemId::Inferno | ItemId::Longbow => 2,
+            other => panic!("unexpected arena weapon {other:?}"),
+        };
+        for (chapter, want) in [(3, 0), (8, 0), (9, 1), (16, 1), (17, 2), (24, 2)] {
+            c.chapter = chapter;
+            let mut longbow = false;
+            for seed in 0..40 {
+                let foe = c.arena_challenger(0, seed);
+                let id = foe.items[0].id;
+                let tier = tier_of(id);
+                // Late archers may keep a Steel Bow instead of a Longbow.
+                if want == 2 && id == ItemId::SteelBow {
+                    continue;
+                }
+                longbow |= id == ItemId::Longbow;
+                assert_eq!(tier, want, "chapter {chapter}: {id:?}");
+                assert!(foe.weapon().is_some(), "gladiator can use its {id:?}");
+            }
+            if want == 2 {
+                assert!(longbow, "late archers sometimes carry a Longbow");
+            }
+        }
+        // New Game+ starts at steel.
+        c.chapter = 3;
+        c.ng_plus = 1;
+        assert_eq!(c.arena_tier(false), 1);
+    }
+
+    #[test]
+    fn promoted_gladiators_appear_in_the_hard_offer_after_chapter_ten() {
+        let mut c = Campaign::new(true);
+        c.begin_chapter();
+        c.army[0].level = 15;
+        let promoted_hard = |c: &Campaign| (0..40u64).filter(|&s| c.arena_offers(0, s)[2].foe.class.is_promoted()).count();
+        c.chapter = 10;
+        assert_eq!(promoted_hard(&c), 0, "none up to chapter 10");
+        c.chapter = 12;
+        let some = promoted_hard(&c);
+        assert!(some > 0 && some < 40, "sometimes in chapters 11-16 ({some}/40)");
+        c.chapter = 17;
+        assert_eq!(promoted_hard(&c), 40, "always from chapter 17");
+        for s in 0..40 {
+            let offers = c.arena_offers(0, s);
+            assert!(!offers[0].foe.class.is_promoted() && !offers[1].foe.class.is_promoted(), "Easy and Even stay base classes");
+            // Same strength: a promoted level ~7 against a level 15 base unit.
+            let hard = &offers[2].foe;
+            assert!((hard.effective_level() - (15 + 2)).abs() <= 1, "hard foe effective level {}", hard.effective_level());
+        }
+        // Low-level units never meet a promoted gladiator.
+        c.army[0].level = 11;
+        assert_eq!(promoted_hard(&c), 0);
+    }
+
+    #[test]
+    fn arena_kills_give_no_boss_bonus() {
+        let mut c = Campaign::new(true);
+        c.chapter = 5;
+        c.begin_chapter();
+        c.gold = 100_000;
+        let mut checked = false;
+        for seed in 0..60 {
+            let foe = c.arena_challenger(0, seed);
+            let bet = c.arena_bet(0);
+            let mut b = c.start_arena(0, foe, bet, seed, false).unwrap();
+            assert!(b.arena);
+            let me = b.units.iter().position(|u| u.team == Team::Player).unwrap();
+            let them = b.units.iter().position(|u| u.team == Team::Enemy).unwrap();
+            b.units[them].pos = Pos::new(b.units[me].pos.x + 1, b.units[me].pos.y);
+            b.units[them].hp = 1;
+            let (lv, flv) = (b.units[me].effective_level(), b.units[them].effective_level());
+            let r = b.attack(me, them);
+            if !b.units[them].alive {
+                let xp = r.xp.expect("the fighter earns EXP");
+                assert_eq!(xp.gained, crate::logic::combat::combat_xp(lv, flv, true, true, false));
+                assert!(xp.gained < crate::logic::combat::combat_xp(lv, flv, true, true, true));
+                checked = true;
+                c.finish_arena(&b, true);
+                break;
+            }
+            c.finish_arena(&b, false);
+        }
+        assert!(checked, "a kill happened");
+    }
+
+    #[test]
+    fn easy_arena_bouts_give_half_exp() {
+        let mut c = Campaign::new(true);
+        c.chapter = 5;
+        c.begin_chapter();
+        c.gold = 100_000;
+        let mut checked = false;
+        for seed in 0..60 {
+            let foe = c.arena_challenger(0, seed);
+            let bet = c.arena_bet(0);
+            let mut b = c.start_arena(0, foe, bet, seed, true).unwrap();
+            assert!(b.arena_easy);
+            let me = b.units.iter().position(|u| u.team == Team::Player).unwrap();
+            let them = b.units.iter().position(|u| u.team == Team::Enemy).unwrap();
+            b.units[them].pos = Pos::new(b.units[me].pos.x + 1, b.units[me].pos.y);
+            b.units[them].hp = 1;
+            let (lv, flv) = (b.units[me].effective_level(), b.units[them].effective_level());
+            let r = b.attack(me, them);
+            if !b.units[them].alive {
+                let full = crate::logic::combat::combat_xp(lv, flv, true, true, false);
+                assert_eq!(r.xp.expect("the fighter earns EXP").gained, ((full + 1) / 2).max(1));
+                checked = true;
+                c.finish_arena(&b, true);
+                break;
+            }
+            c.finish_arena(&b, false);
+        }
+        assert!(checked, "a kill happened");
+    }
+
+    #[test]
+    fn reaching_silver_and_gold_rank_gives_a_prize_once() {
+        let mut c = Campaign::new(true);
+        c.chapter = 5;
+        c.begin_chapter();
+        c.gold = 100_000;
+        let win = |c: &mut Campaign, seed: u64| {
+            let foe = c.arena_challenger(0, seed);
+            let bet = c.arena_bet(0);
+            let mut b = c.start_arena(0, foe, bet, seed, false).unwrap();
+            let them = b.units.iter().position(|u| u.team == Team::Enemy).unwrap();
+            b.units[them].alive = false;
+            (c.finish_arena(&b, true), bet)
+        };
+        c.army[0].items.truncate(1);
+        let mut prizes = Vec::new();
+        for seed in 0..7 {
+            let (pay, _) = win(&mut c, seed);
+            if let Some(r) = pay.rank {
+                prizes.push((c.army[0].record.arena_wins, r, pay.reward));
+            }
+        }
+        assert_eq!(prizes, vec![(3, "Silver", Some(ItemId::Elixir)), (6, "Gold", Some(ItemId::PowerRing))]);
+        assert!(c.army[0].items.iter().any(|i| i.id == ItemId::Elixir));
+        assert!(c.army[0].items.iter().any(|i| i.id == ItemId::PowerRing));
+        // With no room anywhere the prize is paid in gold instead.
+        let mut c = Campaign::new(true);
+        c.chapter = 5;
+        c.begin_chapter();
+        c.gold = 100_000;
+        c.army[0].record.arena_wins = 2;
+        while c.army[0].items.len() < MAX_ITEMS {
+            c.army[0].items.push(Item::new(ItemId::Vulnerary));
+        }
+        while c.convoy.len() < CONVOY_MAX {
+            c.convoy.push(Item::new(ItemId::Vulnerary));
+        }
+        let (pay, bet) = win(&mut c, 1);
+        assert_eq!(pay.rank, Some("Silver"));
+        assert_eq!(pay.reward, None);
+        assert_eq!(pay.gold, bet * 2 + ItemId::Elixir.info().price);
     }
 
     #[test]

@@ -213,7 +213,7 @@ impl App {
                         }
                         None => None,
                     },
-                    PrepExit::Arena(idx, foe, bet, seed) => match c.start_arena(idx, *foe, bet, seed) {
+                    PrepExit::Arena(idx, foe, bet, seed, easy) => match c.start_arena(idx, *foe, bet, seed, easy) {
                         Some(b) => {
                             storage::save(c);
                             Some(Screen::Battle(Box::new(BattleScreen::new(b, None, c.battle_scenes).into_arena(c.arena_pending.as_ref().map_or(0, |a| a.bet)))))
@@ -318,12 +318,24 @@ impl App {
                     self.profile.steals += st.steals;
                     self.profile.promotions += st.promotions;
                     if b.is_skirmish() && c.arena_pending.is_some() {
-                        c.finish_arena(b.battle(), true);
+                        let fighter = c.arena_pending.as_ref().map(|a| a.name.clone()).unwrap_or_default();
+                        let pay = c.finish_arena(b.battle(), true);
                         self.profile.arena_wins += 1;
                         storage::save(c);
                         self.saved = Some(c.clone());
                         storage::save_profile(&self.profile);
-                        Some(Screen::Prep(Box::new(PrepScreen::new())))
+                        let mut prep = PrepScreen::new();
+                        if let Some(rank) = pay.rank {
+                            match pay.reward {
+                                Some(it) => {
+                                    let name = it.info().name;
+                                    let article = if name.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" };
+                                    prep.say(format!("{} reached {} rank: won {} {}!", fighter, rank, article, name))
+                                }
+                                None => prep.say(format!("{} reached {} rank: prize paid in gold!", fighter, rank)),
+                            }
+                        }
+                        Some(Screen::Prep(Box::new(prep)))
                     } else if b.is_skirmish() {
                         c.finish_skirmish(b.battle());
                         self.profile.skirmish_wins += 1;

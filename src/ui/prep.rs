@@ -35,7 +35,8 @@ pub enum PrepExit {
     /// Start today's Daily Challenge.
     Daily,
     /// Start an arena bout: army unit, its challenger, the bet, battle seed.
-    Arena(usize, Box<Unit>, i32, u64),
+    /// Fighter, gladiator, bet, seed, and whether it is the Easy offer (half EXP).
+    Arena(usize, Box<Unit>, i32, u64, bool),
 }
 
 #[derive(PartialEq)]
@@ -91,15 +92,17 @@ pub struct PrepScreen {
     /// once one is picked, its index (then the Yes / No screen shows).
     arena_offer: Option<(usize, Vec<crate::logic::campaign::ArenaOffer>, u64)>,
     arena_pick: Option<usize>,
+    /// The arena's rules panel is open.
+    arena_rules: bool,
     tip_picked: bool,
 }
 
 impl PrepScreen {
     pub fn new() -> PrepScreen {
-        PrepScreen { tab: Tab::Main, unit: 0, item: None, shop_item: 0, shop_tab: 0, selling: false, msg: None, time: 0.0, info: None, scout: None, convo: None, arena_log: Vec::new(), partner: 1, page: 0, offer: 0, backdrop: None, tip: None, tip_fade: None, saves: None, usable_only: false, arena_offer: None, arena_pick: None, tip_picked: false }
+        PrepScreen { tab: Tab::Main, unit: 0, item: None, shop_item: 0, shop_tab: 0, selling: false, msg: None, time: 0.0, info: None, scout: None, convo: None, arena_log: Vec::new(), partner: 1, page: 0, offer: 0, backdrop: None, tip: None, tip_fade: None, saves: None, usable_only: false, arena_offer: None, arena_pick: None, arena_rules: false, tip_picked: false }
     }
 
-    fn say(&mut self, s: impl Into<String>) {
+    pub fn say(&mut self, s: impl Into<String>) {
         self.msg = Some((s.into(), 2.0));
     }
 
@@ -981,6 +984,9 @@ impl PrepScreen {
         let (w, h) = (screen_width(), screen_height());
         let full = Rect::new(0.0, 0.0, w, h);
         gfx::draw_tavern(full, self.time);
+        if self.arena_rules {
+            return self.arena_rules_panel(input, u);
+        }
         if self.arena_offer.is_some() {
             return if self.arena_pick.is_some() { self.arena_confirm(c, input, u) } else { self.arena_choose(c, input, u) };
         }
@@ -1020,7 +1026,7 @@ impl PrepScreen {
         let bx = list.x + list.w + u * 0.6;
         let br = Rect::new(bx, h - bh - u * 0.6, w - bx - u * 0.6, bh);
         let body = if self.arena_log.is_empty() {
-            format!("Step in, {}! Bet {} gold. Win and I double it; lose and you only lose the coin.", c.army[self.unit].name, bet)
+            format!("Step in, {}! Pick your opponent and your stake. Win and I double it; lose and you only lose the coin.", c.army[self.unit].name)
         } else {
             self.arena_log.iter().rev().take(3).map(|l| l.trim_end_matches('.').to_string()).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(".  ")
         };
@@ -1034,12 +1040,70 @@ impl PrepScreen {
             self.tab = Tab::Main;
             return PrepExit::Stay;
         }
-        if button(input, fight, &format!("Fight {}G", bet), if can { ButtonStyle::Primary } else { ButtonStyle::Disabled }, u) && can {
+        if button(input, fight, "Fight", if can { ButtonStyle::Primary } else { ButtonStyle::Disabled }, u) && can {
             let seed = (macroquad::miniquad::date::now() * 1000.0) as u64;
             self.arena_offer = Some((self.unit, c.arena_offers(self.unit, seed), seed));
             self.arena_pick = None;
         }
+        // Top right (over the tavern backdrop): the rules.
+        let rw = (u * 6.0).floor();
+        let rules = Rect::new(w - rw - u * 0.6, u * 0.6, rw, (u * 2.2).floor());
+        if button(input, rules, "Rules", ButtonStyle::Normal, u) {
+            self.arena_rules = true;
+        }
         let _ = right;
+        PrepExit::Stay
+    }
+
+    /// The arena's rules, one point per line, with a Close button.
+    fn arena_rules_panel(&mut self, input: &mut Input, u: f32) -> PrepExit {
+        const RULES: [&str; 8] = [
+            "Pick a fighter, then one of three gladiators: Easy, Even or Hard.",
+            "Easy: 2 levels weaker, 60% bet, half EXP.  Even: your level, full bet.  Hard: 2 levels stronger, 160% bet.",
+            "Win: you get double the bet back.  Lose: you lose only the bet. Your fighter is never killed and comes back at full HP.",
+            "EXP as in battle: about 10 for each round you land a hit, about 30 for the win. Weapons wear down as usual.",
+            "Ranks: Bronze (0-2 wins), Silver (3-5), Gold (6+). Higher ranks face stronger gladiators for bigger bets.",
+            "Rank prizes, once per fighter: an Elixir at Silver, a Power Ring at Gold.",
+            "Gladiators grow with the story: better weapons later on, and promoted gladiators may appear in the Hard offer.",
+            "Promoted fighters always face promoted gladiators.",
+        ];
+        let (w, h) = (screen_width(), screen_height());
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.02, 0.06, 0.6));
+        let pw = (u * 36.0).min(w - u * 2.0);
+        let ph = h - u * 1.6;
+        let panel = Rect::new((w - pw) / 2.0, (h - ph) / 2.0, pw, ph);
+        window(panel, 0.98);
+        text_centered("Arena Rules", panel.x + pw / 2.0, panel.y + u * 1.9, u * 1.1, ACCENT);
+        let bh = (u * 2.2).floor();
+        let top = panel.y + u * 3.2;
+        let room = panel.y + ph - bh - u * 1.4 - top;
+        let tw = pw - u * 4.0;
+        // The biggest text size that fits every line on this screen.
+        let mut size = u * 0.78;
+        let lines = loop {
+            let lines: Vec<Vec<String>> = RULES.iter().map(|r| wrap(r, tw, size)).collect();
+            let rows: usize = lines.iter().map(|l| l.len()).sum();
+            if rows as f32 * size * 1.35 + RULES.len() as f32 * size * 0.45 <= room || size < u * 0.5 {
+                break lines;
+            }
+            size *= 0.94;
+        };
+        let mut y = top + size;
+        for para in &lines {
+            for (i, line) in para.iter().enumerate() {
+                if i == 0 {
+                    let d = (size * 0.32).max(3.0);
+                    draw_rectangle(panel.x + u * 1.3, y - size * 0.45 - d / 2.0, d, d, ACCENT);
+                }
+                text(line, panel.x + u * 2.2, y, size, INK);
+                y += size * 1.35;
+            }
+            y += size * 0.45;
+        }
+        let close = Rect::new(panel.x + (pw - u * 10.0) / 2.0, panel.y + ph - bh - u * 0.9, u * 10.0, bh);
+        if button(input, close, "Close", ButtonStyle::Normal, u) {
+            self.arena_rules = false;
+        }
         PrepExit::Stay
     }
 
@@ -1071,12 +1135,19 @@ impl PrepScreen {
             gfx::draw_portrait_of("Gladiator", Some(UnitLook::of(&o.foe)), card.x + (cw - ps) / 2.0, card.y + u * 1.9, ps);
             let mut y = card.y + u * 2.4 + ps + u * 0.6;
             text_centered(&format!("Lv {} {}", o.foe.level, o.foe.class.name()), card.x + cw / 2.0, y, u * 0.72, INK);
-            y += u * 0.95;
+            y += u * 0.85;
+            if let Some(it) = o.foe.items.first() {
+                text_centered(it.id.info().name, card.x + cw / 2.0, y, u * 0.6, DIM);
+                y += u * 0.85;
+            }
             let (atk, hit, avo, _) = crate::logic::combat::sheet(&o.foe);
             let f = |v: Option<i32>| v.map_or("-".to_string(), |n| n.to_string());
             text_centered(&format!("HP {}  Atk {}  Hit {}  Avo {}", o.foe.stats.hp, f(atk), f(hit), avo), card.x + cw / 2.0, y, u * 0.6, DIM);
             y += u * 1.0;
             text_centered(&format!("Bet {} G  (win {} G)", o.bet, o.bet * 2), card.x + cw / 2.0, y, u * 0.68, ACCENT);
+            if o.label == "Easy" {
+                text_centered("Half EXP", card.x + cw / 2.0, y + u * 0.95, u * 0.6, GOOD);
+            }
             if input.tapped_in(card) {
                 self.arena_pick = Some(k);
             }
@@ -1143,7 +1214,7 @@ impl PrepScreen {
         if button(input, yes, &format!("Yes ({} G)", bet), if can { ButtonStyle::Primary } else { ButtonStyle::Disabled }, u) && can {
             self.arena_offer = None;
             self.arena_pick = None;
-            return PrepExit::Arena(idx, Box::new(foe), bet, seed);
+            return PrepExit::Arena(idx, Box::new(foe), bet, seed, offer.label == "Easy");
         }
         PrepExit::Stay
     }

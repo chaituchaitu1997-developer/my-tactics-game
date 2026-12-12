@@ -151,6 +151,12 @@ pub struct Battle {
     /// Region look for drawing.
     pub biome: super::terrain::Biome,
     pub stats: BattleStats,
+    /// An arena bout: the gladiator ends the bout like a boss but gives no boss EXP.
+    #[serde(default)]
+    pub arena: bool,
+    /// An Easy arena bout: every EXP gain is halved.
+    #[serde(default)]
+    pub arena_easy: bool,
 }
 
 impl Battle {
@@ -174,6 +180,8 @@ impl Battle {
             fog: false,
             biome: super::terrain::Biome::Meadow,
             stats: BattleStats::default(),
+            arena: false,
+            arena_easy: false,
         }
     }
 
@@ -453,7 +461,10 @@ impl Battle {
         let xp = if self.units[player].alive && self.units[player].team == Team::Player {
             let p = &self.units[player];
             let f = &self.units[foe];
-            let amount = combat::combat_xp(p.effective_level(), f.effective_level(), outcome.landed_damage(side), !f.alive, f.is_boss);
+            let mut amount = combat::combat_xp(p.effective_level(), f.effective_level(), outcome.landed_damage(side), !f.alive, f.is_boss && !self.arena);
+            if self.arena_easy {
+                amount = ((amount + 1) / 2).max(1);
+            }
             self.award_xp(player, amount)
         } else {
             None

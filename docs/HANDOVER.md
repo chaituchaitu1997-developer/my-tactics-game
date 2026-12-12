@@ -96,20 +96,25 @@ Useful tap points: title **Continue** (0.5, 0.355); camp **Shop** (0.579, 0.362)
 ## 6. Current state (12 Dec 2026)
 
 **Builds:**
-- Web: up to date (built 12 Dec 18:24), with all the new class art below and the map zoom +/- fix. Served by `python3 -m http.server 8080` in `web/`.
-- **APK: out of date.** Last APK is version code 13 (11 Dec, 64 MB, ARM only, `dist/emberfall.apk`); it has none of the 12 Dec art. Next APK: bump `version_code` to 14. `scripts/build-apk.sh --emulator` adds the x86_64 build for the emulator.
-- **Uncommitted** (the owner commits): new art for 13 classes under `assets/units/`, including the new folder `assets/units/class_soldier/`; `src/ui/sprites.rs` (Soldier set); `src/ui/widgets.rs` + `src/ui/mod.rs` (zoom fix); `Cargo.toml` (version 13, ARM-only targets); `scripts/build-apk.sh`, `scripts/apk-in-container.sh`; docs.
+- **APK: current.** Version code 14 (12 Dec 19:25, 63 MB, ARM only, `dist/emberfall.apk`): all 12 Dec art + the arena rework. Next APK: bump `version_code` to 15. `scripts/build-apk.sh --emulator` adds the x86_64 build for the emulator.
+- **Web: current** (12 Dec 19:22, all new class art, zoom fix and the arena rework). Served by `python3 -m http.server 8080` in `web/`.
+- **Uncommitted** (the owner commits): new art for 13 classes under `assets/units/`, including the new folder `assets/units/class_soldier/`; `src/ui/sprites.rs` (Soldier set); `src/ui/widgets.rs` + `src/ui/mod.rs` (zoom fix); `Cargo.toml` (version code 14, ARM-only targets); arena rework in `src/logic/battle.rs`, `src/logic/campaign.rs`, `src/ui/prep.rs`, `src/ui/mod.rs`; `scripts/build-apk.sh`, `scripts/apk-in-container.sh`; docs.
 
 **Done 11-12 Dec:**
 - Zoom +/- on the map moved two steps per tap: `poll_any()` read the pointer twice a frame. Fixed with one cached reading per frame (`widgets::new_frame()` at the top of `App::frame()`).
 - APK size 129 MB -> 64 MB by building only the two ARM targets (assets are embedded once per target).
 - Class sprites regenerated in ChatGPT, each matching its class portrait, promoted classes drawn as the same person, no cut frames: General, Warrior, Halberdier, Cavalier, Paladin, Pegasus Knight, Falcon Knight, Thief, Rogue, Lancer, Soldier; Archer and Sniper refreshed to match each other. Soldiers now have their own sprite set (before they used the Lancer's). Sources, build options and fixes per class: `docs/ART_TRACKER.md` ("Sprite cut-off review").
 
+**Arena rework (12 Dec, uncommitted):** no boss EXP in arena bouts (`Battle::arena` flag), weapon tiers by chapter (`Campaign::arena_tier`, `arena_weapon`), promoted Hard offers from Ch 11 (`arena_hard_promoted`), weapon shown on the offer cards (`ui/prep.rs`), Easy offer half EXP (`Battle::arena_easy`), rank prizes (`finish_arena` now returns `ArenaPayout`: Silver Elixir, Gold Power Ring), Rules button + panel (`arena_rules_panel` in `ui/prep.rs`; keep its text in sync with the arena rules), arena screen button now just "Fight" (bets shown on the offer cards; Arena Master line has no amount). 153 tests pass. **Pending: copy the new Arena row of `docs/GAME_GUIDE.md` into the online Game Guide** (Claude Docs connector was down).
+
 **Next steps (in order):**
 1. **Brigand:** own sprite set (Brigands still use the Fighter's sprites, but their portrait is a bearded bandit). A first sheet exists ("Bandit Axe Warrior Sprite Sheet.png" in the owner's Downloads) but its head is too small and the axe changes shape; the owner will regenerate it with three reference images (Warrior main sheet, `assets/portraits/class/brigand.png`, the first sheet). Then build it (`--feet 0.03`, likely `--mounted` for the hit pose), add `sprite_set!("class_brigand", true)` and map `Brigand => "class_brigand"` in `ui/sprites.rs`.
 2. **Warlord** (sword stance cut), then **Highlord** (hit), **Fighter** (crit) and **Knight** (crit): try a rebuild with `--feet 0.03` / `--mounted` first; regenerate only if that fails.
 3. Projectile art: the flying arrow and spell bolts are still code-drawn (`battle_screen.rs`, ~line 2960).
-4. Build APK 14 when the owner asks, then a phone test.
+4. Phone test of APK 14 (arena rework, new class art).
+5. Online Game Guide: sync the Arena row from `docs/GAME_GUIDE.md` (connector was down on 12 Dec).
+6. Open question to the owner: the arena Fight button greys out below the Even bet; maybe check the Easy bet instead (not decided).
+7. Declined by the owner (12 Dec): one-bout-per-camp limit and weapon-triangle arrows on arena cards.
 
 **How the sprite work is done (keep doing it this way):**
 - The owner generates images in ChatGPT; Claude writes the prompts. Whole sets per class in one style: a 13-pose main sheet (6 / 4 / 3 rows: idle x2, walk x4, attack x3, hit, crit x3), plus per extra weapon a 6-pose attack sheet and a 2-pose stance sheet (idle + hit). Reference images: a finished sheet for quality and size, the class portrait for the look; promoted classes use the base class's sheet.
