@@ -10,7 +10,7 @@ Emberfall Tactics is a retro, turn-based tactical RPG with 24 story chapters, bu
 | --- | --- |
 | Genre | Turn-based tactics RPG, grid battles, original story |
 | Platforms | Android 5.0+ (APK, 18 MB), web browser, Mac / Windows / Linux |
-| Length | 24 chapters in 4 acts, plus optional skirmishes and arena bouts |
+| Length | 24 chapters in 4 acts, plus optional arena bouts (1 vs 1 and 2 vs 2) |
 | Characters | 23 heroes, 2 allied leaders, 19 bosses, hireable mercenaries |
 | Art | Hand-made pixel art: hero and villain portraits, a common face per class for generic units, sprites for every base class and most promoted ones (Kael, Highlord, Hero, Halberdier, Warrior, Sniper, General, Paladin), with separate animations for each weapon a class can use, in team colours (blue, red, green), map tiles for all six regions and castles, item icons, battle effects and the interface; still drawn in code: the other promoted classes, the fight backgrounds and the music |
 
@@ -116,7 +116,7 @@ The other 14 heroes have no skill. A hired mercenary has a 20% chance of rolling
 
 ### Status screen
 
-Tap any unit (yours, green or enemy), then tap its info panel, or hold the unit for half a second, to open its Status screen. At camp, Profiles opens the same screen.
+Tap any unit (yours, green or enemy), then tap its info panel, or hold the unit for half a second, to open its Status screen. At camp, **Bonds > Profiles** opens the same screen.
 
 | Panel | Shows |
 | --- | --- |
@@ -156,12 +156,11 @@ The army holds up to 50 characters and 100 items in the convoy; 8 to 14 of them 
 | Weapon ranks | E, D, C, B, A, S | Silver weapons need rank C |
 | Forge | +5 per weapon | Each level +1 Might, +5 Hit, +3 Crit |
 | Support bonds | C, B, A | 3, 8 and 14 points; bonus within 3 tiles |
-| Skirmishes | 1 per camp | Resets after the next chapter |
 | Weapon uses | Per weapon (e.g. Iron Sword 25) | A weapon breaks at 0 |
 
 ### Who fights (Deploy)
 
-At camp, **Deploy X/N** opens a card grid: tap a character to add or remove them, up to the chapter's limit. **Auto** picks the strongest; **Clear** keeps only required units. The choice is saved for the next chapter.
+At camp, **Begin Battle** first opens **Choose your units**, a card grid: tap a character to add or remove them, up to the chapter's limit. **Auto** picks the strongest; **Clear** keeps only required units. **Back** returns to camp; **Start Battle** begins the chapter. The choice is saved for the next chapter.
 
 Required units (gold frame, can't be removed):
 
@@ -313,9 +312,9 @@ Inferno and Stormcall need Tome rank C. Ilse starts with Spark; desert sages and
 
 Enemy-only weapons: Cleaver (axe), Gloom and Umbra (dark tomes).
 
-### Skirmish and Daily rewards
+### Random rewards (2 vs 2 arena wins)
 
-Villages and chests in skirmishes and Daily Challenges give one random reward each, with these chances (story villages and chests stay fixed). A Daily Challenge gives the same rewards all day.
+A 2 vs 2 arena win gives one random reward from the village table below (story villages and chests stay fixed). An item with no room goes to gold. The chest table was used by the old Skirmish and Daily Challenge, retired on 15 Dec.
 
 | Village reward | Ch 1-7 | Ch 8-13 | Ch 14-24 |
 | --- | --- | --- | --- |
@@ -363,9 +362,9 @@ The shop sells Master Seals for 10,000 G once Chapter 15 is cleared (they sell b
 
 Each village gives its reward once, to the first of your units to visit it. A Thief opens chests without a key.
 
-**Selling:** half the shop price, scaled by uses left (e.g. a new Iron Sword sells for 230 G, a Master Seal for 5,000 G). Rewards that don't fit anywhere are sold the same way. Story weapons can't be sold. **Forge** (from Ch 7): up to +5, cost = half the price (at least 300) + 250 per level.
+**Selling:** half the shop price, scaled by uses left (e.g. a new Iron Sword sells for 230 G, a Master Seal for 5,000 G). Rewards that don't fit anywhere are sold the same way. Story weapons can't be sold. **Forge** (from Ch 5): up to +5, cost = half the price (at least 300) + 250 per level.
 
-**Gold** comes from clearing chapters (1,800 G for Chapter 1 up to 5,000 G late in the game), villages, chests, skirmishes, side quests and arena bets.
+**Gold** comes from clearing chapters (1,800 G for Chapter 1 up to 5,000 G late in the game), villages, chests, side quests and arena bets.
 
 ## Battle rules
 
@@ -403,7 +402,7 @@ Fliers move 1 per tile anywhere except walls and doors, ignore terrain bonuses, 
 
 - **Green allies:** computer-controlled, fight the enemy, never join the army; your units can walk through them.
 - **Fog of war** (Ch 5, 19, 21): you see only near your units; thieves and fliers see further.
-- **Thieves** open doors and chests without keys, and can **Steal** from an adjacent enemy who carries something. Pick the item (spare items first, or the weapon in hand) and see the chance before confirming. Chance = 40 + Skill + 4 per point of Speed over the target (minus when slower), halved against bosses, 10-95%; the weapon in hand is half that (5-60%). Success or failure, the thief waits. A full bag sends the loot to the convoy.
+- **Thieves** open doors and chests without keys, and can **Steal** from an adjacent enemy who carries something. Pick the item (spare items first, or the weapon in hand) and see the chance before confirming. Chance = 40 + Skill + 4 per point of Speed over the target (minus when slower), **+ half the % of HP the target has lost** (half HP +25, 20% HP +40), **+3 per effective level the thief is above the target** (up to +30; no penalty when lower), then halved against bosses, 10-95%; the weapon in hand is half that (5-60%). The steal preview lists the bonuses (for example "+25 wounded, +9 level"). Wound a foe first, then steal. Success or failure, the thief waits. A full bag sends the loot to the convoy.
 - **Enemy loot:** 1-2 random ordinary enemies per battle carry an item (most often a Vulnerary; also Door / Chest Keys, and from later chapters Elixirs and the odd Master Seal). An enemy below 40% HP drinks its Vulnerary or Elixir instead of attacking, unless it can finish someone off.
 - **Rescue:** a mounted or flying unit carries an adjacent foot ally (-15 Hit and Avoid while carrying) and Drops them on a free tile.
 - **Supports:** pairs that fight side by side build C, B and A bonds: bonus Hit, Avoid and Crit within 3 tiles.
@@ -419,19 +418,19 @@ Fliers move 1 per tile anywhere except walls and doors, ignore terrain bonuses, 
 
 Between chapters the army rests at camp: units heal fully, and new facilities open as the story goes on.
 
+**Camp screen (15 Dec layout):** on the left, a chapter card that fits its content: chapter and title, goal, side quest, the scouting hint, best rank, how many units deploy, gold, permadeath and difficulty (no map size or enemy count, and no unit figures). On the right, **Begin Battle** (full width), then the facilities two per row: Shop, Army & Items, Convoy, **Bonds**, and Arena, Hire and Forge once they open (a facility stays hidden until then and first shows as "New!"; an odd button out takes a full-width row). **Bonds** opens a small menu with Talks, Supports and Profiles (it reads "Bonds (N new)" when talks or support conversations are waiting). **Save / Load** (floppy disk) and **Settings** (gear) are the two small icons in the top-right corner.
+
 | Facility | Opens at | What it does |
 | --- | --- | --- |
-| Deploy | Ch 1 | Pick who fights (see Limits) |
+| Choose your units | Ch 1 | Opens from Begin Battle: pick who fights (see Limits), then Start Battle |
 | Army & Items | Ch 1 | Equip, trade, use Master Seals, reorder |
-| Shop | Ch 1 | Buy and sell; tabs for Weapons, Items and Magic (tomes and staves); shows how a weapon changes Atk, Hit and Crit for the chosen unit, marks upgrades with a gold star, shows who can use it, and has a Usable only filter |
+| Shop | Ch 1 | Army Fund (gold) at the top right, then one **Sell items / Buy items** switch; the **Buy** (or **Sell**) button for the chosen row sits under the list. Tabs for Weapons, Items and Magic (tomes and staves); shows how a weapon changes Atk, Hit and Crit for the chosen unit, marks upgrades with a gold star, shows who can use it, and has a Usable only filter |
 | Convoy | Ch 1 | Shared storage, 100 items; Usable only filter and Sort by type |
-| Supports | Ch 1 | Read bond conversations as they unlock |
-| Talks | Ch 2 | 12 short camp conversations; each strengthens that pair's bond |
-| Profiles | Ch 1 | Stats, growth rates, weapon ranks, skill and bonds of every unit |
-| Skirmish | Ch 3 | One optional battle per camp for EXP and gold, on a new random map in the region the story has reached |
-| Daily Challenge | Ch 3 | A tougher skirmish, the same map for everyone that day; winning pays 1,000 G + 150 per army level and an Elixir, once a day; win on consecutive days for a streak bonus (Elixir on day 3, Master Seal on day 7, then the week repeats) (retry freely if lost). Villages and chests in skirmishes and Daily Challenges give random rewards suited to the chapter |
-| Arena | Ch 3 | Pick a fighter, then one of three gladiators: Easy (2 levels weaker, 60% bet), Even, or Hard (2 levels stronger, 160% bet). Each card shows the gladiator's class, weapon, stats and bet. Gladiators match the fighter: promoted fighters face promoted gladiators (Hero, Warrior, Halberdier, Sage, Sniper). From Chapter 11 the Hard gladiator of an unpromoted fighter (level 12+) may be promoted too: half the time up to Chapter 16, always from Chapter 17; he is 10 levels lower, so just as strong. Gladiator weapons get better with the story: iron up to Chapter 8, steel in Chapters 9-16, silver from Chapter 17 (Inferno for mages; archers a Longbow or a Steel Bow); promoted gladiators and New Game+ start at steel. EXP as in battle (about 10 per round with a hit, about 30 for the win); the gladiator gives no boss bonus. The Easy offer gives half EXP (its card says so). Arena ranks: Bronze (0-2 wins), Silver (3-5: +2 levels, 1.5x bets), Gold (6+: +4 levels, 2x bets), shown on the Status screen. Reaching a rank gives a one-time prize: an Elixir at Silver, a Power Ring at Gold (into the fighter's items, else the convoy; if both are full, its price in gold); a message in camp says what was won. A **Rules** button (top right of the arena screen) lists all of this. The arena screen's **Fight** button shows no amount; the bets appear on the three offer cards. See the fighters face each other and choose Yes or No; then play the 1-on-1 bout yourself on an oval wooden arena floor with posts for cover, ringed by tiered stands, torches and a cheering crowd. Win: double the bet back. Lose: only the bet is lost (the fighter is never killed). After a win the crowd throws flowers |
-| Forge | Ch 7 | Upgrade a weapon up to +5 |
+| Supports | Ch 1 | Read bond conversations as they unlock (under Bonds) |
+| Talks | Ch 2 | 12 short camp conversations; each strengthens that pair's bond (under Bonds) |
+| Profiles | Ch 1 | Stats, growth rates, weapon ranks, skill and bonds of every unit (under Bonds) |
+| Arena | After Ch 1 (2 vs 2 from Ch 3) | Two modes. **1 vs 1** opens in the camp after Chapter 1. **2 vs 2** opens in the camp before Chapter 3: pick a fighter (who needs a weapon), tap **2 vs 2**, then pick a partner (any unit, healers too); each offer card shows two gladiators, one matched to each of you. You control both; the bout is won when both gladiators yield and lost only when both of yours do (the first to fall just leaves the floor). 2 vs 2 bet: three quarters of the two fighters' 1 vs 1 bets added together (Easy 60%, Hard 160%, scaled by the fighter's rank). A 2 vs 2 win pays double the bet back plus one random reward (village table under Random rewards: gold, Vulnerary, Elixir, key, weapon repair for both, a weapon, or from Chapter 8 a Master Seal), and counts as a win toward both fighters' ranks and prizes. The face-off shows all four fighters. 1 vs 1: pick a fighter, then one of three gladiators: Easy (2 levels weaker, 60% bet), Even, or Hard (2 levels stronger, 160% bet). Each card shows only the gladiator's portrait, level, class and bet (weapon and stats are seen when the fighters face each other). Gladiators match the fighter: promoted fighters face promoted gladiators (Hero, Warrior, Halberdier, Sage, Sniper). From Chapter 11 the Hard gladiator of an unpromoted fighter (level 12+) may be promoted too: half the time up to Chapter 16, always from Chapter 17; he is 10 levels lower, so just as strong. Gladiator weapons get better with the story: iron up to Chapter 8, steel in Chapters 9-16, silver from Chapter 17 (Inferno for mages; archers a Longbow or a Steel Bow); promoted gladiators and New Game+ start at steel. EXP as in battle (about 10 per round with a hit, about 30 for the win); the gladiator gives no boss bonus. The Easy offer gives half EXP (listed in the Rules). Arena ranks: Bronze (0-2 wins), Silver (3-5: +2 levels, 1.5x bets), Gold (6+: +4 levels, 2x bets), shown on the Status screen. Reaching a rank gives a one-time prize: an Elixir at Silver, a Power Ring at Gold (into the fighter's items, else the convoy; if both are full, its price in gold); a message in camp says what was won. A **Rules** button (top right of the arena screen) lists all of this. The arena screen's **1 vs 1** and **2 vs 2** buttons show no amount; the bets appear on the three offer cards. See the fighters face each other and choose Yes or No; then play the 1-on-1 bout yourself (no Next Unit or Save / Load during a bout; **Give Up** in their place asks Yes / No, then counts as a loss: the bet is lost, the fighter keeps any EXP earned and you return to camp) on an oval wooden arena floor with posts for cover, ringed by tiered stands, torches and a cheering crowd. Win: double the bet back. Lose: only the bet is lost (the fighter is never killed). After a win the crowd throws flowers |
+| Forge | Ch 5 | Upgrade a weapon up to +5 |
 | Hire | Ch 5 | 3 mercenaries per camp |
 
 ### Difficulty and permadeath
@@ -445,7 +444,7 @@ After the final chapter, New Game+ unlocks on the title screen.
 
 - **Carries over:** the whole army (levels, classes, ranks, skills), gold, items, convoy, bonds and hired mercenaries.
 - **Harder:** every enemy is 3 levels higher with extra stats; it stacks each cycle (NG+2 = +6).
-- **Open from Chapter 1:** Skirmish, Arena, Forge and Hire.
+- **Open from Chapter 1:** Arena (both modes), Forge and Hire.
 
 ### Endings and achievements
 
@@ -465,8 +464,8 @@ The game saves on its own, and on Android it resumes a battle exactly where you 
 | Auto End Turn | On (the turn ends once every unit has acted), Off (wait for End Turn) |
 | Battle Scenes | On, Off (at camp) |
 
-- **Save / Load:** three manual save slots, from **Save / Load** at camp (which also has Quit to Title), from **Menu > Save / Load** in battle, and **Load Game** on the title screen. A mid-battle save keeps the exact turn. Each slot shows the chapter number and name (never how many chapters there are), camp or battle turn, and when it was saved (local time); tap a used slot twice to overwrite it or load it. Load also lists the automatic save (**Auto**, read-only), and each used slot has a **Delete** button (tap twice).
-- **Battle buttons:** End Turn, **Next Unit** (jumps to the next unit still to act) and **Menu** sit top right; Menu opens Range, Objectives, Save / Load, **Back to Title** (asks Yes / No; the battle is saved so Continue resumes that turn; not in Arena bouts), zoom and the minimap. Drag the map a few tiles past any edge to uncover tiles under the buttons (a dimmed, blurred map shows beyond the edge).
+- **Save / Load:** three manual save slots, from the **Save / Load** icon (floppy disk, top right) at camp (which also has Quit to Title), from **Menu > Save / Load** in battle, and **Load Game** on the title screen. A mid-battle save keeps the exact turn. Each slot shows the chapter number and name (never how many chapters there are), camp or battle turn, and when it was saved (local time); tap a used slot twice to overwrite it or load it. Load also lists the automatic save (**Auto**, read-only), and each used slot has a **Delete** button (tap twice).
+- **Battle buttons:** End Turn, **Next Unit** (jumps to the next unit still to act; **Give Up** in an Arena bout) and **Menu** sit top right; Menu opens Range, Objectives, Save / Load (not in Arena bouts), **Back to Title** (asks Yes / No; the battle is saved so Continue resumes that turn; not in Arena bouts), zoom and the minimap. Drag the map a few tiles past any edge to uncover tiles under the buttons (a dimmed, blurred map shows beyond the edge).
 - **Autosave:** before every battle and at the start of every player turn. The last 3 chapters are kept as backups; a damaged save loads the newest one. If the phone closes the app, **Continue (in battle)** on the title screen resumes that turn.
 - **Tips:** the Chapter 1 tutorial and camp tips each show once, ever.
 - **Android:** 18 MB APK, Android 5.0 or newer, installed by sideloading (not on Google Play yet). The phone's volume buttons set the game's music and sound volume.

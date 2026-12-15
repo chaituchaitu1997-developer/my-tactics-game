@@ -7,18 +7,20 @@ Assets are Good.
 - Archer, Sniper
 - Thief, Rogue
 - Cavalier, Paladin
+- Knight, General
+- mercenary, hero
+
 - Pegasus Knight, Falcon Knight
 
-
 - Soldier, Lancer, Halberdier
-- Fighter, Brigand (called as bandit, Pending), Warrior
+- Fighter, Brigand (called as bandit), Warrior
 
 
 
 
 
 Pending
-Bishop, Cleric, hero, highlord, knight, mage, mercenary, sage, sorcerer, warlord
+Bishop, Cleric, highlord, mage, sage, sorcerer, warlord
 Is Kael Okay?
 
 

@@ -30,7 +30,7 @@ pub const ACHIEVEMENTS: [Achievement; 16] = [
     a("arena", "Arena Champion", "Win 5 arena bouts."),
     a("treasure", "Treasure Hunter", "Open 10 chests."),
     a("pickpocket", "Light Fingers", "Steal 5 items."),
-    a("skirmisher", "Seasoned Veterans", "Win 5 skirmishes."),
+    a("skirmisher", "Seasoned Veterans", "Win 5 team bouts (2 vs 2) in the Arena."),
     a("rich", "Royal Treasury", "Hold 20,000 gold."),
     a("ngplus", "Once More, With Feeling", "Finish a New Game+ campaign."),
 ];

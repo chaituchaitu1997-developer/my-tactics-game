@@ -14,7 +14,7 @@ use crate::logic::unit::{Unit, STAT_NAMES};
 /// Camp tips, each shown once, in this order.
 const CAMP_TIPS: [(&str, &str); 10] = [
     ("camp_heal", "Units heal fully between chapters."),
-    ("camp_deploy", "Units at the top of the army list are deployed first. Use Move Up in Army & Items."),
+    ("camp_deploy", "Begin Battle lets you choose who fights. Gold-framed units are required by the story."),
     ("camp_trade", "Trade lets two units swap items. In battle it doesn't use up the turn."),
     ("camp_convoy", "The Convoy stores items for the whole army. Full bags send new items there."),
     ("camp_triangle", "Sword beats Axe, Axe beats Lance, Lance beats Sword."),
@@ -28,15 +28,12 @@ const CAMP_TIPS: [(&str, &str); 10] = [
 pub enum PrepExit {
     Stay,
     Begin,
-    Skirmish,
     Title,
     /// Open a game loaded from a save slot.
     Load(Box<Campaign>),
-    /// Start today's Daily Challenge.
-    Daily,
-    /// Start an arena bout: army unit, its challenger, the bet, battle seed.
-    /// Fighter, gladiator, bet, seed, and whether it is the Easy offer (half EXP).
-    Arena(usize, Box<Unit>, i32, u64, bool),
+    /// Start an arena bout: fighter, 2-vs-2 partner (if any), the chosen offer
+    /// (gladiators, bet, Easy = half EXP) and the battle seed.
+    Arena(usize, Option<usize>, Box<crate::logic::campaign::ArenaOffer>, u64),
 }
 
 #[derive(PartialEq)]
@@ -90,7 +87,12 @@ pub struct PrepScreen {
     usable_only: bool,
     /// Arena: the three gladiators on offer for a unit (unit, offers, seed) and,
     /// once one is picked, its index (then the Yes / No screen shows).
-    arena_offer: Option<(usize, Vec<crate::logic::campaign::ArenaOffer>, u64)>,
+    /// Fighter, 2-vs-2 partner, the three offers and the seed.
+    arena_offer: Option<(usize, Option<usize>, Vec<crate::logic::campaign::ArenaOffer>, u64)>,
+    /// The 2-vs-2 partner picker is open.
+    arena_team_pick: bool,
+    /// The Bonds menu (Talks, Supports, Profiles) is open over the camp.
+    bonds_menu: bool,
     arena_pick: Option<usize>,
     /// The arena's rules panel is open.
     arena_rules: bool,
@@ -99,11 +101,14 @@ pub struct PrepScreen {
 
 impl PrepScreen {
     pub fn new() -> PrepScreen {
-        PrepScreen { tab: Tab::Main, unit: 0, item: None, shop_item: 0, shop_tab: 0, selling: false, msg: None, time: 0.0, info: None, scout: None, convo: None, arena_log: Vec::new(), partner: 1, page: 0, offer: 0, backdrop: None, tip: None, tip_fade: None, saves: None, usable_only: false, arena_offer: None, arena_pick: None, arena_rules: false, tip_picked: false }
+        PrepScreen { tab: Tab::Main, unit: 0, item: None, shop_item: 0, shop_tab: 0, selling: false, msg: None, time: 0.0, info: None, scout: None, convo: None, arena_log: Vec::new(), partner: 1, page: 0, offer: 0, backdrop: None, tip: None, tip_fade: None, saves: None, usable_only: false, arena_offer: None, arena_team_pick: false, bonds_menu: false, arena_pick: None, arena_rules: false, tip_picked: false }
     }
 
     pub fn say(&mut self, s: impl Into<String>) {
-        self.msg = Some((s.into(), 2.0));
+        let s = s.into();
+        // Longer news stays up longer.
+        let t = (s.len() as f32 / 28.0).clamp(2.0, 6.0);
+        self.msg = Some((s, t));
     }
 
     pub fn frame(&mut self, c: &mut Campaign, profile: &mut Profile) -> PrepExit {
@@ -245,10 +250,7 @@ impl PrepScreen {
                 self.talks(c, &mut input, left, right, u);
                 PrepExit::Stay
             }
-            Tab::Deploy => {
-                self.deploy(c, &mut input, u, slots);
-                PrepExit::Stay
-            }
+            Tab::Deploy => self.deploy(c, &mut input, u, slots),
             Tab::Profiles => {
                 if !c.army.is_empty() {
                     let un = &c.army[self.unit.min(c.army.len() - 1)];
@@ -273,7 +275,9 @@ impl PrepScreen {
             // A framed toast just above the bottom edge, centred: every camp screen keeps
             // its buttons on the right column or in a bottom bar, so it sits over plain
             // panel area (or background), never on a control the player is about to tap.
-            let mw = text_w(s, u * 0.9) + u * 2.4;
+            // Long news (two rank prizes and a team bonus) shrinks to fit the screen.
+            let fs = u * 0.9 * ((w - u * 4.0) / text_w(s, u * 0.9).max(1.0)).min(1.0);
+            let mw = text_w(s, fs) + u * 2.4;
             // On the shop it sits over the list's left half near the top (item names, not
             // the prices, the tabs or the Buy buttons).
             let ty = if self.tab == Tab::Shop { u * 2.6 } else { h * 0.5 - u * 0.95 };
@@ -281,7 +285,7 @@ impl PrepScreen {
             let r = Rect::new(tx, ty, mw, u * 1.9);
             draw_rectangle(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0, Color::new(0.86, 0.72, 0.36, 0.9 * a));
             draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.04, 0.05, 0.14, 0.95 * a));
-            text_centered(s, r.x + r.w / 2.0, r.y + r.h / 2.0 + u * 0.3, u * 0.9, Color::new(1.0, 0.9, 0.5, a));
+            text_centered(s, r.x + r.w / 2.0, r.y + r.h / 2.0 + fs * 0.33, fs, Color::new(1.0, 0.9, 0.5, a));
         }
         exit
     }
@@ -289,24 +293,24 @@ impl PrepScreen {
     #[allow(clippy::too_many_arguments)]
     fn main(&mut self, c: &mut Campaign, input: &mut Input, left: Rect, right: Rect, u: f32, slots: usize, objective: &str, size: &str) -> PrepExit {
         let def = c.def();
-        frame(left);
-        let mut y = left.y + u * 1.8;
-        text(&format!("Chapter {}", c.chapter + 1), left.x + u, y, u, DIM);
-        y += u * 1.6;
-        for line in wrap(def.title, left.w - u * 2.0, u * 1.5) {
-            text(&line, left.x + u, y, u * 1.5, ACCENT);
-            y += u * 1.7;
+        // The chapter card: the lines are laid out first, then a frame just tall enough
+        // for them is drawn (no empty panel below). No map size or enemy count here.
+        enum L {
+            Text(String, f32, Color, f32),
+            Rule(f32),
+            Gold(f32),
         }
-        // Long lines wrap inside the panel (narrow 4:3 screens would run them past its edge).
-        let tw = left.w - u * 2.0;
+        let pad = u * 1.2;
+        let tw = left.w - pad * 2.0;
+        let mut lines: Vec<L> = vec![L::Text(format!("Chapter {}", c.chapter + 1), u, DIM, u * 1.6)];
+        for line in wrap(def.title, tw, u * 1.5) {
+            lines.push(L::Text(line, u * 1.5, ACCENT, u * 1.7));
+        }
+        lines.push(L::Rule(u * 0.9));
         for line in wrap(&format!("Goal: {}", objective), tw, u * 0.85) {
-            text(&line, left.x + u, y, u * 0.85, INK);
-            y += u * 1.1;
+            lines.push(L::Text(line, u * 0.85, INK, u * 1.1));
         }
-        for line in wrap(size, tw, u * 0.8) {
-            text(&line, left.x + u, y, u * 0.8, DIM);
-            y += u * 1.0;
-        }
+        let _ = size;
         if let Some((q, reward)) = crate::logic::campaign::side_quest(c.chapter) {
             let done = c.quests_done.contains(&c.chapter);
             let rw = match reward {
@@ -315,140 +319,160 @@ impl PrepScreen {
                 crate::logic::battle::Reward::Repair => "Weapon repair".to_string(),
             };
             for line in wrap(&format!("Side quest: {} ({}){}", q.text(), rw, if done { " - done" } else { "" }), tw, u * 0.75) {
-                text(&line, left.x + u, y, u * 0.75, if done { GOOD } else { rgb(190, 214, 255) });
-                y += u * 0.95;
+                lines.push(L::Text(line, u * 0.75, if done { GOOD } else { rgb(190, 214, 255) }, u * 0.95));
             }
-            y += u * 0.05;
         }
         // Scouting hint: what the enemy is heavy in, and which shop weapon answers it.
         if self.scout.as_ref().is_none_or(|s| s.0 != c.chapter) {
             self.scout = Some((c.chapter, c.scout_report()));
         }
         if let Some((_, Some(hint))) = &self.scout {
-            for line in wrap(hint, left.w - u * 2.0, u * 0.72) {
-                text(&line, left.x + u, y, u * 0.72, rgb(250, 204, 70));
-                y += u * 0.9;
+            for line in wrap(hint, tw, u * 0.72) {
+                lines.push(L::Text(line, u * 0.72, rgb(250, 204, 70), u * 0.9));
             }
-            y += u * 0.1;
         }
-        let best = c.ratings.get(c.chapter).copied().filter(|r| *r != ' ');
-        if let Some(r) = best {
-            text(&format!("Best rank: {}", r), left.x + u, y, u * 0.75, ACCENT);
-            y += u * 1.0;
+        lines.push(L::Rule(u * 0.9));
+        if let Some(r) = c.ratings.get(c.chapter).copied().filter(|r| *r != ' ') {
+            lines.push(L::Text(format!("Best rank: {}", r), u * 0.75, ACCENT, u * 1.0));
         }
-        text(&format!("Deploy {} of {} units", slots.min(c.army.len()), c.army.len()), left.x + u, y, u * 0.8, DIM);
-        y += u * 1.0;
-        gfx::draw_coin(left.x + u, y - u * 0.85, u * 1.05);
-        text(&format!("{} G", c.gold), left.x + u * 2.4, y, u * 0.85, ACCENT);
-        y += u * 1.0;
+        lines.push(L::Text(format!("Deploy {} of {} units", slots.min(c.army.len()), c.army.len()), u * 0.8, DIM, u * 1.05));
+        lines.push(L::Gold(u * 1.1));
         let mode = if c.permadeath { "Permadeath: ON" } else { "Permadeath: OFF" };
         let ng = if c.ng_plus > 0 { format!("   New Game+{}", c.ng_plus) } else { String::new() };
-        text(&format!("{}   {}{}", mode, c.difficulty.name(), ng), left.x + u, y, u * 0.8, if c.permadeath { BAD } else { DIM });
-        y += u * 1.4;
-        let dep = c.deployment(slots);
-        // Shrink the roster figures just enough for the whole army to fit in the space left
-        // (Large Text or a long briefing leaves less room).
-        let mut size = (u * 2.6).min((left.w - u * 2.0) / 6.0);
-        let avail = left.y + left.h - u * 0.5 - y;
-        loop {
-            let per_row = (((left.w - u * 2.0) + u * 0.2) / (size + u * 0.2)).floor().max(1.0) as usize;
-            let rows = c.army.len().div_ceil(per_row);
-            if rows as f32 * (size + u * 0.3) <= avail || size <= u * 1.2 {
-                break;
+        lines.push(L::Text(format!("{}   {}{}", mode, c.difficulty.name(), ng), u * 0.8, if c.permadeath { BAD } else { DIM }, u * 1.0));
+        let step = |l: &L| match l {
+            L::Text(_, _, _, st) | L::Rule(st) | L::Gold(st) => *st,
+        };
+        let content: f32 = lines.iter().map(step).sum();
+        let card = Rect::new(left.x, left.y, left.w, (content + u * 1.9).min(left.h));
+        frame(card);
+        let mut y = card.y + u * 0.5;
+        for l in &lines {
+            y += step(l);
+            match l {
+                L::Text(t, sz, col, _) => text(t, card.x + pad, y, *sz, *col),
+                L::Rule(st) => {
+                    let ry = (y - st * 0.55).floor();
+                    draw_rectangle(card.x + pad, ry, tw, 2.0, Color::new(0.94, 0.78, 0.35, 0.55));
+                    y -= st * 0.25;
+                }
+                L::Gold(_) => {
+                    gfx::draw_coin(card.x + pad, y - u * 0.85, u * 1.05);
+                    text(&format!("{} G", c.gold), card.x + pad + u * 1.4, y, u * 0.85, ACCENT);
+                }
             }
-            size -= 1.0;
         }
-        let mut x = left.x + u;
-        for (k, unit) in c.army.iter().enumerate() {
-            if x + size > left.x + left.w - u {
-                x = left.x + u;
-                y += size + u * 0.3;
-            }
-            if y + size > left.y + left.h - u * 0.5 {
-                break;
-            }
-            let bob = ((self.time * 2.0) as usize + k) & 1 == 0;
-            gfx::draw_unit(UnitLook::of(unit), x, y, size, !dep.contains(&k), 1.0, bob);
-            x += size + u * 0.2;
+        // The camp menu, top to bottom: Begin Battle (full width), then the facilities
+        // two per row. Locked facilities stay hidden until they open (then "New!").
+        // Save / Load and Settings are the two small icons in the top-right corner.
+        #[derive(Clone, Copy)]
+        enum Act {
+            Shop,
+            Army,
+            Convoy,
+            Bonds,
+            Arena,
+            Hire,
+            Forge,
         }
-
-        let mut col = ButtonColumn::grid(right, u, 2);
-        let mut exit = PrepExit::Stay;
-        // Bottom-up, two per row.
         let fresh = c.camp_talks().iter().filter(|t| !c.talks_seen.iter().any(|s| s == t.id)).count();
-        let tl = if fresh > 0 { format!("Talks ({} new)", fresh) } else { "Talks".to_string() };
-        if button(input, col.next(), &tl, if fresh > 0 { ButtonStyle::Primary } else { ButtonStyle::Normal }, u) {
-            self.tab = Tab::Talks;
-        }
-        if button(input, col.next(), "Profiles", ButtonStyle::Normal, u) {
-            self.tab = Tab::Profiles;
-        }
-        if button(input, col.next(), "Save / Load", ButtonStyle::Normal, u) {
-            self.saves = Some(super::saves::SaveMenu::new(super::saves::SaveMode::Save, true, true));
-        }
-        // Sound, fight scenes and the rest: the same Settings panel as the title screen.
-        if button(input, col.next(), "Settings", ButtonStyle::Normal, u) {
-            super::settings::open_panel();
-        }
-        // In unlock order: Hire (Ch 5) before Forge (Ch 7).
-        if self.feature_button(c, input, col.next(), Feature::Hire, u) {
-            self.tab = Tab::Hire;
-            self.offer = 0;
-        }
-        if self.feature_button(c, input, col.next(), Feature::Forge, u) {
-            self.tab = Tab::Forge;
-            self.item = None;
-        }
-        if self.feature_button(c, input, col.next(), Feature::Skirmish, u) {
-            exit = PrepExit::Skirmish;
-        }
-        if c.unlocked(Feature::Skirmish) {
-            let open = c.daily_open(super::storage::today());
-            let streak = if c.daily_streak > 1 { format!(" - {} days", c.daily_streak) } else { String::new() };
-            let (label, st) = if open { (format!("Daily Challenge{}", streak), ButtonStyle::Primary) } else { (format!("Daily (done){}", streak), ButtonStyle::Disabled) };
-            if button(input, col.next(), &label, st, u) && open {
-                exit = PrepExit::Daily;
-            }
-        } else {
-            button(input, col.next(), &format!("Daily (Ch {})", Feature::Skirmish.opens_at() + 1), ButtonStyle::Disabled, u);
-        }
-        if self.feature_button(c, input, col.next(), Feature::Arena, u) {
-            self.tab = Tab::Arena;
-            self.arena_log.clear();
-        }
         let ready = c.support_list().iter().filter(|s| s.ready()).count();
-        let label = if ready > 0 { format!("Supports ({})", ready) } else { "Supports".to_string() };
-        if button(input, col.next(), &label, if ready > 0 { ButtonStyle::Primary } else { ButtonStyle::Normal }, u) {
-            self.tab = Tab::Supports;
+        let mut items: Vec<(String, ButtonStyle, Act)> = vec![
+            ("Shop".into(), ButtonStyle::Normal, Act::Shop),
+            ("Army & Items".into(), ButtonStyle::Normal, Act::Army),
+            (format!("Convoy ({})", c.convoy.len()), ButtonStyle::Normal, Act::Convoy),
+            if fresh + ready > 0 { (format!("Bonds ({} new)", fresh + ready), ButtonStyle::Primary, Act::Bonds) } else { ("Bonds".into(), ButtonStyle::Normal, Act::Bonds) },
+        ];
+        for (f, act) in [(Feature::Arena, Act::Arena), (Feature::Hire, Act::Hire), (Feature::Forge, Act::Forge)] {
+            if c.unlocked(f) {
+                let (label, style) = if c.newly_unlocked(f) { (format!("{} - New!", f.name()), ButtonStyle::Primary) } else { (f.name().to_string(), ButtonStyle::Normal) };
+                items.push((label, style, act));
+            }
         }
-        if button(input, col.next(), &format!("Convoy ({})", c.convoy.len()), ButtonStyle::Normal, u) {
-            self.tab = Tab::Convoy;
-            self.page = 0;
+        let exit = PrepExit::Stay;
+        // With the Bonds menu open, the camp buttons below are drawn but take no taps.
+        let real = *input;
+        let mut dead = Input::empty();
+        let input: &mut Input = if self.bonds_menu { &mut dead } else { input };
+        let mut col = ButtonColumn::grid(right, u, 2);
+        // The grid fills bottom-up: lay the rows out from the last one. An odd button out
+        // takes the whole bottom row.
+        let mut rects: Vec<Rect> = Vec::new();
+        let odd = items.len() % 2 == 1;
+        if odd {
+            let mut r = col.next();
+            r.w = right.w;
+            col.next();
+            rects.push(r);
         }
-        if button(input, col.next(), "Army & Items", ButtonStyle::Normal, u) {
-            self.tab = Tab::Army;
-            self.item = None;
+        let pairs = items.len() / 2;
+        let mut rows: Vec<(Rect, Rect)> = (0..pairs).map(|_| (col.next(), col.next())).collect();
+        rows.reverse();
+        let mut ordered: Vec<Rect> = rows.into_iter().flat_map(|(a, b)| [a, b]).collect();
+        ordered.extend(rects);
+        let mut chosen = None;
+        for ((label, style, act), r) in items.iter().zip(ordered) {
+            if button(input, r, label, *style, u) {
+                chosen = Some(*act);
+            }
         }
-        if button(input, col.next(), "Shop", ButtonStyle::Normal, u) {
-            self.tab = Tab::Shop;
-            self.shop_item = 0;
+        match chosen {
+            Some(Act::Shop) => {
+                self.tab = Tab::Shop;
+                self.shop_item = 0;
+            }
+            Some(Act::Army) => {
+                self.tab = Tab::Army;
+                self.item = None;
+            }
+            Some(Act::Convoy) => {
+                self.tab = Tab::Convoy;
+                self.page = 0;
+            }
+            Some(Act::Bonds) => self.bonds_menu = true,
+            Some(Act::Arena) => {
+                self.tab = Tab::Arena;
+                self.arena_log.clear();
+            }
+            Some(Act::Hire) => {
+                self.tab = Tab::Hire;
+                self.offer = 0;
+            }
+            Some(Act::Forge) => {
+                self.tab = Tab::Forge;
+                self.item = None;
+            }
+            None => {}
         }
-        let picked = c.deployment(slots).len();
-        if button(input, col.next(), &format!("Deploy {}/{}", picked, slots.min(c.army.len())), ButtonStyle::Normal, u) {
-            self.tab = Tab::Deploy;
-        }
-        // Begin Battle sits alone on the top row: give it the full width.
+        // Begin Battle sits alone on the top row: it opens the unit picker first.
         let mut begin = col.next();
         begin.x = right.x;
         begin.w = right.w;
         if button(input, begin, "Begin Battle", ButtonStyle::Primary, u) {
-            exit = PrepExit::Begin;
+            self.tab = Tab::Deploy;
+        }
+        // Corner icons: Save / Load and Settings.
+        let ib = (u * 2.4).floor();
+        let (sw, _) = (screen_width(), screen_height());
+        let gear = Rect::new(sw - ib - u * 0.6, u * 0.6, ib, ib);
+        let disk = Rect::new(gear.x - ib - u * 0.4, gear.y, ib, ib);
+        if button(input, disk, "", ButtonStyle::Normal, u) {
+            self.saves = Some(super::saves::SaveMenu::new(super::saves::SaveMode::Save, true, true));
+        }
+        draw_disk_icon(disk, u);
+        if button(input, gear, "", ButtonStyle::Normal, u) {
+            super::settings::open_panel();
+        }
+        draw_gear_icon(gear, u);
+        if self.bonds_menu {
+            let mut real = real;
+            self.bonds_panel(&mut real, u, fresh, ready);
         }
         let top = col.top();
         // One camp tip, never repeated (chosen when the camp opens).
         if let Some(tip) = self.tip {
             let a = self.tip_fade.map_or(1.0, |t0| (1.0 - (self.time - t0) / 0.35).clamp(0.0, 1.0));
-            let mut ny = right.y + u * 1.5;
+            let mut ny = right.y.max(u * 3.4) + u * 1.5;
             text("Tip", right.x, ny, u * 0.8, Color::new(ACCENT.r, ACCENT.g, ACCENT.b, a));
             ny += u * 1.1;
             for line in wrap(tip, right.w, u * 0.75) {
@@ -462,8 +486,9 @@ impl PrepScreen {
         exit
     }
 
-    /// Choose who fights: tap portraits to add or remove; required units are locked.
-    fn deploy(&mut self, c: &mut Campaign, input: &mut Input, u: f32, slots: usize) {
+    /// Before each chapter (Begin Battle): choose who fights, then Start Battle. Tap
+    /// portraits to add or remove; required units are locked.
+    fn deploy(&mut self, c: &mut Campaign, input: &mut Input, u: f32, slots: usize) -> PrepExit {
         let (w, h) = (screen_width(), screen_height());
         let m = u * 0.6;
         let r = Rect::new(m, m, w - m * 2.0, h - m * 2.0);
@@ -471,7 +496,7 @@ impl PrepScreen {
         let dep = c.deployment(slots);
         let req = c.required();
         let cap = slots.min(c.army.len());
-        text("Deployment", r.x + u * 1.2, r.y + u * 1.9, u * 1.3, ACCENT);
+        text("Choose your units", r.x + u * 1.2, r.y + u * 1.9, u * 1.3, ACCENT);
         let counter = format!("Selected {} / {}", dep.len(), cap);
         text_right(&counter, r.x + r.w - u * 1.2, r.y + u * 1.9, u * 1.1, if dep.len() == cap { GOOD } else { INK });
         text("Tap a character to add or remove them. Gold-framed units are required by the story.", r.x + u * 1.2, r.y + u * 3.0, u * 0.7, DIM);
@@ -537,14 +562,55 @@ impl PrepScreen {
         let bh = (u * 2.2).floor();
         let bw = (u * 8.0).floor();
         let by = r.y + r.h - bh - u * 0.8;
-        if button(input, Rect::new(r.x + u, by, bw, bh), "Auto (strongest)", ButtonStyle::Normal, u * 0.85) {
+        let sbw = (bw * 0.7).floor();
+        if button(input, Rect::new(r.x + u, by, sbw, bh), "Back", ButtonStyle::Normal, u * 0.85) {
+            self.tab = Tab::Main;
+        }
+        if button(input, Rect::new(r.x + u * 1.5 + sbw, by, bw, bh), "Auto (strongest)", ButtonStyle::Normal, u * 0.85) {
             c.auto_deploy();
         }
-        if button(input, Rect::new(r.x + u * 1.5 + bw, by, bw, bh), "Clear", ButtonStyle::Normal, u * 0.85) {
+        if button(input, Rect::new(r.x + u * 2.0 + sbw + bw, by, sbw, bh), "Clear", ButtonStyle::Normal, u * 0.85) {
             c.clear_deploy();
         }
-        if button(input, Rect::new(r.x + r.w - u - bw, by, bw, bh), "Done", ButtonStyle::Primary, u) {
+        let start_ok = !dep.is_empty();
+        if button(input, Rect::new(r.x + r.w - u - bw, by, bw, bh), "Start Battle", if start_ok { ButtonStyle::Primary } else { ButtonStyle::Disabled }, u * 0.9) && start_ok {
             self.tab = Tab::Main;
+            return PrepExit::Begin;
+        }
+        PrepExit::Stay
+    }
+
+    /// Bonds: Talks, Supports and Profiles in one small menu over the camp.
+    fn bonds_panel(&mut self, input: &mut Input, u: f32, fresh: usize, ready: usize) {
+        let (w, h) = (screen_width(), screen_height());
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.02, 0.06, 0.6));
+        let pw = (u * 20.0).min(w - u * 2.0);
+        let bh = (u * 2.3).floor();
+        let ph = u * 3.4 + (bh + u * 0.5) * 4.0 + u * 0.4;
+        let panel = Rect::new((w - pw) / 2.0, (h - ph) / 2.0, pw, ph);
+        window(panel, 0.98);
+        text_centered("Bonds", panel.x + pw / 2.0, panel.y + u * 2.0, u * 1.2, ACCENT);
+        let mut y = panel.y + u * 3.2;
+        let row = |y: f32| Rect::new(panel.x + u * 1.5, y, pw - u * 3.0, bh);
+        let tl = if fresh > 0 { format!("Talks ({} new)", fresh) } else { "Talks".to_string() };
+        if button(input, row(y), &tl, if fresh > 0 { ButtonStyle::Primary } else { ButtonStyle::Normal }, u) {
+            self.tab = Tab::Talks;
+            self.bonds_menu = false;
+        }
+        y += bh + u * 0.5;
+        let sl = if ready > 0 { format!("Supports ({})", ready) } else { "Supports".to_string() };
+        if button(input, row(y), &sl, if ready > 0 { ButtonStyle::Primary } else { ButtonStyle::Normal }, u) {
+            self.tab = Tab::Supports;
+            self.bonds_menu = false;
+        }
+        y += bh + u * 0.5;
+        if button(input, row(y), "Profiles", ButtonStyle::Normal, u) {
+            self.tab = Tab::Profiles;
+            self.bonds_menu = false;
+        }
+        y += bh + u * 0.5;
+        if button(input, row(y), "Back", ButtonStyle::Normal, u) {
+            self.bonds_menu = false;
         }
     }
 
@@ -579,20 +645,6 @@ impl PrepScreen {
         if button(input, back, "Back", ButtonStyle::Normal, u) {
             self.tab = Tab::Main;
         }
-    }
-
-    /// A camp facility button: locked (shows when it opens), "New!", or used up.
-    fn feature_button(&self, c: &Campaign, input: &mut Input, r: Rect, f: Feature, u: f32) -> bool {
-        if !c.unlocked(f) {
-            button(input, r, &format!("{} (Ch {})", f.name(), f.opens_at() + 1), ButtonStyle::Disabled, u);
-            return false;
-        }
-        if f == Feature::Skirmish && c.skirmish_used {
-            button(input, r, "Skirmish (done)", ButtonStyle::Disabled, u);
-            return false;
-        }
-        let (label, style) = if c.newly_unlocked(f) { (format!("{} - New!", f.name()), ButtonStyle::Primary) } else { (f.name().to_string(), ButtonStyle::Normal) };
-        button(input, r, &label, style, u)
     }
 
     /// Shared item storage: tap the unit's items to store them, convoy items to take them.
@@ -990,6 +1042,9 @@ impl PrepScreen {
         if self.arena_offer.is_some() {
             return if self.arena_pick.is_some() { self.arena_confirm(c, input, u) } else { self.arena_choose(c, input, u) };
         }
+        if self.arena_team_pick {
+            return self.arena_partner_panel(c, input, u);
+        }
         // Fighters in the ring: our unit on the right, the challenger on the left.
         let ring = gfx::tavern_ring(full);
         let size = (ring.h * 0.7).min(ring.w * 0.4);
@@ -1033,17 +1088,30 @@ impl PrepScreen {
         let bw = (u * 7.5).floor();
         let text_area = Rect::new(br.x, br.y, br.w - bw - u * 0.8, br.h);
         dialogue_box(Rect::new(text_area.x - u * 0.5, 0.0, text_area.w + u, h - u * 0.1), u, "Arena Master", &body, None, 100.0);
-        let fight = Rect::new(br.x + br.w - bw, br.y, bw, (u * 2.6).floor());
-        let back = Rect::new(br.x + br.w - bw, br.y + br.h - (u * 2.4).floor(), bw, (u * 2.4).floor());
-        let can = c.gold >= bet && c.army[self.unit].weapon().is_some();
+        // Three stacked buttons: Fight (1 vs 1), 2 vs 2, Back.
+        let gap = u * 0.3;
+        let rh = ((br.h - gap * 2.0) / 3.0).floor();
+        let fight = Rect::new(br.x + br.w - bw, br.y, bw, rh);
+        let duo = Rect::new(fight.x, br.y + rh + gap, bw, rh);
+        let back = Rect::new(fight.x, br.y + (rh + gap) * 2.0, bw, rh);
+        let armed = c.army[self.unit].weapon().is_some();
+        let can = c.gold >= bet && armed;
         if button(input, back, "Back", ButtonStyle::Normal, u) {
             self.tab = Tab::Main;
             return PrepExit::Stay;
         }
-        if button(input, fight, "Fight", if can { ButtonStyle::Primary } else { ButtonStyle::Disabled }, u) && can {
+        if button(input, fight, "1 vs 1", if can { ButtonStyle::Primary } else { ButtonStyle::Disabled }, u) && can {
             let seed = (macroquad::miniquad::date::now() * 1000.0) as u64;
-            self.arena_offer = Some((self.unit, c.arena_offers(self.unit, seed), seed));
+            self.arena_offer = Some((self.unit, None, c.arena_offers(self.unit, seed), seed));
             self.arena_pick = None;
+        }
+        if c.arena_team_open() {
+            let can2 = armed && c.army.len() >= 2;
+            if button(input, duo, "2 vs 2", if can2 { ButtonStyle::Primary } else { ButtonStyle::Disabled }, u) && can2 {
+                self.arena_team_pick = true;
+            }
+        } else {
+            button(input, duo, &format!("2 vs 2 (Ch {})", crate::logic::campaign::ARENA_TEAM_FROM + 1), ButtonStyle::Disabled, u);
         }
         // Top right (over the tavern backdrop): the rules.
         let rw = (u * 6.0).floor();
@@ -1057,15 +1125,17 @@ impl PrepScreen {
 
     /// The arena's rules, one point per line, with a Close button.
     fn arena_rules_panel(&mut self, input: &mut Input, u: f32) -> PrepExit {
-        const RULES: [&str; 8] = [
-            "Pick a fighter, then one of three gladiators: Easy, Even or Hard.",
+        const RULES: [&str; 10] = [
+            "1 vs 1: pick a fighter, then one of three gladiators: Easy, Even or Hard.",
+            "2 vs 2 (from Chapter 3): pick a fighter and a partner (healers too) and fight two gladiators. You control both; lost only if both go down.",
             "Easy: 2 levels weaker, 60% bet, half EXP.  Even: your level, full bet.  Hard: 2 levels stronger, 160% bet.",
-            "Win: you get double the bet back.  Lose: you lose only the bet. Your fighter is never killed and comes back at full HP.",
+            "Win: double the bet back (2 vs 2 also gives a bonus reward).  Lose: only the bet. Fighters are never killed and come back at full HP.",
             "EXP as in battle: about 10 for each round you land a hit, about 30 for the win. Weapons wear down as usual.",
             "Ranks: Bronze (0-2 wins), Silver (3-5), Gold (6+). Higher ranks face stronger gladiators for bigger bets.",
-            "Rank prizes, once per fighter: an Elixir at Silver, a Power Ring at Gold.",
+            "Rank prizes, once per fighter: an Elixir at Silver, a Power Ring at Gold. A 2 vs 2 win counts for both.",
             "Gladiators grow with the story: better weapons later on, and promoted gladiators may appear in the Hard offer.",
             "Promoted fighters always face promoted gladiators.",
+            "During a bout, Give Up (top right) ends it as a loss: the bet is lost and you return to camp.",
         ];
         let (w, h) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.02, 0.06, 0.6));
@@ -1108,8 +1178,44 @@ impl PrepScreen {
     }
 
     /// Three gladiators to choose from (easy, even, hard), each with its bet.
+    /// 2 vs 2: pick the fighter's partner (any other unit; healers too).
+    fn arena_partner_panel(&mut self, c: &Campaign, input: &mut Input, u: f32) -> PrepExit {
+        let (w, h) = (screen_width(), screen_height());
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.02, 0.06, 0.6));
+        let pw = (u * 38.0).min(w - u * 2.0);
+        let ph = (u * 19.0).min(h - u * 1.0);
+        let panel = Rect::new((w - pw) / 2.0, (h - ph) / 2.0, pw, ph);
+        window(panel, 0.98);
+        let me = &c.army[self.unit];
+        text_centered(&format!("Choose {}'s partner for 2 vs 2", me.name), panel.x + pw / 2.0, panel.y + u * 1.8, u * 0.95, ACCENT);
+        text_centered("Any unit can join, healers too. Each gladiator is matched to one of you.", panel.x + pw / 2.0, panel.y + u * 2.9, u * 0.62, DIM);
+        let others: Vec<usize> = (0..c.army.len()).filter(|&k| k != self.unit).collect();
+        let cols = 4usize;
+        let rows = others.len().div_ceil(cols).max(1);
+        let area = Rect::new(panel.x + u, panel.y + u * 3.6, pw - u * 2.0, ph - u * 7.0);
+        let cw = (area.w - u * 0.4 * (cols as f32 - 1.0)) / cols as f32;
+        let ch = ((area.h - u * 0.3 * (rows as f32 - 1.0)) / rows as f32).min(u * 2.6);
+        // Smaller text when many units share the panel.
+        let bu = (ch / 2.6 * u).min(u);
+        for (n, &k) in others.iter().enumerate() {
+            let r = Rect::new(area.x + (n % cols) as f32 * (cw + u * 0.4), area.y + (n / cols) as f32 * (ch + u * 0.3), cw, ch);
+            let un = &c.army[k];
+            if button(input, r, &format!("{}  Lv {} {}", un.name, un.level, un.class.name()), ButtonStyle::Normal, bu * 0.8) {
+                let seed = (macroquad::miniquad::date::now() * 1000.0) as u64;
+                self.arena_offer = Some((self.unit, Some(k), c.arena_team_offers(self.unit, k, seed), seed));
+                self.arena_pick = None;
+                self.arena_team_pick = false;
+            }
+        }
+        let back = Rect::new(panel.x + (pw - u * 10.0) / 2.0, panel.y + ph - u * 2.9, u * 10.0, (u * 2.1).floor());
+        if button(input, back, "Back", ButtonStyle::Normal, u) {
+            self.arena_team_pick = false;
+        }
+        PrepExit::Stay
+    }
+
     fn arena_choose(&mut self, c: &Campaign, input: &mut Input, u: f32) -> PrepExit {
-        let Some((idx, offers, _)) = self.arena_offer.clone() else { return PrepExit::Stay };
+        let Some((idx, partner, offers, _)) = self.arena_offer.clone() else { return PrepExit::Stay };
         let Some(me) = c.army.get(idx) else {
             self.arena_offer = None;
             return PrepExit::Stay;
@@ -1121,7 +1227,11 @@ impl PrepScreen {
         let panel = Rect::new((w - pw) / 2.0, (h - ph) / 2.0, pw, ph);
         window(panel, 0.98);
         let rank = crate::logic::unit::arena_rank(me.record.arena_wins);
-        text_centered(&format!("Choose {}'s opponent ({} rank, {} {})", me.name, crate::logic::unit::ARENA_RANKS[rank], me.record.arena_wins, if me.record.arena_wins == 1 { "win" } else { "wins" }), panel.x + pw / 2.0, panel.y + u * 1.8, u * 0.95, ACCENT);
+        let title = match partner.and_then(|p| c.army.get(p)) {
+            Some(p) => format!("Choose opponents for {} & {} ({} rank)", me.name, p.name, crate::logic::unit::ARENA_RANKS[rank]),
+            None => format!("Choose {}'s opponent ({} rank, {} {})", me.name, crate::logic::unit::ARENA_RANKS[rank], me.record.arena_wins, if me.record.arena_wins == 1 { "win" } else { "wins" }),
+        };
+        text_centered(&title, panel.x + pw / 2.0, panel.y + u * 1.8, u * 0.95, ACCENT);
         let gap = u * 0.8;
         let cw = (pw - u * 2.0 - gap * 2.0) / 3.0;
         let ch = ph - u * 6.4;
@@ -1131,23 +1241,29 @@ impl PrepScreen {
             draw_rectangle(card.x, card.y, card.w, card.h, Color::new(0.08, 0.1, 0.25, 0.9));
             draw_rectangle_lines(card.x, card.y, card.w, card.h, 3.0, tint);
             text_centered(o.label, card.x + cw / 2.0, card.y + u * 1.3, u * 0.95, tint);
-            let ps = (cw * 0.5).min(ch * 0.42);
-            gfx::draw_portrait_of("Gladiator", Some(UnitLook::of(&o.foe)), card.x + (cw - ps) / 2.0, card.y + u * 1.9, ps);
-            let mut y = card.y + u * 2.4 + ps + u * 0.6;
-            text_centered(&format!("Lv {} {}", o.foe.level, o.foe.class.name()), card.x + cw / 2.0, y, u * 0.72, INK);
-            y += u * 0.85;
-            if let Some(it) = o.foe.items.first() {
-                text_centered(it.id.info().name, card.x + cw / 2.0, y, u * 0.6, DIM);
-                y += u * 0.85;
+            // Only who and how much: weapon, stats and EXP stay a surprise until the bout.
+            let mut y;
+            if let Some(f2) = &o.foe2 {
+                // Two gladiators side by side, a line each below.
+                let ps = ((cw - u * 1.0) / 2.0).min(ch - u * 6.4);
+                let x0 = card.x + (cw - ps * 2.0 - u * 0.4) / 2.0;
+                gfx::draw_portrait_of("Gladiator", Some(UnitLook::of(&o.foe)), x0, card.y + u * 1.9, ps);
+                gfx::draw_portrait_of("Gladiator", Some(UnitLook::of(f2)), x0 + ps + u * 0.4, card.y + u * 1.9, ps);
+                y = card.y + u * 2.4 + ps + u * 0.6;
+                for f in [&o.foe, f2] {
+                    text_centered(&format!("Lv {} {}", f.level, f.class.name()), card.x + cw / 2.0, y, u * 0.66, INK);
+                    y += u * 0.85;
+                }
+                y += u * 0.15;
+            } else {
+                // Big portrait: the cards only carry level, class and bet below it.
+                let ps = (cw * 0.62).min(ch - u * 5.4);
+                gfx::draw_portrait_of("Gladiator", Some(UnitLook::of(&o.foe)), card.x + (cw - ps) / 2.0, card.y + u * 1.9, ps);
+                y = card.y + u * 2.4 + ps + u * 0.6;
+                text_centered(&format!("Lv {} {}", o.foe.level, o.foe.class.name()), card.x + cw / 2.0, y, u * 0.72, INK);
+                y += u * 1.0;
             }
-            let (atk, hit, avo, _) = crate::logic::combat::sheet(&o.foe);
-            let f = |v: Option<i32>| v.map_or("-".to_string(), |n| n.to_string());
-            text_centered(&format!("HP {}  Atk {}  Hit {}  Avo {}", o.foe.stats.hp, f(atk), f(hit), avo), card.x + cw / 2.0, y, u * 0.6, DIM);
-            y += u * 1.0;
             text_centered(&format!("Bet {} G  (win {} G)", o.bet, o.bet * 2), card.x + cw / 2.0, y, u * 0.68, ACCENT);
-            if o.label == "Easy" {
-                text_centered("Half EXP", card.x + cw / 2.0, y + u * 0.95, u * 0.6, GOOD);
-            }
             if input.tapped_in(card) {
                 self.arena_pick = Some(k);
             }
@@ -1161,8 +1277,11 @@ impl PrepScreen {
 
     /// The fighters face each other: our unit, the gladiator, the bet, Yes / No.
     fn arena_confirm(&mut self, c: &Campaign, input: &mut Input, u: f32) -> PrepExit {
-        let Some((idx, offers, seed)) = self.arena_offer.clone() else { return PrepExit::Stay };
+        let Some((idx, partner, offers, seed)) = self.arena_offer.clone() else { return PrepExit::Stay };
         let Some(offer) = self.arena_pick.and_then(|k| offers.get(k)).cloned() else { return PrepExit::Stay };
+        if let (Some(p), Some(_)) = (partner, &offer.foe2) {
+            return self.arena_confirm_team(c, input, u, idx, p, offer, seed);
+        }
         let foe = offer.foe.clone();
         let Some(me) = c.army.get(idx) else {
             self.arena_offer = None;
@@ -1214,7 +1333,71 @@ impl PrepScreen {
         if button(input, yes, &format!("Yes ({} G)", bet), if can { ButtonStyle::Primary } else { ButtonStyle::Disabled }, u) && can {
             self.arena_offer = None;
             self.arena_pick = None;
-            return PrepExit::Arena(idx, Box::new(foe), bet, seed, offer.label == "Easy");
+            let _ = foe;
+            return PrepExit::Arena(idx, None, Box::new(offer), seed);
+        }
+        PrepExit::Stay
+    }
+
+    /// 2 vs 2 face-off: our pair on the left, the two gladiators on the right, each
+    /// with portrait, level, HP, combat numbers and weapon; then the bet and Yes / No.
+    #[allow(clippy::too_many_arguments)]
+    fn arena_confirm_team(&mut self, c: &Campaign, input: &mut Input, u: f32, idx: usize, partner: usize, offer: crate::logic::campaign::ArenaOffer, seed: u64) -> PrepExit {
+        let (Some(me), Some(mate), Some(foe2)) = (c.army.get(idx), c.army.get(partner), offer.foe2.as_ref()) else {
+            self.arena_offer = None;
+            return PrepExit::Stay;
+        };
+        let (w, h) = (screen_width(), screen_height());
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.02, 0.06, 0.6));
+        let pw = (u * 38.0).min(w - u * 2.0);
+        let fixed = u * 3.0 + u * 4.6 + u * 2.6 + u * 4.0;
+        let ps = (h - u * 1.0 - fixed).min(pw * 0.17).max(u * 3.5);
+        let ph = (fixed + ps).min(h - u * 0.6);
+        let panel = Rect::new((w - pw) / 2.0, (h - ph) / 2.0, pw, ph);
+        window(panel, 0.98);
+        text_centered("Arena Bout - 2 vs 2", panel.x + pw / 2.0, panel.y + u * 1.9, u * 1.2, ACCENT);
+        let slot = pw / 4.0;
+        let fighters: [(&Unit, String, Color); 4] = [
+            (me, me.name.clone(), ALLY),
+            (mate, mate.name.clone(), ALLY),
+            (&offer.foe, format!("Gladiator ({})", offer.foe.class.name()), BAD),
+            (foe2, format!("Gladiator ({})", foe2.class.name()), BAD),
+        ];
+        for (k, (un, name, team)) in fighters.iter().enumerate() {
+            let cx = panel.x + slot * k as f32 + slot / 2.0;
+            let py = panel.y + u * 3.0;
+            gfx::draw_portrait_of(if k < 2 { &un.name } else { "Gladiator" }, Some(UnitLook::of(un)), cx - ps / 2.0, py, ps);
+            let mut y = py + ps + u * 1.0;
+            let fs = u * 0.75 * ((slot - u * 0.4) / text_w(name, u * 0.75).max(1.0)).min(1.0);
+            text_centered(name, cx, y, fs, *team);
+            y += u * 0.95;
+            text_centered(&format!("Lv {} {}  HP {}", un.level, un.class.name(), un.stats.hp), cx, y, u * 0.6, INK);
+            y += u * 0.85;
+            let (atk, hit, avo, crit) = crate::logic::combat::sheet(un);
+            let f = |v: Option<i32>| v.map_or("-".to_string(), |n| n.to_string());
+            text_centered(&format!("Atk {} Hit {} Avo {} Crt {}", f(atk), f(hit), avo, f(crit)), cx, y, u * 0.55, DIM);
+            y += u * 0.85;
+            let wpn = un.weapon().map(|wp| wp.name).or_else(|| un.items.first().map(|i| i.id.info().name)).unwrap_or("no weapon");
+            text_centered(wpn, cx, y, u * 0.58, DIM);
+        }
+        text_centered("VS", panel.x + pw / 2.0, panel.y + u * 3.0 + ps * 0.55, u * 1.6, ACCENT);
+        let bet = offer.bet;
+        let by = panel.y + u * 3.0 + ps + u * 4.6 + u * 0.9;
+        text_centered(&format!("Bet {} G. Win: {} G back plus a bonus reward. Lose: only the bet is lost.", bet, bet * 2), panel.x + pw / 2.0, by, u * 0.72, INK);
+        text_centered("You control both fighters. The bout is lost only if both go down.", panel.x + pw / 2.0, by + u * 1.1, u * 0.68, DIM);
+        let bw = (pw - u * 4.0) / 2.0;
+        let bh = (u * 2.2).floor();
+        let yes = Rect::new(panel.x + u * 1.5, panel.y + ph - bh - u * 1.0, bw, bh);
+        let no = Rect::new(panel.x + pw - u * 1.5 - bw, yes.y, bw, bh);
+        if button(input, no, "No", ButtonStyle::Normal, u) {
+            self.arena_pick = None;
+            return PrepExit::Stay;
+        }
+        let can = c.gold >= bet;
+        if button(input, yes, &format!("Yes ({} G)", bet), if can { ButtonStyle::Primary } else { ButtonStyle::Disabled }, u) && can {
+            self.arena_offer = None;
+            self.arena_pick = None;
+            return PrepExit::Arena(idx, Some(partner), Box::new(offer), seed);
         }
         PrepExit::Stay
     }
@@ -1287,15 +1470,21 @@ impl PrepScreen {
         window(col, 0.95);
         let bw = col.w - u * 2.0;
         let bh = (u * 2.3).floor();
-        let mut by = col.y + u * 1.2;
-        for (label, sell) in [("Buy", false), ("Sell", true)] {
-            let style = if self.selling == sell { ButtonStyle::Primary } else { ButtonStyle::Normal };
-            if button(input, Rect::new(col.x + u, by, bw, bh), label, style, u) {
-                self.selling = sell;
-                self.shop_item = 0;
-            }
-            by += bh + u * 0.5;
+        // Top: the army fund. Then one switch between buying and selling (the Buy / Sell
+        // action itself is the button under the list).
+        let fund = Rect::new(col.x + u * 0.6, col.y + u * 0.7, col.w - u * 1.2, u * 2.6);
+        gradient(fund, Color::new(0.16, 0.2, 0.5, 1.0), Color::new(0.08, 0.1, 0.3, 1.0));
+        draw_rectangle_lines(fund.x, fund.y, fund.w, fund.h, 2.0, Color::new(0.86, 0.72, 0.36, 1.0));
+        text("Army Fund", fund.x + u * 0.6, fund.y + u * 1.0, u * 0.7, DIM);
+        gfx::draw_coin(fund.x + u * 0.6, fund.y + u * 1.3, u * 1.1);
+        text_right(&format!("{} G", c.gold), fund.x + fund.w - u * 0.6, fund.y + u * 2.1, u * 1.0, ACCENT);
+        let mut by = fund.y + fund.h + u * 0.6;
+        let switch = if self.selling { "Buy items" } else { "Sell items" };
+        if button(input, Rect::new(col.x + u, by, bw, bh), switch, ButtonStyle::Normal, u) {
+            self.selling = !self.selling;
+            self.shop_item = 0;
         }
+        by += bh + u * 0.5;
         if button(input, Rect::new(col.x + u, by, bw, bh), "Back", ButtonStyle::Normal, u) {
             self.tab = Tab::Main;
             self.selling = false;
@@ -1322,19 +1511,13 @@ impl PrepScreen {
             text(&format!("Bag {}/{}", buyer.items.len(), MAX_ITEMS), col.x + u, by + u * 0.4, u * 0.75, INK);
             by += u * 1.0;
             for it in &buyer.items {
-                if by > col.y + col.h - u * 4.5 {
+                if by > col.y + col.h - u * 1.2 {
                     break;
                 }
                 text(&format!("  {}", it.label()), col.x + u, by + u * 0.4, u * 0.66, DIM);
                 by += u * 0.8;
             }
         }
-        let fund = Rect::new(col.x + u * 0.6, col.y + col.h - u * 3.2, col.w - u * 1.2, u * 2.6);
-        gradient(fund, Color::new(0.16, 0.2, 0.5, 1.0), Color::new(0.08, 0.1, 0.3, 1.0));
-        draw_rectangle_lines(fund.x, fund.y, fund.w, fund.h, 2.0, Color::new(0.86, 0.72, 0.36, 1.0));
-        text("Army Fund", fund.x + u * 0.6, fund.y + u * 1.0, u * 0.7, DIM);
-        gfx::draw_coin(fund.x + u * 0.6, fund.y + u * 1.3, u * 1.1);
-        text_right(&format!("{} G", c.gold), fund.x + fund.w - u * 0.6, fund.y + u * 2.1, u * 1.0, ACCENT);
 
         // Left: tabbed goods list.
         let lw = col.x - m * 2.0;
@@ -1602,4 +1785,34 @@ fn unit_sheet(un: &Unit, x: f32, mut y: f32, w: f32, u: f32, time: f32) -> f32 {
 /// Height of the right panel above its bottom button row.
 fn col_top_space(right: Rect, u: f32) -> f32 {
     right.h - u * 0.8 - (u * 2.1).floor() - (u * 0.4).floor() - u * 0.4
+}
+
+/// A floppy-disk icon (Save / Load) inside a square button.
+fn draw_disk_icon(r: Rect, u: f32) {
+    let s = r.w * 0.46;
+    let x = r.x + (r.w - s) / 2.0;
+    let y = r.y + (r.h - s) / 2.0 - u * 0.05;
+    let ink = Color::new(0.95, 0.92, 0.8, 1.0);
+    let dark = Color::new(0.1, 0.14, 0.4, 1.0);
+    draw_rectangle(x, y, s, s, ink);
+    draw_rectangle(x + s * 0.22, y, s * 0.5, s * 0.34, dark);
+    draw_rectangle(x + s * 0.52, y + s * 0.05, s * 0.12, s * 0.22, ink);
+    draw_rectangle(x + s * 0.16, y + s * 0.5, s * 0.68, s * 0.42, dark);
+    draw_triangle(vec2(x + s * 0.8, y), vec2(x + s, y), vec2(x + s, y + s * 0.2), dark);
+}
+
+/// A gear icon (Settings) inside a square button.
+fn draw_gear_icon(r: Rect, u: f32) {
+    let cx = r.x + r.w / 2.0;
+    let cy = r.y + r.h / 2.0 - u * 0.05;
+    let rad = r.w * 0.2;
+    let ink = Color::new(0.95, 0.92, 0.8, 1.0);
+    let dark = Color::new(0.1, 0.14, 0.4, 1.0);
+    for k in 0..8 {
+        let a = k as f32 * std::f32::consts::PI / 4.0;
+        let t = rad * 0.55;
+        draw_rectangle_ex(cx + a.cos() * rad * 1.15, cy + a.sin() * rad * 1.15, t, t, DrawRectangleParams { rotation: a, offset: vec2(0.5, 0.5), color: ink });
+    }
+    draw_circle(cx, cy, rad, ink);
+    draw_circle(cx, cy, rad * 0.42, dark);
 }

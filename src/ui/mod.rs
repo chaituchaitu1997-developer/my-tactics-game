@@ -46,6 +46,8 @@ enum TitleView {
     Help,
     Achievements,
     ConfirmNew,
+    /// Test build only: pick any chapter to start at.
+    ChapterSelect,
 }
 
 pub struct App {
@@ -206,24 +208,10 @@ impl App {
                         let tutorial = c.chapter == 0 && c.ng_plus == 0 && !self.profile.tutorial_done;
                         Some(Screen::Battle(Box::new(BattleScreen::new(c.battle(seed()), Some(c.chapter), c.battle_scenes).with_tutorial(tutorial, self.profile.tips_seen.clone()))))
                     }
-                    PrepExit::Skirmish => match c.start_skirmish(seed()) {
-                        Some(b) => {
-                            storage::save(c);
-                            Some(Screen::Battle(Box::new(BattleScreen::new(b, None, c.battle_scenes))))
-                        }
-                        None => None,
-                    },
-                    PrepExit::Arena(idx, foe, bet, seed, easy) => match c.start_arena(idx, *foe, bet, seed, easy) {
+                    PrepExit::Arena(idx, partner, offer, seed) => match c.start_bout_from(idx, partner, *offer, seed) {
                         Some(b) => {
                             storage::save(c);
                             Some(Screen::Battle(Box::new(BattleScreen::new(b, None, c.battle_scenes).into_arena(c.arena_pending.as_ref().map_or(0, |a| a.bet)))))
-                        }
-                        None => None,
-                    },
-                    PrepExit::Daily => match c.start_daily(storage::today()) {
-                        Some(b) => {
-                            storage::save(c);
-                            Some(Screen::Battle(Box::new(BattleScreen::new(b, None, c.battle_scenes))))
                         }
                         None => None,
                     },
@@ -318,22 +306,34 @@ impl App {
                     self.profile.steals += st.steals;
                     self.profile.promotions += st.promotions;
                     if b.is_skirmish() && c.arena_pending.is_some() {
-                        let fighter = c.arena_pending.as_ref().map(|a| a.name.clone()).unwrap_or_default();
+                        let team = c.arena_pending.as_ref().is_some_and(|a| a.partner.is_some());
                         let pay = c.finish_arena(b.battle(), true);
                         self.profile.arena_wins += 1;
+                        if team {
+                            // Counts toward "Seasoned Veterans" (5 team bouts won).
+                            self.profile.skirmish_wins += 1;
+                        }
                         storage::save(c);
                         self.saved = Some(c.clone());
                         storage::save_profile(&self.profile);
+                        let a_an = |name: &str| if name.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" };
+                        let mut lines: Vec<String> = pay
+                            .prizes
+                            .iter()
+                            .map(|p| match p.item {
+                                Some(it) => format!("{} reached {} rank: won {} {}!", p.name, p.rank, a_an(it.info().name), it.info().name),
+                                None => format!("{} reached {} rank: prize paid in gold!", p.name, p.rank),
+                            })
+                            .collect();
+                        match pay.bonus {
+                            Some(crate::logic::battle::Reward::Gold(g)) => lines.push(format!("Team win bonus: {} G!", g)),
+                            Some(crate::logic::battle::Reward::Item(it)) => lines.push(format!("Team win bonus: {} {}!", a_an(it.info().name), it.info().name)),
+                            Some(crate::logic::battle::Reward::Repair) => lines.push("Team win bonus: weapons repaired!".to_string()),
+                            None => {}
+                        }
                         let mut prep = PrepScreen::new();
-                        if let Some(rank) = pay.rank {
-                            match pay.reward {
-                                Some(it) => {
-                                    let name = it.info().name;
-                                    let article = if name.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" };
-                                    prep.say(format!("{} reached {} rank: won {} {}!", fighter, rank, article, name))
-                                }
-                                None => prep.say(format!("{} reached {} rank: prize paid in gold!", fighter, rank)),
-                            }
+                        if !lines.is_empty() {
+                            prep.say(lines.join("  "));
                         }
                         Some(Screen::Prep(Box::new(prep)))
                     } else if b.is_skirmish() {
@@ -806,6 +806,46 @@ impl App {
                 }
                 return None;
             }
+            TitleView::ChapterSelect => {
+                // Test build: every chapter, four per row, as "N. Title".
+                let n = crate::logic::campaign::CHAPTER_COUNT;
+                let cols = 4usize;
+                let rows = n.div_ceil(cols);
+                let gw = (w - u * 2.0).min(u * 44.0);
+                let top = u * 3.2;
+                draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.02, 0.06, 0.72));
+                text_centered("Test: Chapter Select", cx, u * 1.6, u * 1.1, ACCENT);
+                text_centered(&format!("Starts a new game at that chapter's camp ({} Mode, Permadeath {}). Replaces the autosave.", self.difficulty.name(), if self.permadeath { "ON" } else { "OFF" }), cx, u * 2.55, u * 0.6, INK);
+                let back_h = (u * 1.9).floor();
+                let gapc = u * 0.3;
+                let cw = (gw - gapc * (cols as f32 - 1.0)) / cols as f32;
+                let ch = ((h - top - back_h - u * 1.4 - gapc * (rows as f32 - 1.0)) / rows as f32).min(u * 2.0).floor();
+                let labels: Vec<String> = (0..n).map(|k| format!("{}. {}", k + 1, chapter(k).title)).collect();
+                let refs: Vec<&str> = labels.iter().map(|l| l.as_str()).collect();
+                let fs = fit_size(&refs, cw, u * (ch / (u * 2.0)).min(1.0));
+                let gx = cx - gw / 2.0;
+                let mut pick = None;
+                for (k, label) in labels.iter().enumerate() {
+                    let r = Rect::new(gx + (k % cols) as f32 * (cw + gapc), top + (k / cols) as f32 * (ch + gapc), cw, ch);
+                    if button_sized(&mut input, r, label, ButtonStyle::Normal, fs) {
+                        pick = Some(k);
+                    }
+                }
+                let by = top + rows as f32 * (ch + gapc) + u * 0.3;
+                if button(&mut input, Rect::new(cx - u * 5.0, by, u * 10.0, back_h), "Back", ButtonStyle::Normal, u) {
+                    self.view = TitleView::Main;
+                }
+                if let Some(k) = pick {
+                    self.view = TitleView::Main;
+                    let c = Campaign::test_start(k, self.permadeath, self.difficulty);
+                    storage::save(&c);
+                    self.saved = Some(c.clone());
+                    let s = Self::intro_story(&c);
+                    self.campaign = Some(c);
+                    return Some(s);
+                }
+                return None;
+            }
             TitleView::Main => {}
         }
 
@@ -898,6 +938,13 @@ impl App {
         let ls = if any_slot { ButtonStyle::Normal } else { ButtonStyle::Disabled };
         if button_sized(&mut input, Rect::new(bx + half + gap, y, half, bh), "Load Game", ls, ts) && any_slot {
             self.title_saves = Some(saves::SaveMenu::new(saves::SaveMode::Load, false, false));
+        }
+        if crate::logic::campaign::TEST_BUILD {
+            y += bh + gap;
+            if button_sized(&mut input, Rect::new(bx, y, full, bh), "Test: Chapter Select", ButtonStyle::Danger, ts) {
+                self.view = TitleView::ChapterSelect;
+            }
+            text("TEST BUILD", u * 0.6, u * 1.2, u * 0.8, rgb(255, 120, 90));
         }
         next
     }

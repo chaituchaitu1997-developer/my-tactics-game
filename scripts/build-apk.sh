@@ -5,9 +5,17 @@
 #   ./scripts/build-apk.sh            # build only
 #   ./scripts/build-apk.sh --install  # build, then install on a USB-connected phone via adb
 #   ./scripts/build-apk.sh --emulator # also include x86_64, for the Android emulator (bigger APK)
+#   ./scripts/build-apk.sh --test     # the Test APK: "Emberfall Test" (own app id and saves),
+#                                     # every facility open + Chapter Select -> dist/emberfall-test.apk
 set -euo pipefail
 EMULATOR=0
-for a in "$@"; do [[ "$a" == "--emulator" ]] && EMULATOR=1; done
+TESTBUILD=0
+for a in "$@"; do
+  [[ "$a" == "--emulator" ]] && EMULATOR=1
+  [[ "$a" == "--test" ]] && TESTBUILD=1
+done
+OUT=dist/emberfall.apk
+[[ $TESTBUILD == 1 ]] && OUT=dist/emberfall-test.apk
 cd "$(dirname "$0")/.."
 
 if ! command -v docker >/dev/null; then
@@ -19,6 +27,7 @@ fi
 
 docker run --rm --platform linux/amd64 \
   -e EMBERFALL_APK_EMULATOR=$EMULATOR \
+  -e EMBERFALL_APK_TEST=$TESTBUILD \
   -v "$PWD":/root/src -w /root/src \
   -v emberfall-cargo-registry:/root/.cargo/registry \
   -v emberfall-cargo-registry:/usr/local/cargo/registry \
@@ -28,9 +37,9 @@ docker run --rm --platform linux/amd64 \
   notfl3/cargo-apk \
   bash scripts/apk-in-container.sh
 
-echo "APK: dist/emberfall.apk"
+echo "APK: $OUT"
 
 if [[ " $* " == *" --install "* ]]; then
   ADB=$(command -v adb || echo "$HOME/Library/Android/sdk/platform-tools/adb")
-  "$ADB" install -r dist/emberfall.apk
+  "$ADB" install -r "$OUT"
 fi

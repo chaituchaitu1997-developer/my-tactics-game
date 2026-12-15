@@ -6,7 +6,9 @@ fn path() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "android")]
     {
         // App-private internal storage; no permissions needed.
-        Some(std::path::PathBuf::from("/data/data/com.tactics.emberfall/files/save.json"))
+        // The Test APK has its own app id (and so its own saves).
+        let pkg = if cfg!(feature = "test-build") { "com.tactics.test.emberfall" } else { "com.tactics.emberfall" };
+        Some(std::path::PathBuf::from(format!("/data/data/{}/files/save.json", pkg)))
     }
     #[cfg(not(target_os = "android"))]
     {

@@ -647,12 +647,13 @@ impl Battle {
     }
 
     /// Chance (%) that `thief` takes item `idx` from `target`: 40 + Skill + 4 per point of
-    /// Speed over the target (minus below it), halved against bosses, 10-95. The equipped
-    /// weapon is held tight: half that, 5-60.
+    /// Speed over the target (minus below it), plus the steal bonuses (see `steal_bonus`),
+    /// halved against bosses, 10-95. The equipped weapon is held tight: half that, 5-60.
     pub fn steal_chance(&self, thief: usize, target: usize, idx: usize) -> i32 {
         let th = &self.units[thief];
         let t = &self.units[target];
-        let mut c = 40 + th.stats.skl + 4 * (th.stats.spd - t.stats.spd);
+        let (wounded, level) = self.steal_bonus(thief, target);
+        let mut c = 40 + th.stats.skl + 4 * (th.stats.spd - t.stats.spd) + wounded + level;
         if t.is_boss {
             c /= 2;
         }
@@ -661,6 +662,18 @@ impl Battle {
         } else {
             c.clamp(10, 95)
         }
+    }
+
+    /// Extra steal chance (before the boss halving): (wounded, level). A hurt target is
+    /// easier to rob: + half the percentage of HP it has lost (half HP +25). A weaker one
+    /// too: +3 per effective level the thief is above it, up to +30 (no penalty below).
+    pub fn steal_bonus(&self, thief: usize, target: usize) -> (i32, i32) {
+        let th = &self.units[thief];
+        let t = &self.units[target];
+        let max = t.stats.hp.max(1);
+        let wounded = (max - t.hp.clamp(0, max)) * 50 / max;
+        let level = (3 * (th.effective_level() - t.effective_level())).clamp(0, 30);
+        (wounded, level)
     }
 
     /// Adjacent allies that `id` can trade items with (either side has something to pass).
@@ -882,6 +895,10 @@ impl Battle {
         if self.units.iter().any(|u| u.is_lord && !u.alive) {
             return Outcome::Defeat;
         }
+        // With no lord on the field (a 2-vs-2 arena bout), the side is lost when no one is left.
+        if self.units.iter().any(|u| u.team == Team::Player) && !self.units.iter().any(|u| u.team == Team::Player && u.alive) {
+            return Outcome::Defeat;
+        }
         let routed = self.enemies_left() == 0;
         let won = match self.objective {
             Objective::Rout => routed,
@@ -898,6 +915,7 @@ impl Battle {
 
     pub fn objective_text(&self) -> String {
         match self.objective {
+            Objective::Rout if self.arena => format!("Defeat the gladiators ({} left)", self.enemies_left()),
             Objective::Rout => format!("Rout the enemy ({} left)", self.enemies_left()),
             Objective::Boss => format!("Defeat {}", self.boss_name().unwrap_or("the commander")),
             Objective::Seize(_) => "Seize the throne".to_string(),
@@ -1296,6 +1314,42 @@ mod tests {
         // Partner far away: no bonus.
         bt.units[1].pos = Pos::new(7, 7);
         assert_eq!(bt.support_bonus(0, Pos::new(0, 0)), Bonus::default());
+    }
+
+    #[test]
+    fn stealing_is_easier_from_wounded_and_weaker_foes() {
+        let map = Map::from_rows(&["...."]);
+        let mut thief = Unit::generic("Pip", Class::Thief, Team::Player, 8, &[ItemId::IronSword], Pos::new(0, 0));
+        thief.stats.skl = 10;
+        thief.stats.spd = 12;
+        let mut foe = Unit::generic("F", Class::Fighter, Team::Enemy, 5, &[ItemId::IronAxe, ItemId::Vulnerary], Pos::new(1, 0));
+        foe.stats.spd = 8;
+        foe.stats.hp = 30;
+        foe.hp = 30;
+        let mut b = Battle::new(map, vec![thief, foe], 1, true);
+        // 40 + 10 + 4*4 = 66, +9 for three levels up.
+        assert_eq!(b.steal_bonus(0, 1), (0, 9));
+        assert_eq!(b.steal_chance(0, 1, 1), 75);
+        assert_eq!(b.steal_chance(0, 1, 0), 37, "weapon in hand: half");
+        b.units[1].hp = 15;
+        assert_eq!(b.steal_bonus(0, 1), (25, 9), "half HP: +25");
+        assert_eq!(b.steal_chance(0, 1, 1), 95, "capped");
+        assert_eq!(b.steal_chance(0, 1, 0), 50);
+        b.units[1].hp = 6;
+        assert_eq!(b.steal_bonus(0, 1).0, 40, "20% HP: +40");
+        assert_eq!(b.steal_chance(0, 1, 0), 57);
+        // Bosses: the bonuses count, then everything is halved.
+        b.units[1].hp = 15;
+        b.units[1].is_boss = true;
+        assert_eq!(b.steal_chance(0, 1, 1), 50);
+        assert_eq!(b.steal_chance(0, 1, 0), 25);
+        // A stronger target gives no level bonus and no penalty; a big gap caps at +30.
+        b.units[1].is_boss = false;
+        b.units[1].level = 12;
+        assert_eq!(b.steal_bonus(0, 1).1, 0);
+        b.units[1].level = 1;
+        b.units[0].level = 20;
+        assert_eq!(b.steal_bonus(0, 1).1, 30);
     }
 
     #[test]

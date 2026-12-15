@@ -224,6 +224,11 @@ def place(p, k, fw, fh, fx_frac):
     if g.width <= fw - 4:
         x = min(max(x, 2), fw - 2 - g.width)
     y = round(fh - 4 - bot * k)
+    # Same for the bottom: a blade or glow hanging below the feet (leaps, crits) lifts
+    # the pose just enough to stay inside the frame.
+    rows = np.nonzero((ga[..., 3] > 0).any(1))[0]
+    if len(rows):
+        y = min(y, fh - 2 - int(rows.max()))
     canvas.paste(g, (x, y), g)
     return canvas
 

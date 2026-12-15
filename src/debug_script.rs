@@ -262,3 +262,59 @@ pub async fn render_extra_maps(dir: &str) {
         next_frame().await;
     }
 }
+
+/// `EMBERFALL_CLASS_MAP=<file.png>`: draws chapter 1's terrain at the normal in-game zoom
+/// with every class standing on it (base class on top, its promotion right below;
+/// player rows first, then enemy rows), so their sizes can be compared on a real map.
+pub async fn render_class_map(path: &str) {
+    use crate::logic::campaign::{Campaign, Difficulty};
+    use crate::logic::items::ItemId;
+    use crate::logic::unit::{Class, Team, WeaponKind};
+    use crate::ui::gfx::{self, UnitLook};
+    let cols: [(Option<Class>, Class); 15] = [
+        (Some(Class::Lord), Class::Highlord), (Some(Class::Mercenary), Class::Hero), (Some(Class::Lancer), Class::Halberdier),
+        (Some(Class::Soldier), Class::Halberdier), (Some(Class::Fighter), Class::Warrior), (Some(Class::Brigand), Class::Warrior),
+        (Some(Class::Knight), Class::General), (Some(Class::Archer), Class::Sniper), (Some(Class::Mage), Class::Sage),
+        (Some(Class::Cleric), Class::Bishop), (Some(Class::Cavalier), Class::Paladin), (Some(Class::PegasusKnight), Class::FalconKnight),
+        (Some(Class::Thief), Class::Rogue), (None, Class::Warlord), (None, Class::Sorcerer),
+    ];
+    let mut c = Campaign::new_with(false, Difficulty::Normal);
+    c.chapter = 0;
+    c.begin_chapter();
+    let b = c.battle(1);
+    gfx::set_biome(b.biome);
+    let (mw, mh) = (b.map.width, b.map.height);
+    // Same tile size as the battle screen's default zoom in landscape (11 rows visible).
+    let tile = (screen_height() / 11.0).floor();
+    let (vc, vr) = ((screen_width() / tile).ceil() as i32, 11);
+    let item = |k: Class| match k.info().kinds.first() {
+        Some(WeaponKind::Lance) => ItemId::IronLance,
+        Some(WeaponKind::Axe) => ItemId::IronAxe,
+        Some(WeaponKind::Bow) => ItemId::ShortBow,
+        Some(WeaponKind::Magic) => ItemId::Ember,
+        Some(WeaponKind::Staff) => ItemId::Mend,
+        _ => ItemId::IronSword,
+    };
+    let x0 = ((vc - cols.len() as i32) / 2).max(0);
+    let draw = || {
+        clear_background(Color::from_rgba(16, 16, 30, 255));
+        gfx::draw_terrain_map(vc, vr, (0, 0, vc - 1, vr - 1), |x, y| if [1, 3, 6, 8].contains(&y) { crate::logic::terrain::Terrain::Plains } else { b.map.at(crate::logic::Pos::new(x.rem_euclid(mw), y.rem_euclid(mh))) }, |x, y| Rect::new(x as f32 * tile, y as f32 * tile, tile, tile), |_, _| false, 0.0);
+        for (team, r0) in [(Team::Player, 1), (Team::Enemy, 6)] {
+            for (i, (base, promo)) in cols.iter().enumerate() {
+                let x = (x0 + i as i32) as f32 * tile;
+                for (k, row) in [(*base, r0), (Some(*promo), r0 + 2)] {
+                    if let Some(k) = k.filter(|k| !(*k == Class::Lord && team == Team::Enemy)) {
+                        let u = crate::logic::unit::Unit::generic(if k == Class::Lord && team == Team::Player { "Kael" } else { "x" }, k, team, 5, &[item(k)], crate::logic::Pos::new(0, 0));
+                        gfx::draw_unit(UnitLook::of(&u), x, row as f32 * tile, tile, false, 1.0, false);
+                    }
+                }
+            }
+        }
+    };
+    for _ in 0..3 {
+        draw();
+        next_frame().await;
+    }
+    draw();
+    get_screen_data().export_png(path);
+}

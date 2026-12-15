@@ -228,7 +228,19 @@ pub fn sell_price(it: &Item) -> i32 {
 
 /// Armory stock, unlocked in tiers as the story goes on (`chapter` is 0-based:
 /// the camp before chapter `chapter + 1`). Master Seals are sold once Chapter 15 is cleared.
+/// What the shop sells at the camp of `chapter`. The Test build follows the story stock
+/// in Chapters 1-4, then sells everything (the last chapter's stock, Master Seals
+/// included) from the Chapter 5 camp on.
 pub fn shop_for(chapter: usize) -> Vec<ItemId> {
+    let full = cfg!(feature = "test-build") && chapter >= TEST_FULL_SHOP_FROM;
+    shop_stock(if full { usize::MAX } else { chapter })
+}
+
+/// Test build: the camp (0-based chapter) from which the shop sells everything.
+pub const TEST_FULL_SHOP_FROM: usize = 4;
+
+/// The story's shop stock for the camp of `chapter` (grows in tiers, never shrinks).
+pub fn shop_stock(chapter: usize) -> Vec<ItemId> {
     use ItemId::*;
     let mut v = vec![Vulnerary, IronSword, IronLance, Javelin, IronAxe, HandAxe, ShortBow, Ember, Mend];
     if chapter >= 2 {
@@ -325,7 +337,10 @@ mod tests {
             let n = shop.iter().filter(|i| i.weapon().is_some_and(|w| w.element == el)).count();
             assert_eq!(n, 3, "{:?}: three tiers on sale", el);
         }
-        assert!(!shop_for(14).contains(&ItemId::MasterSeal) && shop_for(15).contains(&ItemId::MasterSeal));
+        assert!(!shop_stock(14).contains(&ItemId::MasterSeal) && shop_stock(15).contains(&ItemId::MasterSeal));
+        // The Test build follows the story stock up to Chapter 4, then sells everything.
+        assert_eq!(shop_for(3), shop_stock(3));
+        assert_eq!(shop_for(TEST_FULL_SHOP_FROM) == shop_stock(usize::MAX), cfg!(feature = "test-build"));
         assert_eq!(shop_price(ItemId::MasterSeal), 10_000);
         assert_eq!(sell_price(&Item::new(ItemId::MasterSeal)), 5_000);
         assert_eq!(sell_price(&Item::new(ItemId::IronSword)), 230);

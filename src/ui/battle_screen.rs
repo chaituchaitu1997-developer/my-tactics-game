@@ -197,6 +197,8 @@ pub struct BattleScreen {
     objectives_open: bool,
     /// Menu > Back to Title is asking "are you sure?".
     title_confirm: bool,
+    /// Arena: the "Give up the bout?" panel is open.
+    give_up_confirm: bool,
     /// Steal: (target, choice) = which of `steal_options` the thief goes for.
     steal_pick: (usize, usize),
     /// An arena bout (one fighter each side; losing only costs the bet).
@@ -326,6 +328,7 @@ impl BattleScreen {
             saves: None,
             objectives_open: false,
             title_confirm: false,
+            give_up_confirm: false,
             steal_pick: (usize::MAX, 0),
             arena: false,
             warned_villages: Vec::new(),
@@ -501,6 +504,36 @@ impl BattleScreen {
         BattleExit::Stay
     }
 
+    /// Arena: "Give up the bout?" with Yes / No. Yes counts as a loss (the bet stays
+    /// lost) and goes back to camp.
+    fn give_up_panel(&mut self, input: &mut Input) -> BattleExit {
+        let (w, h) = (screen_width(), screen_height());
+        let u = ui_unit();
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.03, 0.1, 0.7));
+        let pw = (u * 24.0).min(w - u * 2.0);
+        let body = wrap(&format!("You lose your {} G bet and go back to camp. {} any EXP earned so far.", self.arena_bet, if self.b.units.iter().filter(|u| u.team == Team::Player).count() > 1 { "Your fighters keep" } else { "Your fighter keeps" }), pw - u * 2.4, u * 0.75);
+        let ph = u * 7.4 + body.len() as f32 * u * 1.0;
+        let panel = Rect::new((w - pw) / 2.0, (h - ph) / 2.0, pw, ph);
+        window(panel, 0.98);
+        text("Give up the bout?", panel.x + u * 1.2, panel.y + u * 1.9, u, ACCENT);
+        let mut y = panel.y + u * 3.3;
+        for l in body {
+            text(&l, panel.x + u * 1.2, y, u * 0.75, INK);
+            y += u * 1.0;
+        }
+        let bw = (pw - u * 3.4) / 2.0;
+        let bh = (u * 2.0).floor();
+        let by = panel.y + panel.h - bh - u * 1.0;
+        if button(input, Rect::new(panel.x + u * 1.2, by, bw, bh), "No", ButtonStyle::Normal, u * 0.9) {
+            self.give_up_confirm = false;
+        }
+        if button(input, Rect::new(panel.x + panel.w - u * 1.2 - bw, by, bw, bh), "Give Up", ButtonStyle::Danger, u * 0.9) {
+            self.give_up_confirm = false;
+            return BattleExit::Camp;
+        }
+        BattleExit::Stay
+    }
+
     fn objectives_panel(&mut self, input: &mut Input) {
         use crate::logic::campaign::GoalState;
         let (w, h) = (screen_width(), screen_height());
@@ -525,7 +558,7 @@ impl BattleScreen {
         let ph = u * 4.6 + rows.iter().map(|r| r.1 * 1.35).sum::<f32>();
         let panel = Rect::new((w - pw) / 2.0, ((h - ph) / 2.0).max(u * 0.4), pw, ph.min(h - u * 0.8));
         window(panel, 0.98);
-        let title = if self.skirmish { "Skirmish".to_string() } else { format!("Chapter {}: {}", self.chapter + 1, self.title) };
+        let title = if self.arena { "The Arena".to_string() } else if self.skirmish { "Skirmish".to_string() } else { format!("Chapter {}: {}", self.chapter + 1, self.title) };
         text(&title, panel.x + u * 1.2, panel.y + u * 1.9, u, ACCENT);
         let mut y = panel.y + u * 3.4;
         for (t, size, c) in rows {
@@ -582,7 +615,7 @@ impl BattleScreen {
             if let Fx::Card { top, title, sub } = fx {
                 *top = "ARENA".into();
                 *title = "The Arena".into();
-                *sub = "Defeat the gladiator".into();
+                *sub = if self.b.units.iter().filter(|u| u.team == Team::Enemy).count() > 1 { "Defeat both gladiators".into() } else { "Defeat the gladiator".into() };
             }
         }
         self
@@ -672,6 +705,9 @@ impl BattleScreen {
         if self.objectives_open {
             self.objectives_panel(&mut input);
             return BattleExit::Stay;
+        }
+        if self.give_up_confirm {
+            return self.give_up_panel(&mut input);
         }
         if self.title_confirm {
             return self.title_confirm_panel(&mut input);
@@ -1149,7 +1185,7 @@ impl BattleScreen {
             let un = &self.b.units[d];
             // In the arena nobody dies: the loser yields.
             let line = if self.arena {
-                Some(if un.team == Team::Player { "Enough... I yield. You win this bout." } else { "I yield! The crowd is yours." })
+                Some(if un.team == Team::Player { if un.is_lord { "Enough... I yield. You win this bout." } else { "I yield! It's up to you now." } } else { "I yield! The crowd is yours." })
             } else {
                 crate::logic::campaign::last_words(&un.name, un.team, un.is_boss, self.b.permadeath)
             };
@@ -1563,7 +1599,13 @@ impl BattleScreen {
             y += bh + u * 0.35;
             let waiting: Vec<usize> = self.b.living(Team::Player).filter(|&i| !self.b.units[i].done && !self.b.units[i].carried).collect();
             let st = if waiting.is_empty() { ButtonStyle::Disabled } else { ButtonStyle::Normal };
-            if button(input, Rect::new(x, y, bw, bh), "Next Unit", st, u * 0.9) && !waiting.is_empty() {
+            if self.arena {
+                // One fighter, so no Next Unit: a way out instead.
+                if button(input, Rect::new(x, y, bw, bh), "Give Up", ButtonStyle::Normal, u * 0.9) {
+                    self.tools_open = false;
+                    self.give_up_confirm = true;
+                }
+            } else if button(input, Rect::new(x, y, bw, bh), "Next Unit", st, u * 0.9) && !waiting.is_empty() {
                 let id = match self.next_pick {
                     Some(last) => waiting.iter().copied().find(|&i| i > last).unwrap_or(waiting[0]),
                     None => waiting[0],
@@ -1593,9 +1635,12 @@ impl BattleScreen {
                     self.tools_open = false;
                     self.objectives_open = true;
                 }
-                y += bh + u * 0.35;
-                if button(input, Rect::new(x, y, bw, bh), "Save / Load", ButtonStyle::Normal, u * 0.9) {
-                    self.open_saves();
+                // Not offered in an arena bout: it is a single fight, settled on the spot.
+                if !self.arena {
+                    y += bh + u * 0.35;
+                    if button(input, Rect::new(x, y, bw, bh), "Save / Load", ButtonStyle::Normal, u * 0.9) {
+                        self.open_saves();
+                    }
                 }
                 y += bh + u * 0.35;
                 if button(input, Rect::new(x, y, bw, bh), "Settings", ButtonStyle::Normal, u * 0.9) {
@@ -1820,6 +1865,18 @@ impl BattleScreen {
                             text_centered(&format!("from {}", tu.name), inner.x + inner.w / 2.0, y + u * 2.6, u * 0.75, DIM);
                             let ch = self.b.steal_chance(*unit, *t, i);
                             text_centered(&format!("Chance {}%", ch), inner.x + inner.w / 2.0, y + u * 3.9, u * 0.95, ACCENT);
+                            // Why it is higher: the wounded and level bonuses (before the boss halving).
+                            let (wb, lb) = self.b.steal_bonus(*unit, *t);
+                            let mut why = Vec::new();
+                            if wb > 0 {
+                                why.push(format!("+{} wounded", wb));
+                            }
+                            if lb > 0 {
+                                why.push(format!("+{} level", lb));
+                            }
+                            if !why.is_empty() {
+                                text_centered(&why.join(", "), inner.x + inner.w / 2.0, y + u * 4.9, u * 0.62, GOOD);
+                            }
                         }
                     }
                     TargetKind::Rescue => {
@@ -1905,7 +1962,7 @@ impl BattleScreen {
                     self.show_danger = !self.show_danger;
                     self.danger = None;
                 }
-                if button(input, col.next(), "Save / Load", ButtonStyle::Normal, u) {
+                if !self.arena && button(input, col.next(), "Save / Load", ButtonStyle::Normal, u) {
                     self.open_saves();
                 }
                 if button(input, col.next(), "End Turn", ButtonStyle::Danger, u) {
@@ -3154,7 +3211,9 @@ impl BattleScreen {
             format!("{} - {} {}", self.title, self.b.turn, if self.b.turn == 1 { "turn" } else { "turns" })
         } else {
             let lord = self.b.units.iter().find(|u| u.is_lord).map(|u| u.name.as_str()).unwrap_or("The lord");
-            if self.arena {
+            if self.arena && !self.b.units.iter().any(|u| u.is_lord) {
+                "Your fighters are helped from the arena floor.".to_string()
+            } else if self.arena {
                 format!("{} is helped from the arena floor.", lord)
             } else {
                 format!("{} has fallen.", lord)

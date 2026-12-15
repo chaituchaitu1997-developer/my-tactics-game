@@ -28,6 +28,16 @@ sed -i "s/^version = 4$/version = 3/" Cargo.lock
 if [ "${EMBERFALL_APK_EMULATOR:-0}" = 1 ]; then
   sed -i 's/^build_targets = \[\(.*\)\]$/build_targets = [\1, "x86_64-linux-android"]/' Cargo.toml
 fi
+# Test APK: its own app id and name (installs next to the Real one, separate saves), and
+# the test-build feature (every facility open, Chapter Select).
+OUT=dist/emberfall.apk
+if [ "${EMBERFALL_APK_TEST:-0}" = 1 ]; then
+  sed -i 's/^package_name = "com.tactics.emberfall"$/package_name = "com.tactics.test.emberfall"/' Cargo.toml
+  sed -i 's/^label = "Emberfall Tactics"$/label = "Emberfall Test"/' Cargo.toml
+  sed -i 's/^test-build = \[\]$/test-build = []\ndefault = ["test-build"]/' Cargo.toml
+  grep -q 'default = \["test-build"\]' Cargo.toml && grep -q 'com.tactics.test.emberfall' Cargo.toml || { echo "Test APK: Cargo.toml edit failed" >&2; cp /tmp/Cargo.toml.orig Cargo.toml; cp /tmp/Cargo.lock.orig Cargo.lock; exit 1; }
+  OUT=dist/emberfall-test.apk
+fi
 status=0
 cargo +stable quad-apk build --release || status=$?
 cp /tmp/Cargo.lock.orig Cargo.lock
@@ -41,5 +51,5 @@ mkdir -p dist
 "$SIGNER" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android \
   --ks-key-alias androiddebugkey \
   --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
-  --out dist/emberfall.apk "$APK"
-"$SIGNER" verify -v dist/emberfall.apk | grep -E "Verified using v[123]"
+  --out "$OUT" "$APK"
+"$SIGNER" verify -v "$OUT" | grep -E "Verified using v[123]"

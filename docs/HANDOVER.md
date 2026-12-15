@@ -5,7 +5,7 @@ Written 1 Dec 2026, for an agent or developer taking over this project. Read thi
 ## 1. What it is
 
 **Emberfall Tactics** is an original 2D pixel-art tactics RPG: grid battles, turn-based, with a close-up fight scene.
-- **Content:** a 24-chapter story campaign, plus Skirmish, a Daily Challenge, an Arena, supports, a shop, forge and hiring.
+- **Content:** a 24-chapter story campaign, plus an Arena (1 vs 1 and 2 vs 2), supports, a shop, forge and hiring. (Skirmish and Daily Challenge were retired 15 Dec; their code stays for old saves and map export.)
 - **Platforms:** **Android first** (phones), plus a web (WebAssembly) build for quick testing and a desktop build for development.
 - **Stack:** Rust with macroquad 0.4 (miniquad is vendored in `vendor/`), serde for saves. No game engine, and everything is drawn by code except the image assets in `assets/`.
 
@@ -57,7 +57,8 @@ Written 1 Dec 2026, for an agent or developer taking over this project. Read thi
 ## 4. Commands
 
 ```sh
-cargo test                      # 144 tests, must pass
+cargo test                      # 158 tests, must pass
+cargo test --features test-build --target-dir target/test-build   # same tests for the Test build
 cargo clippy                    # must be clean (ignore the vendored miniquad warning)
 cargo run                       # desktop build
 
@@ -65,14 +66,19 @@ cargo run                       # desktop build
 EMBERFALL_SIM_RUNS=20 EMBERFALL_SIM_DIFF=normal EMBERFALL_SIM=1,2,3 \
   cargo test --release auto_battle_every_chapter -- --ignored --nocapture
 
-# Web (ONLY when the owner asks)
+# Web (ONLY when the owner asks; "wb" = build BOTH): Real in web/ (port 8080), Test in web-test/ (port 8081)
 cargo build --release --target wasm32-unknown-unknown
 cp target/wasm32-unknown-unknown/release/emberfall.wasm web/
+cargo build --release --target wasm32-unknown-unknown --features test-build --target-dir target/test-build
+cp target/test-build/wasm32-unknown-unknown/release/emberfall.wasm web-test/
 python3 -m http.server 8080 --bind 127.0.0.1    # run inside web/, open http://127.0.0.1:8080
+python3 -m http.server 8081 --bind 127.0.0.1    # run inside web-test/, open http://127.0.0.1:8081
 
 # Android APK (ONLY when the owner asks): Docker via colima
 export DOCKER_HOST=unix://$HOME/.colima/default/docker.sock
-./scripts/build-apk.sh          # writes dist/emberfall.apk; bump version_code in Cargo.toml first
+./scripts/build-apk.sh          # Real APK -> dist/emberfall.apk; bump version_code in Cargo.toml first
+./scripts/build-apk.sh --test   # Test APK -> dist/emberfall-test.apk ("Emberfall Test", app id
+                                # com.tactics.test.emberfall: installs beside the Real one, own saves)
 # If a build is interrupted: stop the containers and make sure Cargo.lock still says "version = 4".
 # Test on the Android emulator AVD "EmberTest" (start it with -gpu host).
 ```
@@ -91,14 +97,19 @@ The desktop build can be scripted:
 | `EMBERFALL_EXTRA_MAPS=<dir>` | Export the Arena, Skirmish and Daily maps |
 | `EMBERFALL_SPRITE_DIR=<dir>` | Export unit sprites (then `scripts/key-sprites.py`) |
 
-Useful tap points: title **Continue** (0.5, 0.355); camp **Shop** (0.579, 0.362), **Arena** (0.579, 0.553), **Profiles** (0.855, 0.935).
+Useful tap points (test save at Ch 19, 16 Dec camp layout): title **Continue** (0.5, 0.355); camp **Shop** (0.578, 0.655), **Arena** (0.578, 0.649 at 1600x720), **Begin Battle** (0.716, 0.56 at 960x540); Test-build title **Chapter Select** (0.5, 0.765).
 
-## 6. Current state (12 Dec 2026)
+## 6. Current state (16 Dec 2026, end of day)
 
 **Builds:**
-- **APK: current.** Version code 14 (12 Dec 19:25, 63 MB, ARM only, `dist/emberfall.apk`): all 12 Dec art + the arena rework. Next APK: bump `version_code` to 15. `scripts/build-apk.sh --emulator` adds the x86_64 build for the emulator.
-- **Web: current** (12 Dec 19:22, all new class art, zoom fix and the arena rework). Served by `python3 -m http.server 8080` in `web/`.
-- **Uncommitted** (the owner commits): new art for 13 classes under `assets/units/`, including the new folder `assets/units/class_soldier/`; `src/ui/sprites.rs` (Soldier set); `src/ui/widgets.rs` + `src/ui/mod.rs` (zoom fix); `Cargo.toml` (version code 14, ARM-only targets); arena rework in `src/logic/battle.rs`, `src/logic/campaign.rs`, `src/ui/prep.rs`, `src/ui/mod.rs`; `scripts/build-apk.sh`, `scripts/apk-in-container.sh`; docs.
+- **APK 15 (15/16 Dec night), two apps:** Real `dist/emberfall.apk` ("Emberfall Tactics", `com.tactics.emberfall`, 62 MB) and Test `dist/emberfall-test.apk` ("Emberfall Test", `com.tactics.test.emberfall`, installs beside it, own saves). Build with `./scripts/build-apk.sh` / `./scripts/build-apk.sh --test`. Next APK: bump `version_code` to 16.
+- **Web (15 Dec 23:55 / 23:58):** Real in `web/` (port 8080), Test in `web-test/` (port 8081). "wb" = build BOTH (commands in section 4).
+- **Not in any build yet:** the 16 Dec shop tidy-up (Army Fund at the top, one Sell items / Buy items switch, single Buy/Sell button under the list).
+- **Uncommitted** (the owner commits): all work since 12 Dec (art, arena 1v1/2v2, Skirmish/Daily removal, camp redesign, steal bonuses, Test build, shop tidy-up, scripts, docs). `web-test/emberfall.wasm` is git-ignored.
+
+**Done 15-16 Dec (details in ROADMAP):** Arena 1 vs 1 (after Ch 1) and 2 vs 2 (Ch 3, healer partners allowed, win = double bet + random village reward, both fighters rank up); Skirmish and Daily Challenge removed (save fields kept); Hire and Forge both at Ch 5; camp redesign (Begin Battle opens "Choose your units", chapter card without units/map size/enemy count, locked facilities hidden, Bonds menu, Save/Settings icons); steal bonuses (+half % HP lost, +3 per level above, max +30); Test build (`--features test-build`: everything open from the first camp, Chapter Select with levelled army + gold + 5 Master Seals, full shop from Ch 5); shop tidy-up; Thief/Rogue regenerated, Soldier/Lancer resized. Tests: 158, pass in both modes.
+
+**Open questions for the owner:** Soldier 108 px vs Lancer 104 (drop Soldier 2%?); scout hint names an enemy count (keep / drop the number?); shop price boxes look like red buttons (make them plain gold text?); online Game Guide sync (Claude Docs connector is back; guide is behind on 12-16 Dec changes).
 
 **Done 11-12 Dec:**
 - Zoom +/- on the map moved two steps per tap: `poll_any()` read the pointer twice a frame. Fixed with one cached reading per frame (`widgets::new_frame()` at the top of `App::frame()`).
@@ -108,10 +119,10 @@ Useful tap points: title **Continue** (0.5, 0.355); camp **Shop** (0.579, 0.362)
 **Arena rework (12 Dec, uncommitted):** no boss EXP in arena bouts (`Battle::arena` flag), weapon tiers by chapter (`Campaign::arena_tier`, `arena_weapon`), promoted Hard offers from Ch 11 (`arena_hard_promoted`), weapon shown on the offer cards (`ui/prep.rs`), Easy offer half EXP (`Battle::arena_easy`), rank prizes (`finish_arena` now returns `ArenaPayout`: Silver Elixir, Gold Power Ring), Rules button + panel (`arena_rules_panel` in `ui/prep.rs`; keep its text in sync with the arena rules), arena screen button now just "Fight" (bets shown on the offer cards; Arena Master line has no amount). 153 tests pass. **Pending: copy the new Arena row of `docs/GAME_GUIDE.md` into the online Game Guide** (Claude Docs connector was down).
 
 **Next steps (in order):**
-1. **Brigand:** own sprite set (Brigands still use the Fighter's sprites, but their portrait is a bearded bandit). A first sheet exists ("Bandit Axe Warrior Sprite Sheet.png" in the owner's Downloads) but its head is too small and the axe changes shape; the owner will regenerate it with three reference images (Warrior main sheet, `assets/portraits/class/brigand.png`, the first sheet). Then build it (`--feet 0.03`, likely `--mounted` for the hit pose), add `sprite_set!("class_brigand", true)` and map `Brigand => "class_brigand"` in `ui/sprites.rs`.
-2. **Warlord** (sword stance cut), then **Highlord** (hit), **Fighter** (crit) and **Knight** (crit): try a rebuild with `--feet 0.03` / `--mounted` first; regenerate only if that fails.
+1. **Sprites done 14 Dec (in the web build of 14 Dec 23:32, not yet in an APK):** Brigand own set (`class_brigand`, mapped in `ui/sprites.rs`); Knight and General regenerated in one ChatGPT chat as the same soldier before/after promotion (General: blue plume as in his portrait; lance set, axe attacks, axe stance); Highlord (hit), Warlord (sword stance) and Fighter (crit) cut fixes via `--mounted`; weapon-swap size jumps fixed with `--stance ... --scale` for Cavalier sword (0.92), Paladin sword/axe (0.96/0.86), Falcon Knight sword (0.92), General axe (0.95). Thief/Rogue rebuilt smaller (`--height 102`), Lancer +3% (`--height 130`). Mercenary regenerated (upright stance, matches portrait) and Hero regenerated from it as the same man after promotion: sword set, axe stance, axe attacks. Tip for two-weapon classes: ask for sword idle/hit + axe idle/hit in ONE image, then size the axe pair from the sword pair (Hero axe stance came out 106 px vs 105). Size tweaks after an all-classes map review: Halberdier +9% (now `--mounted`), Soldier +10% (15 Dec: back to the Lancer's size), Knight +4%, General -4%, Thief -5% (see ART_TRACKER; view with `EMBERFALL_CLASS_MAP=<file.png>`). Arena tidy-up 14 Dec (web build only): offer cards without weapon/stats/Half EXP, Give Up button in bouts (replaces Next Unit), no Save / Load in bouts. **Thief and Rogue regenerated 15 Dec** as the same man before/after promotion (in the web build of 15 Dec 23:12; see ART_TRACKER). Soldier set to the Lancer's size on 15 Dec (`--height 125`); Lancer then -2% (`--height 127`). **Web build 15 Dec 23:12** has all of this plus Arena 1 vs 1 / 2 vs 2 and Skirmish/Daily removed (see ROADMAP). Next APK = version_code 15. Open: Soldier 108 px vs Lancer 104 (drop Soldier 2% too?); camp redesign done 15 Dec, in web build 15 Dec 23:27 (see ROADMAP; not yet in an APK). Steal bonuses (wounded / lower level) and the testing switch are in web build 15 Dec 23:38 (latest web). **Two builds (15 Dec):** the Cargo feature `test-build` (constant `TEST_BUILD`) makes the **Test** build: every camp facility open from the first camp, "Test: Chapter Select" on the title (new game at any chapter's camp: all heroes joined by then, levelled ~2 + 1.6 per chapter with promotions late, 20,000 + 3,000 G per chapter, 5 Master Seals in the convoy), the shop follows the story stock in Ch 1-4, then sells its full stock (every weapon, tome, staff, item and Master Seals) from the Ch 5 camp, "TEST BUILD" tag top-left, own Android app id/saves. The **Real** build (no feature) is unchanged: Arena 1 vs 1 after Ch 1, 2 vs 2 Ch 3, Hire and Forge Ch 5. Web builds 15 Dec: Real `web/` 23:55 (8080) and Test `web-test/` with the Ch 5 full shop (8081). APK 15 (Real `dist/emberfall.apk` + Test `dist/emberfall-test.apk`, Test has the Ch 5 full shop) built 15/16 Dec night; next APK = version_code 16. Shop tidy-up (16 Dec) is after these builds. Debug tap paths changed: with the test save (ch 19), Arena is at 0.578 0.649 on the camp; Begin Battle 0.716 0.56 at 960x540 / 0.7 0.745 at 1600x720 (ch 1). The cut audit is now clean for every class except the accepted edge touches (Lancer crit glow, Warlord sword tip).
+2. **Next:** owner's phone test of APK 15 (Real + Test); answer the open questions above; then projectile art.
 3. Projectile art: the flying arrow and spell bolts are still code-drawn (`battle_screen.rs`, ~line 2960).
-4. Phone test of APK 14 (arena rework, new class art).
+4. Phone test of APK 15 (arena 1v1/2v2, camp redesign, steal, Test build).
 5. Online Game Guide: sync the Arena row from `docs/GAME_GUIDE.md` (connector was down on 12 Dec).
 6. Open question to the owner: the arena Fight button greys out below the Even bet; maybe check the Easy bet instead (not decided).
 7. Declined by the owner (12 Dec): one-bout-per-camp limit and weapon-triangle arrows on arena cards.

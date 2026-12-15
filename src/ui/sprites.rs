@@ -69,6 +69,7 @@ const SETS: &[SpriteSet] = &[
     // Common class sets, drawn with blue cloth and recoloured per team.
     sprite_set!("class_lancer", true),
     sprite_set!("class_soldier", true),
+    sprite_set!("class_brigand", true),
     sprite_set!("class_fighter", true),
     sprite_set!("class_halberdier", true),
     sprite_set!("class_warrior", true),
@@ -160,13 +161,14 @@ pub fn has(name: &str) -> Option<&'static str> {
     SETS.iter().find(|s| s.0 == key && !s.1).map(|s| s.0)
 }
 
-/// Common sheet for a class, if one exists (Brigands share the Fighter's).
+/// Common sheet for a class, if one exists.
 pub fn for_class(class: crate::logic::unit::Class) -> Option<&'static str> {
     use crate::logic::unit::Class::*;
     let key = match class {
         Lancer => "class_lancer",
         Soldier => "class_soldier",
-        Fighter | Brigand => "class_fighter",
+        Fighter => "class_fighter",
+        Brigand => "class_brigand",
         Halberdier => "class_halberdier",
         Warrior => "class_warrior",
         Archer => "class_archer",
