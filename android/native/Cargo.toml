@@ -1,0 +1,35 @@
+# Builds the game (../../src/main.rs) as libemberfall.so for the Gradle Android project.
+# The main Cargo.toml stays a plain program for desktop, web and the old cargo-quad-apk
+# build; Android needs a shared library, which Cargo can't make from the same target.
+# Keep the dependencies, features and profile in step with ../../Cargo.toml.
+[package]
+name = "emberfall-android"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "emberfall"          # MainActivity loads libemberfall.so
+path = "../../src/main.rs"
+crate-type = ["cdylib"]
+
+[features]
+default = ["android-lib"]
+android-lib = []
+test-build = []
+
+[dependencies]
+macroquad = { version = "0.4", default-features = false, features = ["audio"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# Same patched miniquad as the main build (phone volume buttons).
+[patch.crates-io]
+miniquad = { path = "../../vendor/miniquad" }

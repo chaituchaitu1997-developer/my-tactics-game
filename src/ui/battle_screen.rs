@@ -511,7 +511,17 @@ impl BattleScreen {
         let u = ui_unit();
         draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.03, 0.1, 0.7));
         let pw = (u * 24.0).min(w - u * 2.0);
-        let body = wrap(&format!("You lose your {} G bet and go back to camp. {} any EXP earned so far.", self.arena_bet, if self.b.units.iter().filter(|u| u.team == Team::Player).count() > 1 { "Your fighters keep" } else { "Your fighter keeps" }), pw - u * 2.4, u * 0.75);
+        let fell = self.b.permadeath && self.b.units.iter().any(|u| u.team == Team::Player && !u.alive);
+        let body = wrap(
+            &format!(
+                "You lose your {} G bet and go back to camp. {} any EXP earned so far.{}",
+                self.arena_bet,
+                if self.b.units.iter().filter(|u| u.team == Team::Player).count() > 1 { "Your fighters keep" } else { "Your fighter keeps" },
+                if fell { " A fighter who has already fallen stays lost." } else { "" }
+            ),
+            pw - u * 2.4,
+            u * 0.75,
+        );
         let ph = u * 7.4 + body.len() as f32 * u * 1.0;
         let panel = Rect::new((w - pw) / 2.0, (h - ph) / 2.0, pw, ph);
         window(panel, 0.98);
@@ -1183,8 +1193,11 @@ impl BattleScreen {
         self.fx.push_back(Fx::CombatEnd);
         for &d in &r.deaths {
             let un = &self.b.units[d];
-            // In the arena nobody dies: the loser yields.
-            let line = if self.arena {
+            // In the arena the loser yields, unless permadeath is on: then a fighter of
+            // yours who falls dies, as in battle (gladiators still yield).
+            let line = if self.arena && self.b.permadeath && un.team == Team::Player {
+                crate::logic::campaign::last_words(&un.name, un.team, false, true)
+            } else if self.arena {
                 Some(if un.team == Team::Player { if un.is_lord { "Enough... I yield. You win this bout." } else { "I yield! It's up to you now." } } else { "I yield! The crowd is yours." })
             } else {
                 crate::logic::campaign::last_words(&un.name, un.team, un.is_boss, self.b.permadeath)
@@ -3200,7 +3213,17 @@ impl BattleScreen {
         let h = (u * 9.2 + extra + players.len() as f32 * u * 1.0).min(screen_height() - u);
         let r = Rect::new(map.x + (map.w - w) / 2.0, (map.y + (map.h - h) / 2.0).max(0.0), w, h);
         frame(r);
+        // Permadeath in the arena: Kael's fall ends the campaign; other fighters who fell are lost.
+        let leader_fell = self.arena
+            && self.b.permadeath
+            && self.b.arena_leader.as_ref().is_some_and(|l| self.b.units.iter().any(|u| &u.name == l && !u.alive));
+        let arena_dead: Vec<&str> = if self.arena && self.b.permadeath {
+            self.b.units.iter().filter(|u| u.team == Team::Player && !u.alive).map(|u| u.name.as_str()).collect()
+        } else {
+            Vec::new()
+        };
         let (title, c) = match (victory, self.arena) {
+            _ if leader_fell => ("GAME OVER", BAD),
             (true, true) => ("ARENA VICTORY", ACCENT),
             (true, false) => ("CHAPTER CLEAR", ACCENT),
             (false, true) => ("ARENA DEFEAT", BAD),
@@ -3211,7 +3234,13 @@ impl BattleScreen {
             format!("{} - {} {}", self.title, self.b.turn, if self.b.turn == 1 { "turn" } else { "turns" })
         } else {
             let lord = self.b.units.iter().find(|u| u.is_lord).map(|u| u.name.as_str()).unwrap_or("The lord");
-            if self.arena && !self.b.units.iter().any(|u| u.is_lord) {
+            if leader_fell {
+                format!("{} has fallen in the arena. The campaign ends here.", self.b.arena_leader.as_deref().unwrap_or("Kael"))
+            } else if arena_dead.len() > 1 {
+                "Your fighters have fallen.".to_string()
+            } else if let Some(name) = arena_dead.first() {
+                format!("{} has fallen.", name)
+            } else if self.arena && !self.b.units.iter().any(|u| u.is_lord) {
                 "Your fighters are helped from the arena floor.".to_string()
             } else if self.arena {
                 format!("{} is helped from the arena floor.", lord)
@@ -3226,7 +3255,7 @@ impl BattleScreen {
             let (gold, gc, say) = if victory {
                 (format!("+{} G", self.arena_bet * 2), ACCENT, "\"What a bout! Your winnings, as promised.\"")
             } else {
-                (format!("-{} G", self.arena_bet), BAD, "\"Hah! The crowd loved it. Come back stronger.\"")
+                (format!("-{} G", self.arena_bet), BAD, if arena_dead.is_empty() { "\"Hah! The crowd loved it. Come back stronger.\"" } else { "\"...The crowd falls silent.\"" })
             };
             text_centered(&gold, r.x + w / 2.0, y + u * 0.9, u * 1.6, gc);
             text_centered(&format!("Arena Master: {}", say), r.x + w / 2.0, y + u * 2.1, u * 0.7, DIM);
@@ -3280,6 +3309,10 @@ impl BattleScreen {
             text(&format!("{}  Lv {} {}", un.name, un.level, un.class.name()), r.x + u, y, u * 0.75, ALLY);
             let (status, sc) = if un.alive {
                 (format!("HP {}/{}", un.hp, un.stats.hp), INK)
+            } else if leader_fell && self.b.arena_leader.as_deref() == Some(un.name.as_str()) {
+                ("Fallen - the campaign ends".to_string(), BAD)
+            } else if self.arena && self.b.permadeath {
+                ("Fallen - lost forever".to_string(), BAD)
             } else if self.arena {
                 ("Knocked out - recovers at camp".to_string(), DIM)
             } else if self.b.permadeath {
@@ -3299,7 +3332,8 @@ impl BattleScreen {
                 exit = BattleExit::Victory;
             }
         } else if self.skirmish {
-            if button(input, Rect::new(r.x + u, by, w - u * 2.0, bh), if self.arena { "Back to Camp" } else { "Retreat to Camp" }, ButtonStyle::Primary, u) {
+            let label = if leader_fell { "Title" } else if self.arena { "Back to Camp" } else { "Retreat to Camp" };
+            if button(input, Rect::new(r.x + u, by, w - u * 2.0, bh), label, ButtonStyle::Primary, u) {
                 exit = BattleExit::Camp;
             }
         } else {

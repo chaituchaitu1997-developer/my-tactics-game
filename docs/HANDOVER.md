@@ -81,6 +81,20 @@ export DOCKER_HOST=unix://$HOME/.colima/default/docker.sock
                                 # com.tactics.test.emberfall: installs beside the Real one, own saves)
 # If a build is interrupted: stop the containers and make sure Cargo.lock still says "version = 4".
 # Test on the Android emulator AVD "EmberTest" (start it with -gpu host).
+
+# Android via Gradle (16 Dec, no Docker; ONLY when the owner asks). Runs on this Mac with the
+# local SDK/NDK (~/Library/Android/sdk, NDK 28) and JDK 17 (brew openjdk@17); Gradle 9.3.1 + AGP 9.1.0.
+./scripts/build-gradle.sh             # Real APK -> dist/gradle/emberfall.apk
+./scripts/build-gradle.sh --test      # Test APK -> dist/gradle/emberfall-test.apk
+./scripts/build-gradle.sh --aab       # + App Bundle for Google Play (.aab)
+./scripts/build-gradle.sh --install   # + adb install;  --emulator adds x86_64
+# How it works: android/native/Cargo.toml builds src/main.rs as libemberfall.so (feature
+# android-lib exports quad_main, which cargo-quad-apk otherwise generates); scripts/build-rust-android.sh
+# compiles it per ABI with the NDK; android/app/build.gradle.kts adds miniquad's Java activity
+# (generated from vendor/miniquad/java), manifest, icons (res/), flavors real/playtest, signing.
+# Version code/name are read from Cargo.toml. Signing: android/keystore.properties (Play upload key,
+# never commit) else ~/.android/debug.keystore (same key as APK 1-15, so it updates in place).
+# Keep android/native/Cargo.toml dependencies in step with the main Cargo.toml.
 ```
 
 ## 5. Testing the UI without touching the screen
@@ -97,21 +111,26 @@ The desktop build can be scripted:
 | `EMBERFALL_EXTRA_MAPS=<dir>` | Export the Arena, Skirmish and Daily maps |
 | `EMBERFALL_SPRITE_DIR=<dir>` | Export unit sprites (then `scripts/key-sprites.py`) |
 
-Useful tap points (test save at Ch 19, 16 Dec camp layout): title **Continue** (0.5, 0.355); camp **Shop** (0.578, 0.655), **Arena** (0.578, 0.649 at 1600x720), **Begin Battle** (0.716, 0.56 at 960x540); Test-build title **Chapter Select** (0.5, 0.765).
+Useful tap points (test save at Ch 19, 16 Dec camp layout): title **Continue** (0.5, 0.355); camp **Shop** (0.578, 0.655), **Arena** (0.578, 0.841), arena **1 vs 1** (0.916, 0.776), middle offer (0.5, 0.5), face-off **Yes** (0.34, 0.88), battle **End Turn** (0.92, 0.05), result button (0.5, 0.69); fresh-profile title **New Game** (0.4, 0.353). Scripts don't exit by themselves: kill the process after the last shot, **Begin Battle** (0.716, 0.56 at 960x540); Test-build title **Chapter Select** (0.5, 0.765).
 
 ## 6. Current state (16 Dec 2026, end of day)
 
 **Builds:**
 - **APK 15 (15/16 Dec night), two apps:** Real `dist/emberfall.apk` ("Emberfall Tactics", `com.tactics.emberfall`, 62 MB) and Test `dist/emberfall-test.apk` ("Emberfall Test", `com.tactics.test.emberfall`, installs beside it, own saves). Build with `./scripts/build-apk.sh` / `./scripts/build-apk.sh --test`. Next APK: bump `version_code` to 16.
 - **Web (15 Dec 23:55 / 23:58):** Real in `web/` (port 8080), Test in `web-test/` (port 8081). "wb" = build BOTH (commands in section 4).
-- **Not in any build yet:** the 16 Dec shop tidy-up (Army Fund at the top, one Sell items / Buy items switch, single Buy/Sell button under the list, prices as plain gold text).
+- **Test APK 16 (16 Dec evening):** `dist/emberfall-test.apk`, `version_code = 16` in Cargo.toml. Has the shop tidy-up and the arena permadeath rule. **The Real APK 16 and both web builds do not have them yet** (Real APK = `./scripts/build-apk.sh`, keeps version 16 unless one was already shipped).
+- **Arena permadeath (16 Dec):** with permadeath on, a fighter who falls in an arena bout is removed (`Campaign::finish_arena` -> `ArenaPayout { fallen, game_over }`); Kael's fall = Game Over (`Battle::arena_leader`; `ui/mod.rs` deletes the autosave, sends to Title with `title_notice`). Give Up keeps fighters still standing; a 2 vs 2 partner who already fell stays lost. Tested 16 Dec: unit tests (160, both modes), full chapter sim, desktop runs of Kael Game Over (1600x720 + 960x540), Sera lost in 1 vs 1, permadeath-off loss unchanged, New Game -> Ch 1 battle, Test Chapter Select -> Ch 5 full shop + 5 Master Seals.
 - **Uncommitted** (the owner commits): all work since 12 Dec (art, arena 1v1/2v2, Skirmish/Daily removal, camp redesign, steal bonuses, Test build, shop tidy-up, scripts, docs). `web-test/emberfall.wasm` is git-ignored.
 
-**Done 15-16 Dec (details in ROADMAP):** Arena 1 vs 1 (after Ch 1) and 2 vs 2 (Ch 3, healer partners allowed, win = double bet + random village reward, both fighters rank up); Skirmish and Daily Challenge removed (save fields kept); Hire and Forge both at Ch 5; camp redesign (Begin Battle opens "Choose your units", chapter card without units/map size/enemy count, locked facilities hidden, Bonds menu, Save/Settings icons); steal bonuses (+half % HP lost, +3 per level above, max +30); Test build (`--features test-build`: everything open from the first camp, Chapter Select with levelled army + gold + 5 Master Seals, full shop from Ch 5); shop tidy-up; Thief/Rogue regenerated, Soldier/Lancer resized. Tests: 158, pass in both modes.
+**Done 15-16 Dec (details in ROADMAP):** Arena 1 vs 1 (after Ch 1) and 2 vs 2 (Ch 3, healer partners allowed, win = double bet + random village reward, both fighters rank up); Skirmish and Daily Challenge removed (save fields kept); Hire and Forge both at Ch 5; camp redesign (Begin Battle opens "Choose your units", chapter card without units/map size/enemy count, locked facilities hidden, Bonds menu, Save/Settings icons); steal bonuses (+half % HP lost, +3 per level above, max +30); Test build (`--features test-build`: everything open from the first camp, Chapter Select with levelled army + gold + 5 Master Seals, full shop from Ch 5); shop tidy-up; Thief/Rogue regenerated, Soldier/Lancer resized. Tests: 160, pass in both modes.
 
 **Open questions for the owner:** none. Decided 16 Dec: Soldier size stays (108 px vs Lancer 104), the scout hint keeps its enemy count.
 
-**Online Game Guide** (Claude Doc) synced with `docs/GAME_GUIDE.md` on 16 Dec (all sections replaced from the file except Story, which was unchanged, and the doc-only balance results section). Keep syncing after each gameplay/UI change.
+**Gradle Android build (16 Dec):** works. Test-built Real APK at `dist/gradle/emberfall.apk` (60.7 MB, version 15, same app id + signing key as APK 15; v1+v2 signed, 16 KB aligned), installed over APK 15 on the EmberTest emulator (`-gpu host`): title screen and a saved battle run. Not yet tried: `--test` and `--aab`. Docker `build-apk.sh` still works and stays until the owner switches. Known (also in APK 15, miniquad): if Android restarts the activity during launch (seen once right after emulator boot), the game aborts; relaunching works.
+
+**Ads and in-app purchases plan** (16 Dec, planning only, no code): Claude Doc https://claude.ai/artifact/3ztHrC4uHb66vj99WixEuH. Rewarded ads + Remove Ads + 3-5 paid heroes via Google Play Billing and AdMob; needs a Play Console account ($25), a Gradle/.aab build and a JNI bridge; no server. Open decisions are listed at the end of that doc. Its "Google Play steps" section (16 Dec) lists the Play Console setup in order: account, payments, create app, upload key (owner runs keytool), first .aab (version_code 16), listing, content forms, internal -> closed test (12 testers x 14 days) -> production. On hold until the owner resumes.
+
+**Online Game Guide** (Claude Doc) synced with `docs/GAME_GUIDE.md` on 16 Dec (arena permadeath added, rev 114) (all sections replaced from the file except Story, which was unchanged, and the doc-only balance results section). Keep syncing after each gameplay/UI change.
 
 **Done 11-12 Dec:**
 - Zoom +/- on the map moved two steps per tap: `poll_any()` read the pointer twice a frame. Fixed with one cached reading per frame (`widgets::new_frame()` at the top of `App::frame()`).

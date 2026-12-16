@@ -157,6 +157,10 @@ pub struct Battle {
     /// An Easy arena bout: every EXP gain is halved.
     #[serde(default)]
     pub arena_easy: bool,
+    /// An arena bout with permadeath on that Kael (the army's leader) fights in: if he
+    /// falls, the campaign is over.
+    #[serde(default)]
+    pub arena_leader: Option<String>,
 }
 
 impl Battle {
@@ -182,6 +186,7 @@ impl Battle {
             stats: BattleStats::default(),
             arena: false,
             arena_easy: false,
+            arena_leader: None,
         }
     }
 

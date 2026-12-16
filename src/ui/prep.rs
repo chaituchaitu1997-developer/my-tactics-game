@@ -1081,7 +1081,11 @@ impl PrepScreen {
         let bx = list.x + list.w + u * 0.6;
         let br = Rect::new(bx, h - bh - u * 0.6, w - bx - u * 0.6, bh);
         let body = if self.arena_log.is_empty() {
-            format!("Step in, {}! Pick your opponent and your stake. Win and I double it; lose and you only lose the coin.", c.army[self.unit].name)
+            if c.permadeath {
+                format!("Step in, {}! Win and I double your stake. But mind you: out here, the fallen don't get up again.", c.army[self.unit].name)
+            } else {
+                format!("Step in, {}! Pick your opponent and your stake. Win and I double it; lose and you only lose the coin.", c.army[self.unit].name)
+            }
         } else {
             self.arena_log.iter().rev().take(3).map(|l| l.trim_end_matches('.').to_string()).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(".  ")
         };
@@ -1125,17 +1129,18 @@ impl PrepScreen {
 
     /// The arena's rules, one point per line, with a Close button.
     fn arena_rules_panel(&mut self, input: &mut Input, u: f32) -> PrepExit {
-        const RULES: [&str; 10] = [
+        const RULES: [&str; 11] = [
             "1 vs 1: pick a fighter, then one of three gladiators: Easy, Even or Hard.",
             "2 vs 2 (from Chapter 3): pick a fighter and a partner (healers too) and fight two gladiators. You control both; lost only if both go down.",
             "Easy: 2 levels weaker, 60% bet, half EXP.  Even: your level, full bet.  Hard: 2 levels stronger, 160% bet.",
-            "Win: double the bet back (2 vs 2 also gives a bonus reward).  Lose: only the bet. Fighters are never killed and come back at full HP.",
+            "Win: double the bet back (2 vs 2 also gives a bonus reward).  Lose: the bet. Fighters come back at full HP.",
+            "Permadeath off: fighters are never killed. Permadeath on: a fighter who falls is gone for good, and if Kael falls the campaign ends.",
             "EXP as in battle: about 10 for each round you land a hit, about 30 for the win. Weapons wear down as usual.",
             "Ranks: Bronze (0-2 wins), Silver (3-5), Gold (6+). Higher ranks face stronger gladiators for bigger bets.",
             "Rank prizes, once per fighter: an Elixir at Silver, a Power Ring at Gold. A 2 vs 2 win counts for both.",
             "Gladiators grow with the story: better weapons later on, and promoted gladiators may appear in the Hard offer.",
             "Promoted fighters always face promoted gladiators.",
-            "During a bout, Give Up (top right) ends it as a loss: the bet is lost and you return to camp.",
+            "During a bout, Give Up (top right) ends it as a loss: the bet is lost and you return to camp. Fighters still standing are safe.",
         ];
         let (w, h) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.02, 0.06, 0.6));
@@ -1318,8 +1323,12 @@ impl PrepScreen {
         text_centered("VS", panel.x + pw / 2.0, panel.y + u * 3.0 + ps * 0.55, u * 1.6, ACCENT);
         let bet = offer.bet;
         let by = panel.y + u * 3.0 + ps + u * 5.6 + u * 0.9;
-        text_centered(&format!("Bet {} G. Win: you get {} G back. Lose: only the bet is lost.", bet, bet * 2), panel.x + pw / 2.0, by, u * 0.75, INK);
-        text_centered("You fight this bout yourself on the arena floor. Fight?", panel.x + pw / 2.0, by + u * 1.1, u * 0.7, DIM);
+        let lose = if c.permadeath { "Lose: the bet is lost." } else { "Lose: only the bet is lost." };
+        text_centered(&format!("Bet {} G. Win: you get {} G back. {}", bet, bet * 2, lose), panel.x + pw / 2.0, by, u * 0.75, INK);
+        match arena_risk(c, &[idx]) {
+            Some(risk) => text_centered(&risk, panel.x + pw / 2.0, by + u * 1.1, u * 0.7, BAD),
+            None => text_centered("You fight this bout yourself on the arena floor. Fight?", panel.x + pw / 2.0, by + u * 1.1, u * 0.7, DIM),
+        }
         let bw = (pw - u * 4.0) / 2.0;
         let bh = (u * 2.2).floor();
         let yes = Rect::new(panel.x + u * 1.5, panel.y + ph - bh - u * 1.0, bw, bh);
@@ -1383,8 +1392,12 @@ impl PrepScreen {
         text_centered("VS", panel.x + pw / 2.0, panel.y + u * 3.0 + ps * 0.55, u * 1.6, ACCENT);
         let bet = offer.bet;
         let by = panel.y + u * 3.0 + ps + u * 4.6 + u * 0.9;
-        text_centered(&format!("Bet {} G. Win: {} G back plus a bonus reward. Lose: only the bet is lost.", bet, bet * 2), panel.x + pw / 2.0, by, u * 0.72, INK);
-        text_centered("You control both fighters. The bout is lost only if both go down.", panel.x + pw / 2.0, by + u * 1.1, u * 0.68, DIM);
+        let lose = if c.permadeath { "Lose: the bet is lost." } else { "Lose: only the bet is lost." };
+        text_centered(&format!("Bet {} G. Win: {} G back plus a bonus reward. {}", bet, bet * 2, lose), panel.x + pw / 2.0, by, u * 0.72, INK);
+        match arena_risk(c, &[idx, partner]) {
+            Some(risk) => text_centered(&risk, panel.x + pw / 2.0, by + u * 1.1, u * 0.68, BAD),
+            None => text_centered("You control both fighters. The bout is lost only if both go down.", panel.x + pw / 2.0, by + u * 1.1, u * 0.68, DIM),
+        }
         let bw = (pw - u * 4.0) / 2.0;
         let bh = (u * 2.2).floor();
         let yes = Rect::new(panel.x + u * 1.5, panel.y + ph - bh - u * 1.0, bw, bh);
@@ -1813,4 +1826,19 @@ fn draw_gear_icon(r: Rect, u: f32) {
     }
     draw_circle(cx, cy, rad, ink);
     draw_circle(cx, cy, rad * 0.42, dark);
+}
+
+/// The face-off warning with permadeath on: who is at stake in this bout.
+fn arena_risk(c: &Campaign, fighters: &[usize]) -> Option<String> {
+    if !c.permadeath {
+        return None;
+    }
+    let units: Vec<&Unit> = fighters.iter().filter_map(|&i| c.army.get(i)).collect();
+    let kael = units.iter().find(|u| u.is_lord).map(|u| u.name.as_str());
+    Some(match (units.as_slice(), kael) {
+        ([one], Some(k)) if one.name == k => format!("Permadeath: if {} falls here, the campaign ends.", k),
+        ([one], _) => format!("Permadeath: if {} falls here, {} is gone for good.", one.name, one.name),
+        (_, Some(k)) => format!("Permadeath: a fighter who falls is gone for good. If {} falls, the campaign ends.", k),
+        _ => "Permadeath: a fighter who falls is gone for good.".to_string(),
+    })
 }

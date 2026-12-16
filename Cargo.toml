@@ -8,6 +8,8 @@ description = "Emberfall Tactics - a retro tactical strategy RPG"
 # The Test build (separate "Emberfall Test" APK): every camp facility open from the
 # first camp, and Chapter Select on the title screen. The Real build leaves it off.
 test-build = []
+# Set only by android/native (the Gradle build): exports the quad_main entry point.
+android-lib = []
 
 [dependencies]
 macroquad = { version = "0.4", default-features = false, features = ["audio"] }
@@ -34,7 +36,7 @@ package_name = "com.tactics.emberfall"
 # Launcher icon: res/mipmap-*/ic_launcher.png (regenerate with scripts/make-icon.py or replace).
 res = "res"
 label = "Emberfall Tactics"
-version_code = 15
+version_code = 16
 version_name = "0.1.0"
 fullscreen = true
 # Phones only (ARM): each target carries a full copy of the game's art, so the x86

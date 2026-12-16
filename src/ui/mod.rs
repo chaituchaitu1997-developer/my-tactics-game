@@ -54,6 +54,8 @@ pub struct App {
     screen: Screen,
     campaign: Option<Campaign>,
     saved: Option<Campaign>,
+    /// A one-off line on the title screen (the arena game over).
+    title_notice: Option<String>,
     profile: Profile,
     permadeath: bool,
     difficulty: Difficulty,
@@ -71,6 +73,19 @@ pub struct App {
     title_saves: Option<saves::SaveMenu>,
     /// (when last checked, whether any save slot is used).
     slots_checked: (f32, bool),
+}
+
+/// Shown on the title screen after Kael falls in the arena with permadeath on.
+const ARENA_GAME_OVER: &str = "Kael fell in the arena. With permadeath on, the campaign has ended. Manual saves can still be loaded.";
+
+/// Camp message naming arena fighters lost for good (permadeath).
+fn arena_fallen_line(fallen: &[String]) -> Option<String> {
+    match fallen {
+        [] => None,
+        [one] => Some(format!("{} fell in the arena and is gone for good.", one)),
+        [a, b] => Some(format!("{} and {} fell in the arena and are gone for good.", a, b)),
+        many => Some(format!("{} fell in the arena and are gone for good.", many.join(", "))),
+    }
 }
 
 fn seed() -> u64 {
@@ -99,6 +114,7 @@ impl App {
             screen: Screen::Title,
             campaign: None,
             saved,
+            title_notice: None,
             profile,
             permadeath: true,
             difficulty: Difficulty::Normal,
@@ -281,17 +297,35 @@ impl App {
                     Some(Screen::Title)
                 }
                 BattleExit::Camp => {
+                    let mut prep = PrepScreen::new();
+                    let mut over = false;
                     if let Some(c) = self.campaign.as_mut() {
                         c.suspended = None;
                         c.daily_pending = None;
                         if c.arena_pending.is_some() {
-                            c.finish_arena(b.battle(), false);
+                            let pay = c.finish_arena(b.battle(), false);
+                            over = pay.game_over;
+                            if let Some(line) = arena_fallen_line(&pay.fallen) {
+                                prep.say(line);
+                            }
                         } else if b.is_skirmish() {
                             c.keep_wear(b.battle());
                         }
-                        storage::save(c);
+                        if !over {
+                            storage::save(c);
+                        }
                     }
-                    Some(Screen::Prep(Box::new(PrepScreen::new())))
+                    if over {
+                        // Kael fell in the arena with permadeath on: the run is over. The
+                        // autosave and its backups go (as with New Game); manual slots stay.
+                        storage::delete();
+                        self.saved = None;
+                        self.campaign = None;
+                        self.title_notice = Some(ARENA_GAME_OVER.to_string());
+                        Some(Screen::Title)
+                    } else {
+                        Some(Screen::Prep(Box::new(prep)))
+                    }
                 }
                 BattleExit::Retry => {
                     let c = self.campaign.as_mut().unwrap();
@@ -307,6 +341,7 @@ impl App {
                     self.profile.promotions += st.promotions;
                     if b.is_skirmish() && c.arena_pending.is_some() {
                         let team = c.arena_pending.as_ref().is_some_and(|a| a.partner.is_some());
+                        // A win is never a game over: with permadeath, Kael's fall ends the bout as a defeat.
                         let pay = c.finish_arena(b.battle(), true);
                         self.profile.arena_wins += 1;
                         if team {
@@ -317,14 +352,14 @@ impl App {
                         self.saved = Some(c.clone());
                         storage::save_profile(&self.profile);
                         let a_an = |name: &str| if name.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" };
-                        let mut lines: Vec<String> = pay
+                        let mut lines: Vec<String> = arena_fallen_line(&pay.fallen).into_iter().collect();
+                        lines.extend(pay
                             .prizes
                             .iter()
                             .map(|p| match p.item {
                                 Some(it) => format!("{} reached {} rank: won {} {}!", p.name, p.rank, a_an(it.info().name), it.info().name),
                                 None => format!("{} reached {} rank: prize paid in gold!", p.name, p.rank),
-                            })
-                            .collect();
+                            }));
                         match pay.bonus {
                             Some(crate::logic::battle::Reward::Gold(g)) => lines.push(format!("Team win bonus: {} G!", g)),
                             Some(crate::logic::battle::Reward::Item(it)) => lines.push(format!("Team win bonus: {} {}!", a_an(it.info().name), it.info().name)),
@@ -366,6 +401,9 @@ impl App {
             },
             Screen::Ending => self.ending(),
         };
+        if self.pending_load.is_some() {
+            self.title_notice = None;
+        }
         let next = match self.pending_load.take() {
             Some(c) => Some(self.open_campaign(*c)),
             None => next,
@@ -878,6 +916,16 @@ impl App {
                 self.campaign = Some(c);
             }
             y += bh + gap;
+        } else if let Some(note) = &self.title_notice {
+            // Where Continue would be: why there is nothing to continue (arena game over).
+            let lines = wrap(note, full - u * 1.2, u * 0.72);
+            let nh = (lines.len() as f32 * u * 0.9 + u * 0.6).max(bh);
+            draw_rectangle(bx, y, full, nh, Color::new(0.12, 0.02, 0.04, 0.85));
+            draw_rectangle_lines(bx, y, full, nh, 2.0, BAD);
+            for (k, line) in lines.iter().enumerate() {
+                text_centered(line, bx + full / 2.0, y + u * 0.95 + k as f32 * u * 0.9, u * 0.72, INK);
+            }
+            y += nh + gap;
         }
         let style = if self.saved.is_some() { ButtonStyle::Normal } else { ButtonStyle::Primary };
         if button_sized(&mut input, Rect::new(bx, y, half, bh), "New Game", style, ts) {
@@ -951,6 +999,7 @@ impl App {
 
     /// Starts a fresh campaign, or New Game+ from a finished one.
     fn new_game(&mut self, prev: Option<Campaign>) -> Screen {
+        self.title_notice = None;
         let mut c = match prev {
             Some(p) => Campaign::new_game_plus(&p),
             None => Campaign::new_with(self.permadeath, self.difficulty),

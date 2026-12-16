@@ -26,6 +26,15 @@ fn window_conf() -> Conf {
     }
 }
 
+/// Android entry point for the Gradle build (android/native builds this file as a library).
+/// miniquad's Java activity calls `quad_main` once the app starts; cargo-quad-apk generates
+/// the same function itself, so it exists only with the `android-lib` feature.
+#[cfg(feature = "android-lib")]
+#[no_mangle]
+pub extern "C" fn quad_main() {
+    main();
+}
+
 #[macroquad::main(window_conf)]
 async fn main() {
     // We read touches directly; don't also synthesize mouse clicks from them.

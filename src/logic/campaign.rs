@@ -1510,6 +1510,10 @@ pub struct ArenaPayout {
     pub prizes: Vec<ArenaPrize>,
     /// A 2-vs-2 win's extra reward (an item that found no room is paid as gold).
     pub bonus: Option<Reward>,
+    /// Permadeath: fighters who fell in the bout and are gone for good.
+    pub fallen: Vec<String>,
+    /// Permadeath: Kael fell in the bout, so the campaign is over (nothing is paid).
+    pub game_over: bool,
 }
 
 /// The Test build (`--features test-build`, the "Emberfall Test" APK): every camp
@@ -2135,6 +2139,10 @@ impl Campaign {
         }
         self.gold -= bet;
         let team = partner.is_some();
+        // Permadeath: Kael may fight, but if he falls the campaign ends (in 2-vs-2 too).
+        let leader = self.army.iter().find(|a| a.is_lord).map(|a| a.name.clone());
+        let fighters: Vec<String> = std::iter::once(idx).chain(partner).map(|i| self.army[i].name.clone()).collect();
+        let leader = leader.filter(|l| self.permadeath && fighters.contains(l));
         let ready = |u: &Unit, pos: Pos| {
             let mut m = u.clone();
             m.team = Team::Player;
@@ -2142,9 +2150,9 @@ impl Campaign {
             m.done = false;
             m.alive = true;
             m.pos = pos;
-            // 1-vs-1: the fighter's fall ends the bout (it never costs the unit).
-            // 2-vs-2: the bout is lost only when both are down.
-            m.is_lord = !team;
+            // 1-vs-1: the fighter's fall ends the bout. 2-vs-2: the bout is lost when both
+            // are down, or at once if Kael falls with permadeath on.
+            m.is_lord = !team || leader.as_deref() == Some(u.name.as_str());
             m
         };
         let mut units = vec![ready(&self.army[idx], if team { Pos::new(5, 5) } else { Pos::new(5, 6) })];
@@ -2162,22 +2170,37 @@ impl Campaign {
             units.push(f);
         }
         self.arena_pending = Some(ArenaBout { name: self.army[idx].name.clone(), bet, partner: partner.map(|p| self.army[p].name.clone()) });
-        let mut b = Battle::new(arena_map(), units, seed, false);
+        let mut b = Battle::new(arena_map(), units, seed, self.permadeath);
         b.objective = if team { Objective::Rout } else { Objective::Boss };
         b.arena = true;
+        b.arena_leader = leader;
         b.arena_easy = easy;
         b.biome = super::terrain::Biome::Desert;
         Some(b)
     }
 
-    /// Ends an arena bout: the fighters keep EXP, ranks and weapon wear, return at full
-    /// HP whatever happened, and a win pays double the bet. The first win that brings a
+    /// Ends an arena bout: the fighters keep EXP, ranks and weapon wear and return at full
+    /// HP, and a win pays double the bet. With permadeath on, a fighter who fell is gone
+    /// for good (even after a win or a Give Up), and if Kael fell the campaign is over. The first win that brings a
     /// fighter to Silver or Gold rank also gives a prize (into their items, else the
     /// convoy, else its value in gold). A 2-vs-2 win adds one random reward from the
     /// village table (gold, items, keys, a weapon repair for both, or a Master Seal).
     pub fn finish_arena(&mut self, b: &Battle, won: bool) -> ArenaPayout {
         let Some(bout) = self.arena_pending.take() else { return ArenaPayout::default() };
+        let mut pay = ArenaPayout::default();
         for fought in b.units.iter().filter(|u| u.team == Team::Player) {
+            if !fought.alive && self.permadeath {
+                match self.army.iter().position(|a| a.name == fought.name) {
+                    Some(i) if self.army[i].is_lord => pay.game_over = true,
+                    Some(i) => {
+                        self.army.remove(i);
+                        self.fallen.push(fought.name.clone());
+                        pay.fallen.push(fought.name.clone());
+                    }
+                    None => {}
+                }
+                continue;
+            }
             if let Some(home) = self.army.iter_mut().find(|a| a.name == fought.name) {
                 let lord = home.is_lord;
                 let pos = home.pos;
@@ -2189,10 +2212,10 @@ impl Campaign {
                 home.done = false;
             }
         }
-        if !won {
-            return ArenaPayout::default();
+        if !won || pay.game_over {
+            return pay;
         }
-        let mut pay = ArenaPayout { gold: bout.bet * 2, ..Default::default() };
+        pay.gold = bout.bet * 2;
         let names: Vec<String> = std::iter::once(bout.name.clone()).chain(bout.partner.clone()).collect();
         for name in &names {
             let Some(i) = self.army.iter().position(|a| &a.name == name) else { continue };
@@ -2782,7 +2805,8 @@ mod tests {
 
     #[test]
     fn arena_bouts_are_played_and_never_cost_the_unit() {
-        let mut c = Campaign::new(true);
+        // Permadeath off: a fighter who falls comes home (see arena_permadeath_* for on).
+        let mut c = Campaign::new(false);
         c.chapter = 3;
         c.begin_chapter();
         c.gold = 5000;
@@ -2792,7 +2816,7 @@ mod tests {
         assert_eq!(c.gold, 5000 - bet, "bet taken up front");
         assert_eq!(b.map.width, arena_map().width);
         assert_eq!(b.units.len(), 2);
-        // Lose: the fighter falls but comes home at full HP, even with permadeath.
+        // Lose: the fighter falls but comes home at full HP.
         let me = b.units.iter().position(|u| u.team == Team::Player).unwrap();
         b.units[me].alive = false;
         b.units[me].hp = 0;
@@ -3601,8 +3625,9 @@ mod tests {
     }
 
     /// A camp (before Chapter 3) with plenty of gold and a healer (no weapon) in the army.
+    /// A Chapter 3 camp (permadeath off) with a level-5 cleric for 2-vs-2 bouts.
     fn team_camp() -> (Campaign, usize) {
-        let mut c = Campaign::new(true);
+        let mut c = Campaign::new(false);
         c.chapter = 2;
         c.begin_chapter();
         c.gold = 100_000;
@@ -3611,6 +3636,78 @@ mod tests {
         c.army.push(cleric);
         let healer = c.army.len() - 1;
         (c, healer)
+    }
+
+    #[test]
+    fn arena_permadeath_loses_a_fallen_fighter_for_good() {
+        use super::super::battle::Outcome;
+        let (mut c, healer) = team_camp();
+        c.permadeath = true;
+        // 1 vs 1: the cleric's partner-less bout needs a weapon, so use Brenna (not Kael).
+        let brenna = c.army.iter().position(|u| u.name == "Brenna").unwrap();
+        let foe = c.arena_challenger(brenna, 3);
+        let bet = c.arena_bet(brenna);
+        let mut b = c.start_arena(brenna, foe, bet, 3, false).unwrap();
+        assert!(b.permadeath && b.arena_leader.is_none(), "Kael isn't fighting");
+        let me = b.units.iter().position(|u| u.name == "Brenna").unwrap();
+        b.units[me].alive = false;
+        assert_eq!(b.outcome(), Outcome::Defeat);
+        let pay = c.finish_arena(&b, false);
+        assert_eq!(pay.fallen, vec!["Brenna".to_string()]);
+        assert!(!pay.game_over && pay.gold == 0);
+        assert!(!c.army.iter().any(|u| u.name == "Brenna") && c.fallen.contains(&"Brenna".to_string()));
+        // 2 vs 2: the partner falls but the bout is won; the winner is paid, the partner is lost.
+        let _ = healer;
+        let healer = c.army.iter().position(|u| u.name == "Testa").unwrap(); // Brenna's removal moved it
+        let o = c.arena_team_offers(0, healer, 4).remove(1);
+        let mut b = c.start_arena_team(0, healer, o.foe, o.foe2.unwrap(), o.bet, 4, false).unwrap();
+        assert_eq!(b.arena_leader.as_deref(), Some("Kael"));
+        let hi = b.units.iter().position(|u| u.name == "Testa").unwrap();
+        b.units[hi].alive = false;
+        assert_eq!(b.outcome(), Outcome::Ongoing, "Kael fights on");
+        for u in b.units.iter_mut().filter(|u| u.team == Team::Enemy) {
+            u.alive = false;
+        }
+        assert_eq!(b.outcome(), Outcome::Victory);
+        let pay = c.finish_arena(&b, true);
+        assert_eq!(pay.fallen, vec!["Testa".to_string()]);
+        assert!(pay.gold >= o.bet * 2 && !pay.game_over);
+        assert!(!c.army.iter().any(|u| u.name == "Testa"));
+        assert!(c.army.iter().any(|u| u.name == "Kael" && u.alive && u.hp == u.stats.hp));
+    }
+
+    #[test]
+    fn arena_permadeath_kaels_fall_ends_the_campaign() {
+        use super::super::battle::Outcome;
+        let (mut c, healer) = team_camp();
+        c.permadeath = true;
+        // 2 vs 2: Kael falling ends the bout at once, even with the partner standing.
+        let o = c.arena_team_offers(0, healer, 5).remove(1);
+        let mut b = c.start_arena_team(0, healer, o.foe, o.foe2.unwrap(), o.bet, 5, false).unwrap();
+        let k = b.units.iter().position(|u| u.name == "Kael").unwrap();
+        b.units[k].alive = false;
+        assert_eq!(b.outcome(), Outcome::Defeat);
+        let gold = c.gold;
+        let pay = c.finish_arena(&b, false);
+        assert!(pay.game_over && pay.fallen.is_empty() && pay.gold == 0);
+        assert_eq!(c.gold, gold, "nothing paid");
+        assert!(c.army.iter().any(|u| u.name == "Testa"), "the partner who stood is safe");
+        // Give Up with both standing: only the bet is lost.
+        let o = c.arena_team_offers(0, healer, 6).remove(1);
+        let b = c.start_arena_team(0, healer, o.foe, o.foe2.unwrap(), o.bet, 6, false).unwrap();
+        let n = c.army.len();
+        let pay = c.finish_arena(&b, false);
+        assert!(!pay.game_over && pay.fallen.is_empty() && c.army.len() == n);
+        // 1 vs 1 with Kael, permadeath off: he comes home as before.
+        c.permadeath = false;
+        let foe = c.arena_challenger(0, 7);
+        let bet = c.arena_bet(0);
+        let mut b = c.start_arena(0, foe, bet, 7, false).unwrap();
+        assert!(!b.permadeath && b.arena_leader.is_none());
+        let k = b.units.iter().position(|u| u.name == "Kael").unwrap();
+        b.units[k].alive = false;
+        let pay = c.finish_arena(&b, false);
+        assert!(!pay.game_over && c.army.iter().any(|u| u.name == "Kael"));
     }
 
     #[test]

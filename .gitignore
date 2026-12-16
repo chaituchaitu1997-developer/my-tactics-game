@@ -5,3 +5,11 @@
 /web/emberfall.wasm
 /src/__cargo_apk_main.tmp
 /web-test/emberfall.wasm
+# Gradle Android build (android/): caches, outputs, machine paths and the signing key
+/android/.gradle
+/android/build
+/android/app/build
+/android/local.properties
+/android/keystore.properties
+*.jks
+*.keystore
