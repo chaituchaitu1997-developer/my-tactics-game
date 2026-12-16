@@ -1,6 +1,6 @@
 # Emberfall Tactics: Game Guide
 
-Last updated: 28 Nov 2026. Online copy (editable, with comments): https://claude.ai/artifact/2Q1soouTNmid6RiBnr4kxR
+Last updated: 16 Dec 2026. Online copy (editable, with comments): https://claude.ai/artifact/2Q1soouTNmid6RiBnr4kxR
 
 ## Overview
 
@@ -418,13 +418,13 @@ Fliers move 1 per tile anywhere except walls and doors, ignore terrain bonuses, 
 
 Between chapters the army rests at camp: units heal fully, and new facilities open as the story goes on.
 
-**Camp screen (15 Dec layout):** on the left, a chapter card that fits its content: chapter and title, goal, side quest, the scouting hint, best rank, how many units deploy, gold, permadeath and difficulty (no map size or enemy count, and no unit figures). On the right, **Begin Battle** (full width), then the facilities two per row: Shop, Army & Items, Convoy, **Bonds**, and Arena, Hire and Forge once they open (a facility stays hidden until then and first shows as "New!"; an odd button out takes a full-width row). **Bonds** opens a small menu with Talks, Supports and Profiles (it reads "Bonds (N new)" when talks or support conversations are waiting). **Save / Load** (floppy disk) and **Settings** (gear) are the two small icons in the top-right corner.
+**Camp screen:** on the left, a chapter card that fits its content: chapter and title, goal, side quest, the scouting hint, best rank, how many units deploy, gold, permadeath and difficulty (no map size or enemy count, and no unit figures). On the right, **Begin Battle** (full width), then the facilities two per row: Shop, Army & Items, Convoy, **Bonds**, and Arena, Hire and Forge once they open (a facility stays hidden until then and first shows as "New!"; an odd button out takes a full-width row). **Bonds** opens a small menu with Talks, Supports and Profiles (it reads "Bonds (N new)" when talks or support conversations are waiting). **Save / Load** (floppy disk) and **Settings** (gear) are the two small icons in the top-right corner.
 
 | Facility | Opens at | What it does |
 | --- | --- | --- |
 | Choose your units | Ch 1 | Opens from Begin Battle: pick who fights (see Limits), then Start Battle |
 | Army & Items | Ch 1 | Equip, trade, use Master Seals, reorder |
-| Shop | Ch 1 | Army Fund (gold) at the top right, then one **Sell items / Buy items** switch; the **Buy** (or **Sell**) button for the chosen row sits under the list. Tabs for Weapons, Items and Magic (tomes and staves); shows how a weapon changes Atk, Hit and Crit for the chosen unit, marks upgrades with a gold star, shows who can use it, and has a Usable only filter |
+| Shop | Ch 1 | Army Fund (gold) at the top right, then one **Sell items / Buy items** switch; prices are plain gold text (grey when you can't afford them); tap a row to choose it, then the **Buy** (or **Sell**) button under the list. Tabs for Weapons, Items and Magic (tomes and staves); shows how a weapon changes Atk, Hit and Crit for the chosen unit, marks upgrades with a gold star, shows who can use it, and has a Usable only filter |
 | Convoy | Ch 1 | Shared storage, 100 items; Usable only filter and Sort by type |
 | Supports | Ch 1 | Read bond conversations as they unlock (under Bonds) |
 | Talks | Ch 2 | 12 short camp conversations; each strengthens that pair's bond (under Bonds) |

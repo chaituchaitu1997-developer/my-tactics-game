@@ -104,12 +104,14 @@ Useful tap points (test save at Ch 19, 16 Dec camp layout): title **Continue** (
 **Builds:**
 - **APK 15 (15/16 Dec night), two apps:** Real `dist/emberfall.apk` ("Emberfall Tactics", `com.tactics.emberfall`, 62 MB) and Test `dist/emberfall-test.apk` ("Emberfall Test", `com.tactics.test.emberfall`, installs beside it, own saves). Build with `./scripts/build-apk.sh` / `./scripts/build-apk.sh --test`. Next APK: bump `version_code` to 16.
 - **Web (15 Dec 23:55 / 23:58):** Real in `web/` (port 8080), Test in `web-test/` (port 8081). "wb" = build BOTH (commands in section 4).
-- **Not in any build yet:** the 16 Dec shop tidy-up (Army Fund at the top, one Sell items / Buy items switch, single Buy/Sell button under the list).
+- **Not in any build yet:** the 16 Dec shop tidy-up (Army Fund at the top, one Sell items / Buy items switch, single Buy/Sell button under the list, prices as plain gold text).
 - **Uncommitted** (the owner commits): all work since 12 Dec (art, arena 1v1/2v2, Skirmish/Daily removal, camp redesign, steal bonuses, Test build, shop tidy-up, scripts, docs). `web-test/emberfall.wasm` is git-ignored.
 
 **Done 15-16 Dec (details in ROADMAP):** Arena 1 vs 1 (after Ch 1) and 2 vs 2 (Ch 3, healer partners allowed, win = double bet + random village reward, both fighters rank up); Skirmish and Daily Challenge removed (save fields kept); Hire and Forge both at Ch 5; camp redesign (Begin Battle opens "Choose your units", chapter card without units/map size/enemy count, locked facilities hidden, Bonds menu, Save/Settings icons); steal bonuses (+half % HP lost, +3 per level above, max +30); Test build (`--features test-build`: everything open from the first camp, Chapter Select with levelled army + gold + 5 Master Seals, full shop from Ch 5); shop tidy-up; Thief/Rogue regenerated, Soldier/Lancer resized. Tests: 158, pass in both modes.
 
-**Open questions for the owner:** Soldier 108 px vs Lancer 104 (drop Soldier 2%?); scout hint names an enemy count (keep / drop the number?); shop price boxes look like red buttons (make them plain gold text?); online Game Guide sync (Claude Docs connector is back; guide is behind on 12-16 Dec changes).
+**Open questions for the owner:** none. Decided 16 Dec: Soldier size stays (108 px vs Lancer 104), the scout hint keeps its enemy count.
+
+**Online Game Guide** (Claude Doc) synced with `docs/GAME_GUIDE.md` on 16 Dec (all sections replaced from the file except Story, which was unchanged, and the doc-only balance results section). Keep syncing after each gameplay/UI change.
 
 **Done 11-12 Dec:**
 - Zoom +/- on the map moved two steps per tap: `poll_any()` read the pointer twice a frame. Fixed with one cached reading per frame (`widgets::new_frame()` at the top of `App::frame()`).

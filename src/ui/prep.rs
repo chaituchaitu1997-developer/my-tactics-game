@@ -1629,19 +1629,17 @@ impl PrepScreen {
                 text("Upgrade", sx + rr + u * 0.3, r.y + rh * 0.62, u * 0.6, rgb(250, 204, 70));
             }
             text_right(uses, r.x + r.w - price_w - u * 1.4, r.y + rh * 0.66, u * 0.8, DIM);
+            // The price: plain gold text with a coin (grey when it can't be afforded). Tapping
+            // anywhere on the row only selects it; the Buy / Sell button under the list acts.
             let pr = Rect::new(r.x + r.w - price_w, r.y + 3.0, price_w - u * 0.3, rh - 8.0);
-            let dim = if afford { WHITE } else { Color::new(0.55, 0.5, 0.55, 1.0) };
-            if !super::sprites::nine_slice("price_tag", pr, 16.0, (pr.h * 0.25).clamp(4.0, 10.0), dim) {
-                draw_rectangle(pr.x, pr.y, pr.w, pr.h, if afford { rgb(170, 56, 46) } else { rgb(80, 60, 66) });
-                draw_rectangle_lines(pr.x, pr.y, pr.w, pr.h, 2.0, rgb(240, 200, 120));
-            }
             let ptxt = if self.selling && *price == 0 { "Keep".to_string() } else { format!("{} G", price) };
-            text_centered(&ptxt, pr.x + pr.w / 2.0, pr.y + pr.h * 0.7, u * 0.78, INK);
-            // Only the price button buys (or sells); tapping the row just selects it.
-            if input.tapped_in(pr) {
-                self.shop_item = k;
-                self.shop_confirm(c, &stock);
-            } else if input.tapped_in(r) {
+            let pcol = if self.selling && *price == 0 { DIM } else if afford { ACCENT } else { Color::new(0.6, 0.55, 0.6, 1.0) };
+            let ps = u * 0.8;
+            text_right(&ptxt, pr.x + pr.w - u * 0.3, r.y + rh * 0.66, ps, pcol);
+            if !(self.selling && *price == 0) {
+                gfx::draw_coin(pr.x + pr.w - u * 0.3 - text_w(&ptxt, ps) - u * 1.1, r.y + rh * 0.5 - u * 0.45, u * 0.85);
+            }
+            if input.tapped_in(r) {
                 self.shop_item = k;
             }
         }
