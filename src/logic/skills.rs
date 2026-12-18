@@ -24,6 +24,12 @@ pub enum Skill {
     Duelist,
     /// Staves heal 5 more HP.
     Mercy,
+    /// Ren: no weapon triangle; strikes twice when 2+ Spd faster.
+    FlowingStrikes,
+    /// Korrath: can Transform into a dragon once per battle.
+    Dragonblood,
+    /// Hilde: double damage to armoured units.
+    Bombard,
 }
 
 /// Charisma reaches this far.
@@ -41,6 +47,9 @@ impl Skill {
             Skill::Deadeye => "Deadeye",
             Skill::Duelist => "Duelist",
             Skill::Mercy => "Mercy",
+            Skill::FlowingStrikes => "Flowing Strikes",
+            Skill::Dragonblood => "Dragonblood",
+            Skill::Bombard => "Bombard",
         }
     }
 
@@ -55,6 +64,9 @@ impl Skill {
             Skill::Deadeye => "+15 Crit.",
             Skill::Duelist => "+10 Hit and +2 Might.",
             Skill::Mercy => "Staves heal 5 more HP.",
+            Skill::FlowingStrikes => "No weapon triangle. Strikes twice when 2 or more Spd faster.",
+            Skill::Dragonblood => "Transform once per battle: 3 turns of +5 Str, +6 Def, +3 Res and fire breath (range 1-2).",
+            Skill::Bombard => "Double damage to armoured units. Moves or fires each turn, not both.",
         }
     }
 
@@ -93,6 +105,9 @@ pub fn hero_skill(name: &str) -> Option<Skill> {
         "Corvin" => Skill::Deadeye,
         "Rhea" => Skill::Duelist,
         "Toma" => Skill::Berserk,
+        "Ren" => Skill::FlowingStrikes,
+        "Korrath" => Skill::Dragonblood,
+        "Hilde" => Skill::Bombard,
         _ => return None,
     })
 }

@@ -91,6 +91,11 @@ const SETS: &[SpriteSet] = &[
     sprite_set!("class_rogue", true),
     sprite_set!("class_sorcerer", true),
     sprite_set!("class_warlord", true),
+    // Legendary heroes (their own colours; Korrath has a second set for dragon form).
+    sprite_set!("hero_ren", false),
+    sprite_set!("hero_korrath", false),
+    sprite_set!("hero_korrath_dragon", false),
+    sprite_set!("hero_hilde", false),
 ];
 
 /// Extra weapon sheets: a class that can use more than one weapon type has its main
@@ -192,6 +197,9 @@ pub fn for_class(class: crate::logic::unit::Class) -> Option<&'static str> {
         Highlord => "class_highlord",
         // Lord: only Kael, who uses his own sheet (see `has`).
         Lord => return None,
+        Monk | Grandmaster => "hero_ren",
+        Shapeshifter | Dragonlord => "hero_korrath",
+        SiegeEngineer | SiegeMaster => "hero_hilde",
     };
     SETS.iter().find(|s| s.0 == key).map(|s| s.0)
 }
@@ -582,6 +590,9 @@ pub fn tile(name: &str) -> Option<Texture2D> {
 /// icon drawn in code.
 const ITEM_ICONS: &[(&str, &[u8])] = &[
     ("iron_sword", include_bytes!("../../assets/items/iron_sword.png")),
+    ("gauntlets", include_bytes!("../../assets/items/gauntlets.png")),
+    ("dragon_heart", include_bytes!("../../assets/items/dragon_heart.png")),
+    ("ballista", include_bytes!("../../assets/items/ballista.png")),
     ("steel_sword", include_bytes!("../../assets/items/steel_sword.png")),
     ("silver_sword", include_bytes!("../../assets/items/silver_sword.png")),
     ("keen_sword", include_bytes!("../../assets/items/keen_sword.png")),
@@ -700,6 +711,9 @@ const UI_ICONS: &[(&str, &[u8])] = &[
     ("w_staff", include_bytes!("../../assets/ui/icons/w_staff.png")),
     ("w_sword", include_bytes!("../../assets/ui/icons/w_sword.png")),
     ("w_tome", include_bytes!("../../assets/ui/icons/w_tome.png")),
+    ("w_fist", include_bytes!("../../assets/ui/icons/w_fist.png")),
+    ("w_dragon", include_bytes!("../../assets/ui/icons/w_dragon.png")),
+    ("w_siege", include_bytes!("../../assets/ui/icons/w_siege.png")),
     ("warning", include_bytes!("../../assets/ui/icons/warning.png")),
 ];
 
@@ -763,6 +777,9 @@ const FX: &[(&str, &[u8])] = &[
     ("levelup", include_bytes!("../../assets/fx/levelup.png")),
     ("defeat", include_bytes!("../../assets/fx/defeat.png")),
     ("arrival", include_bytes!("../../assets/fx/arrival.png")),
+    ("punch", include_bytes!("../../assets/fx/punch.png")),
+    ("claw", include_bytes!("../../assets/fx/claw.png")),
+    ("blast", include_bytes!("../../assets/fx/blast.png")),
 ];
 
 thread_local! {

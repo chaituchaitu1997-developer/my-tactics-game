@@ -160,6 +160,60 @@ fn ally(name: &str, class: Class, level: i32, stats: Stats, growths: Stats, item
     Unit::new(name, class, Team::Player, level, stats, growths, items, p(0, 0))
 }
 
+/// The three legendary heroes, in shop order.
+/// Chapters (from the first) in which every legendary hero can be tried for free.
+pub const LEGEND_TRIAL_CHAPTERS: usize = 3;
+
+/// In New Game+, the regular enemies of chapters before this (0-based) come promoted.
+pub const NG_PROMOTED_UNTIL: usize = 14;
+
+pub const LEGENDS: [&str; 3] = ["Ren", "Korrath", "Hilde"];
+
+/// A legendary hero at level 1 (see `Campaign::sync_legends` for catching up).
+pub fn legend_unit(name: &str) -> Option<Unit> {
+    use Class::*;
+    use ItemId::*;
+    Some(match name {
+        "Ren" => ally("Ren", Monk, 1, s(22, 7, 8, 10, 6, 5, 5), s(80, 50, 55, 60, 45, 30, 30), &[Gauntlets, Vulnerary]),
+        "Korrath" => ally("Korrath", Shapeshifter, 1, s(25, 8, 6, 6, 5, 7, 4), s(90, 55, 40, 35, 35, 45, 30), &[DragonHeart, Vulnerary]),
+        "Hilde" => ally("Hilde", SiegeEngineer, 1, s(22, 8, 9, 4, 6, 6, 3), s(75, 55, 60, 30, 40, 35, 20), &[Ballista, Vulnerary]),
+        _ => return None,
+    })
+}
+
+/// Full name and title for menus.
+pub fn legend_title(name: &str) -> &'static str {
+    match name {
+        "Ren" => "Ren Ashpalm, the Monk",
+        "Korrath" => "Korrath Emberscale, the Shapeshifter",
+        "Hilde" => "Hilde Gearwright, the Siege Engineer",
+        _ => "",
+    }
+}
+
+/// Raises a unit to `target` effective level with its average growths (no luck involved),
+/// promoting at level 10 like a legendary hero does.
+fn catch_up(u: &mut Unit, target: i32) {
+    let mut carry = [0i32; 7];
+    while u.effective_level() < target {
+        if u.level >= u.max_level() && !u.can_promote() {
+            break;
+        }
+        let g = u.growths.to_array();
+        let mut st = u.stats.to_array();
+        for i in 0..7 {
+            carry[i] += g[i];
+            if carry[i] >= 100 {
+                carry[i] -= 100;
+                st[i] = (st[i] + 1).min(super::unit::STAT_CAPS[i]);
+            }
+        }
+        u.stats = super::unit::Stats::from_array(st);
+        u.level += 1;
+    }
+    u.hp = u.stats.hp;
+}
+
 fn boss(name: &str, class: Class, level: i32, items: &[ItemId]) -> Unit {
     Unit::generic(name, class, Team::Enemy, level, items, p(0, 0)).boss()
 }
@@ -1344,6 +1398,16 @@ pub struct Campaign {
     /// Required units are always deployed on top of this.
     #[serde(default)]
     pub deploy: Option<Vec<String>>,
+    /// Legendary heroes who have fought with this army (their levels and records).
+    /// They are not part of `army`: one at a time joins a chapter in an extra slot.
+    #[serde(default)]
+    pub legends: Vec<Unit>,
+    /// The legendary hero picked for the next chapter, if any.
+    #[serde(default)]
+    pub legend_pick: Option<String>,
+    /// A free trial (one chapter, unlocked by a rewarded ad): hero name and chapter.
+    #[serde(default)]
+    pub legend_trial: Option<(String, usize)>,
 }
 
 /// A battle saved mid-way so the app can be closed and resumed.
@@ -1432,12 +1496,99 @@ impl Difficulty {
     }
 }
 
+/// Balance tables for story battles. `Tuning` is the difficulty, one step up in New Game+.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tuning {
+    Easy,
+    Normal,
+    Hard,
+    HardPlus,
+}
+
+/// Foes added (positive: copies of the chapter's regular troops) or left out
+/// (negative: the last-listed regular foes) per chapter (index = chapter - 1), tuned
+/// per difficulty with the careful-player simulation.
+pub fn foe_adjust(t: Tuning, chapter: usize) -> i32 {
+    const EASY: [i32; 24] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const NORMAL: [i32; 24] = [0, 0, -1, -2, 1, 6, 10, 4, 10, 2, 8, 8, -5, 10, 10, 8, 10, 10, 10, 10, 3, 10, 10, 0];
+    const HARD: [i32; 24] = [2, 1, -1, -2, 3, 6, 1, -2, 9, -8, 5, 0, -10, 10, 9, 6, 7, 5, 10, 10, -4, 10, 10, -5];
+    let table = match t {
+        Tuning::Easy => &EASY,
+        Tuning::Normal => &NORMAL,
+        Tuning::Hard | Tuning::HardPlus => &HARD,
+    };
+    table.get(chapter).copied().unwrap_or(0)
+}
+
+/// How many levels below their template the extra foes are.
+pub fn extra_foe_level_drop(t: Tuning) -> i32 {
+    match t {
+        Tuning::Easy | Tuning::Normal => 2,
+        Tuning::Hard | Tuning::HardPlus => 0,
+    }
+}
+
+/// Levels added to every non-boss story enemy (from Chapter 6).
+pub fn enemy_level_bonus(t: Tuning, chapter: usize) -> i32 {
+    if chapter < 5 {
+        return 0;
+    }
+    let late = chapter >= 10;
+    // The final battle's foes are already the strongest: a smaller boost there.
+    let last = chapter + 1 >= CHAPTER_COUNT;
+    // The two biggest late maps (Chapters 13 and 23) already field the most foes.
+    let ease = if matches!(chapter + 1, 13 | 23) && matches!(t, Tuning::Hard | Tuning::HardPlus) { 2 } else { 0 };
+    let bonus = match t {
+        Tuning::Easy => 0,
+        Tuning::Normal if last => 3,
+        Tuning::Hard if last => 3,
+        Tuning::HardPlus if last => 4,
+        Tuning::Normal => if late { 7 } else { 1 },
+        Tuning::Hard => if late { 8 } else { 2 },
+        Tuning::HardPlus => if late { 8 } else { 3 },
+    };
+    (bonus - ease + chapter_level_boost(t, chapter)).max(0)
+}
+
+/// Extra enemy levels per chapter (index = chapter - 1) where the most extra foes are
+/// not enough against the deployed army; tuned with the careful-player simulation.
+pub fn chapter_level_boost(t: Tuning, chapter: usize) -> i32 {
+    const LV_NORMAL: [i32; 24] = [0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 3, 0, 0, 2, 0, 1, 5, 0, 5, 1, 0];
+    const LV_HARD: [i32; 24] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0];
+    let table = match t {
+        Tuning::Easy => return 0,
+        Tuning::Normal => &LV_NORMAL,
+        Tuning::Hard | Tuning::HardPlus => &LV_HARD,
+    };
+    table.get(chapter).copied().unwrap_or(0)
+}
+
+/// Raises a unit by `n` levels with average growths (no randomness), up to its cap.
+pub fn add_levels(u: &mut Unit, n: i32) {
+    let g = u.growths.to_array();
+    let mut st = u.stats.to_array();
+    for _ in 0..n {
+        if u.level >= u.max_level() {
+            break;
+        }
+        u.level += 1;
+        for i in 0..7 {
+            // Average growth: a point whenever the running total passes a whole 100.
+            if g[i] * u.level / 100 > g[i] * (u.level - 1) / 100 {
+                st[i] = (st[i] + 1).min(super::unit::STAT_CAPS[i]);
+            }
+        }
+    }
+    u.stats = Stats::from_array(st);
+    u.hp = u.stats.hp;
+}
+
 /// Adjusts an enemy for difficulty and New Game+ cycles. Hard builds up in three
 /// steps (Chapters 1-3, 4-6, then 7 onward) so the army has time to grow.
 pub fn toughen(u: &mut Unit, d: Difficulty, ng: u32, chapter: usize) {
     let mut st = u.stats.to_array();
     match d {
-        Difficulty::Easy => {
+        Difficulty::Easy if chapter < 10 => {
             // Clearly gentler than Normal: less HP, weaker and less accurate hits.
             st[0] = st[0] * 75 / 100;
             st[1] = (st[1] - 2).max(0);
@@ -1445,16 +1596,29 @@ pub fn toughen(u: &mut Unit, d: Difficulty, ng: u32, chapter: usize) {
             st[3] = (st[3] - 1).max(0);
             st[5] = (st[5] - 1).max(0);
         }
-        Difficulty::Normal => {}
+        Difficulty::Easy => {
+            // The late story stays gentle on Easy too.
+            st[0] = st[0] * 70 / 100;
+            st[1] = (st[1] - 3).max(0);
+            st[2] = (st[2] - 2).max(0);
+            st[3] = (st[3] - 1).max(0);
+            st[5] = (st[5] - 2).max(0);
+        }
+        Difficulty::Normal if chapter < 10 => {}
+        Difficulty::Normal => {
+            // The late story asks a little more on Normal.
+            st[0] = st[0] * 115 / 100;
+            st[1] += 2;
+            st[2] += 1;
+            st[3] += 1;
+        }
         Difficulty::Hard if chapter < 3 => {
             st[0] = st[0] * 105 / 100;
-            st[1] += 1;
         }
         Difficulty::Hard if chapter < 6 => {
             st[0] = st[0] * 110 / 100;
             st[1] += 1;
             st[2] += 1;
-            st[3] += 1;
         }
         Difficulty::Hard => {
             st[0] = st[0] * 120 / 100;
@@ -1588,6 +1752,9 @@ impl Campaign {
             quests_done: Vec::new(),
             talks_seen: Vec::new(),
             deploy: None,
+            legends: Vec::new(),
+            legend_pick: None,
+            legend_trial: None,
         }
     }
 
@@ -1673,7 +1840,7 @@ impl Campaign {
 
     /// Moves item `idx` of unit `u` into the convoy.
     pub fn store(&mut self, u: usize, idx: usize) -> bool {
-        if self.convoy.len() >= CONVOY_MAX || idx >= self.army[u].items.len() {
+        if self.convoy.len() >= CONVOY_MAX || idx >= self.army[u].items.len() || self.army[u].items[idx].id.unbreakable() {
             return false;
         }
         let it = self.army[u].items.remove(idx);
@@ -1693,7 +1860,7 @@ impl Campaign {
 
     /// Hands item `idx` from unit `a` to unit `b` at camp.
     pub fn give(&mut self, a: usize, idx: usize, b: usize) -> bool {
-        if a == b || idx >= self.army[a].items.len() || self.army[b].items.len() >= MAX_ITEMS {
+        if a == b || idx >= self.army[a].items.len() || self.army[b].items.len() >= MAX_ITEMS || self.army[a].items[idx].id.unbreakable() {
             return false;
         }
         let it = self.army[a].items.remove(idx);
@@ -1801,6 +1968,117 @@ impl Campaign {
         }
         self.army.push(offer.unit);
         Ok(name)
+    }
+
+    /// Story battles: difficulty and NG+ (`harden`), plus the difficulty's level bonus.
+    fn story_harden(&self, u: &mut Unit) {
+        self.harden(u);
+        // New Game+: the early story's troops come back promoted, to meet a finished army.
+        if self.ng_plus > 0 && self.chapter < NG_PROMOTED_UNTIL {
+            if u.class.info().promotes_to.is_some() {
+                u.promote();
+            }
+            if u.is_boss {
+                add_levels(u, (20 - 2 * self.chapter as i32).max(0));
+            }
+            // A finished army hits hard: these troops are drilled to match.
+            let mut st = u.stats.to_array();
+            let add = [6, 4, 4, 3, 0, 3, 2];
+            for i in 0..7 {
+                st[i] = (st[i] + add[i]).min(crate::logic::unit::STAT_CAPS[i]);
+            }
+            u.stats = Stats::from_array(st);
+            u.hp = u.stats.hp;
+        }
+        let mut bonus = enemy_level_bonus(self.tuning_difficulty(), self.chapter);
+        if self.ng_plus > 0 {
+            if self.chapter + 1 >= CHAPTER_COUNT {
+                // The finished army already meets New Game+'s strongest final battle.
+                bonus = 0;
+            } else {
+                // The early chapters catch up with the finished army.
+                bonus += (20 - 2 * self.chapter as i32).max(0);
+            }
+        }
+        if bonus > 0 && !u.is_boss {
+            add_levels(u, bonus);
+        }
+    }
+
+    /// This chapter's foe adjustment: the difficulty's table, plus in New Game+ more foes
+    /// in the early chapters (the army is already finished) and fewer in the final battle.
+    fn foe_adjust_now(&self) -> i32 {
+        let base = foe_adjust(self.tuning_difficulty(), self.chapter);
+        if self.ng_plus == 0 {
+            return base;
+        }
+        // New Game+ per chapter and difficulty (index = chapter - 1), tuned with the
+        // careful-player simulation: positive adds foes, negative leaves some out.
+        const NG_EASY: [i32; 24] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        const NG_NORMAL: [i32; 24] = [0, 0, 0, 0, 0, 2, 0, 10, 5, 10, 5, 2, 2, -5, 5, 0, 2, 2, -2, -2, 1, -6, -8, -1];
+        const NG_HARD: [i32; 24] = [6, 5, 5, 2, 4, -5, 4, 5, -5, 10, 4, 10, 2, -7, 6, 7, 10, 0, -7, -6, 1, 3, -10, 0];
+        let table = match self.difficulty {
+            Difficulty::Easy => &NG_EASY,
+            Difficulty::Normal => &NG_NORMAL,
+            Difficulty::Hard => &NG_HARD,
+        };
+        base + table.get(self.chapter).copied().unwrap_or(0)
+    }
+
+    /// The difficulty whose extra-foe table applies: one step up in New Game+.
+    fn tuning_difficulty(&self) -> Tuning {
+        match (self.difficulty, self.ng_plus > 0) {
+            (Difficulty::Easy, false) => Tuning::Easy,
+            (Difficulty::Easy, true) | (Difficulty::Normal, false) => Tuning::Normal,
+            (Difficulty::Normal, true) | (Difficulty::Hard, false) => Tuning::Hard,
+            (Difficulty::Hard, true) => Tuning::HardPlus,
+        }
+    }
+
+    /// Extra foes for this chapter's difficulty: copies of the chapter's regular troops
+    /// (a few levels lower on Normal), placed near the existing enemy groups and well
+    /// away from the player's start tiles. The same for every attempt at a chapter.
+    fn extra_foes(&self, map: &Map, starts: &[Pos], enemies: &[Unit], taken: &[Pos]) -> Vec<Unit> {
+        let t = self.tuning_difficulty();
+        let count = self.foe_adjust_now().max(0) as usize;
+        let templates: Vec<&Unit> = enemies.iter().filter(|e| !e.is_boss && !e.talk && e.ai != AiMode::Stationary).collect();
+        if count == 0 || templates.is_empty() {
+            return Vec::new();
+        }
+        let mut rng = Rng::new(0xE47A + self.chapter as u64 * 7919 + t as u64 * 104_729);
+        let mut used: Vec<Pos> = taken.iter().copied().chain(enemies.iter().map(|e| e.pos)).collect();
+        let far = (map.width.max(map.height) / 3).max(6);
+        let mut out = Vec::new();
+        for k in 0..count {
+            let tpl = templates[(rng.next_u64() % templates.len() as u64) as usize];
+            let mt = tpl.class.move_type();
+            // Free tiles within 4 of a regular enemy and far from every start tile.
+            let mut spots = Vec::new();
+            for y in 0..map.height {
+                for x in 0..map.width {
+                    let p = Pos::new(x, y);
+                    if used.contains(&p) || map.at(p).move_cost(mt).is_none() {
+                        continue;
+                    }
+                    if starts.iter().any(|s| s.manhattan(p) < far) {
+                        continue;
+                    }
+                    if templates.iter().any(|e| e.pos.manhattan(p) <= 4) {
+                        spots.push(p);
+                    }
+                }
+            }
+            if spots.is_empty() {
+                break;
+            }
+            let at = spots[(rng.next_u64() % spots.len() as u64) as usize];
+            used.push(at);
+            let level = (tpl.level - extra_foe_level_drop(t)).max(1);
+            let items: Vec<ItemId> = tpl.items.iter().map(|i| i.id).collect();
+            let ai = if k % 2 == 0 { AiMode::Guard } else { AiMode::Aggressive };
+            out.push(Unit::generic(tpl.class.name(), tpl.class, Team::Enemy, level, &items, at).with_ai(ai));
+        }
+        out
     }
 
     fn harden(&self, u: &mut Unit) {
@@ -2323,6 +2601,46 @@ impl Campaign {
         chapter(self.chapter)
     }
 
+    /// Legendary heroes this campaign can field now: the ones `owned` (bought) plus a
+    /// trial hero for this chapter. Newcomers arrive at the army's level; a hero who
+    /// has fallen behind catches up (they share the army's experience).
+    pub fn sync_legends(&mut self, owned: &[String]) -> Vec<String> {
+        // Chapters 1-3 are a free trial of every hero; after that only bought ones.
+        let trial = self.chapter < LEGEND_TRIAL_CHAPTERS;
+        let mut avail: Vec<String> = LEGENDS.iter().filter(|n| trial || owned.iter().any(|o| o == *n)).map(|n| n.to_string()).collect();
+        if let Some((n, ch)) = &self.legend_trial {
+            if *ch == self.chapter && !avail.contains(n) {
+                avail.push(n.clone());
+            }
+        }
+        let target = (self.army_level() - 1).max(1);
+        for n in &avail {
+            if !self.legends.iter().any(|u| &u.name == n) {
+                if let Some(u) = legend_unit(n) {
+                    self.legends.push(u);
+                }
+            }
+            if let Some(u) = self.legends.iter_mut().find(|u| &u.name == n) {
+                catch_up(u, target);
+            }
+        }
+        if self.legend_pick.as_ref().is_some_and(|p| !avail.contains(p)) {
+            self.legend_pick = None;
+        }
+        avail
+    }
+
+    /// Picks (or with None, clears) the legendary hero for the next chapter.
+    pub fn pick_legend(&mut self, name: Option<&str>) {
+        self.legend_pick = name.filter(|n| self.legends.iter().any(|u| u.name == *n)).map(|n| n.to_string());
+    }
+
+    /// The picked legendary hero, ready for battle.
+    fn legend_for_battle(&self) -> Option<Unit> {
+        let name = self.legend_pick.as_ref()?;
+        self.legends.iter().find(|u| &u.name == name).cloned()
+    }
+
     /// Adds this chapter's new allies to the army (idempotent).
     pub fn begin_chapter(&mut self) {
         if self.joined_through > self.chapter {
@@ -2450,8 +2768,30 @@ impl Campaign {
         }
     }
 
+    /// How many units may deploy this chapter: the map's start tiles, raised on some
+    /// chapters (and difficulties) to bring more of the army.
+    pub fn deploy_slots(&self) -> usize {
+        let base = setup(self.chapter).starts.len();
+        base.max(deploy_target(self.chapter, self.difficulty))
+    }
+
+    /// The chapter's setup with enough start tiles for `deploy_slots`: extra tiles are the
+    /// free ones closest to the map's own start tiles (never on a foe, ally or each other).
+    pub fn setup_now(&self) -> Setup {
+        let mut def = setup(self.chapter);
+        let want = self.deploy_slots();
+        while def.starts.len() < want {
+            let taken: Vec<Pos> = def.enemies.iter().chain(def.allies.iter()).map(|e| e.pos).chain(def.starts.iter().copied()).chain(def.villages.iter().map(|v| v.0)).collect();
+            match extra_start(&def.map, &def.starts, &taken, super::terrain::MoveType::Mounted) {
+                Some(at) => def.starts.push(at),
+                None => break,
+            }
+        }
+        def
+    }
+
     pub fn battle(&self, seed: u64) -> Battle {
-        let def = setup(self.chapter);
+        let def = self.setup_now();
         let mut units = Vec::new();
         for (slot, idx) in self.deployment(def.starts.len()).into_iter().enumerate() {
             let mut u = self.army[idx].clone();
@@ -2462,9 +2802,31 @@ impl Campaign {
             u.pos = def.starts[slot];
             units.push(u);
         }
+        // The legendary hero's extra slot: the free tile closest to the start tiles.
+        if let Some(mut u) = self.legend_for_battle() {
+            let taken: Vec<Pos> = def.enemies.iter().chain(def.allies.iter()).map(|e| e.pos).chain(def.starts.iter().copied()).collect();
+            if let Some(at) = extra_start(&def.map, &def.starts, &taken, u.class.move_type()) {
+                u.hp = u.stats.hp;
+                u.done = false;
+                u.alive = true;
+                u.team = Team::Player;
+                u.pos = at;
+                units.push(u);
+            }
+        }
         let mut enemies = def.enemies;
+        // Some maps leave a few regular foes out (the last listed, never a boss).
+        for _ in 0..(-self.foe_adjust_now()).max(0) {
+            if let Some(i) = enemies.iter().rposition(|e| !e.is_boss && !e.talk) {
+                enemies.remove(i);
+            }
+        }
+        // Difficulty's extra foes: copies of this chapter's regular troops.
+        let taken: Vec<Pos> = units.iter().map(|u| u.pos).chain(def.allies.iter().map(|a| a.pos)).collect();
+        let extra = self.extra_foes(&def.map, &def.starts, &enemies, &taken);
+        enemies.extend(extra);
         for e in enemies.iter_mut() {
-            self.harden(e);
+            self.story_harden(e);
         }
         units.extend(enemies);
         units.extend(def.allies);
@@ -2477,13 +2839,13 @@ impl Campaign {
         if self.chapter == 1 {
             let keep = match self.difficulty {
                 Difficulty::Easy => 2,
-                Difficulty::Normal => 3,
-                Difficulty::Hard => 3,
+                Difficulty::Normal => 2,
+                Difficulty::Hard => 2,
             };
             b.reinforcements.truncate(keep);
         }
         for (_, e) in b.reinforcements.iter_mut() {
-            self.harden(e);
+            self.story_harden(e);
         }
         b.villages = def.villages.into_iter().map(|(pos, reward)| Village { pos, reward, visited: false }).collect();
         b.chests = def.chests.into_iter().map(|(pos, reward)| super::battle::Chest { pos, reward, opened: false }).collect();
@@ -2629,6 +2991,17 @@ impl Campaign {
             kept.ai = AiMode::Aggressive;
             kept.carrying = None;
             kept.carried = false;
+            kept.dragon_turns = 0;
+            kept.transformed = false;
+            kept.phase_start = None;
+            if kept.is_legend() {
+                // Legendary heroes are never lost (and never promote).
+                match self.legends.iter().position(|a| a.name == kept.name) {
+                    Some(i) => self.legends[i] = kept,
+                    None => self.legends.push(kept),
+                }
+                continue;
+            }
             let lost = !u.alive && self.permadeath;
             match self.army.iter().position(|a| a.name == u.name) {
                 Some(i) if lost => {
@@ -2643,11 +3016,270 @@ impl Campaign {
     }
 }
 
+/// The free tile nearest the start tiles (not one of them, not `taken`), passable for `mt`:
+/// where a legendary hero's extra slot goes.
+/// Deploy slots asked for per chapter (0 = the map's own start tiles).
+pub fn deploy_target(chapter: usize, d: Difficulty) -> usize {
+    let not_easy = d != Difficulty::Easy;
+    match chapter + 1 {
+        8 => 11,
+        9 if not_easy => 12,
+        17 => 12,
+        19 if not_easy => 15,
+        20 => 12,
+        21 => 16,
+        22 => 12,
+        23 => 13,
+        24 => 16,
+        _ => 0,
+    }
+}
+
+fn extra_start(map: &super::map::Map, starts: &[Pos], taken: &[Pos], mt: super::terrain::MoveType) -> Option<Pos> {
+    let mut best: Option<(i32, Pos)> = None;
+    for y in 0..map.height {
+        for x in 0..map.width {
+            let p = Pos::new(x, y);
+            if taken.contains(&p) || map.at(p).move_cost(mt).is_none() {
+                continue;
+            }
+            let d = starts.iter().map(|s| s.manhattan(p)).min().unwrap_or(i32::MAX);
+            if best.is_none_or(|(bd, _)| d < bd) {
+                best = Some((d, p));
+            }
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::logic::battle::Outcome;
     use std::collections::HashSet;
+
+    #[test]
+    fn bigger_chapters_deploy_more_units_and_nobody_overlaps() {
+        let want = [(8, Difficulty::Easy, 11), (9, Difficulty::Easy, 10), (9, Difficulty::Normal, 12), (9, Difficulty::Hard, 12), (17, Difficulty::Normal, 12), (19, Difficulty::Hard, 15), (19, Difficulty::Easy, 12), (20, Difficulty::Easy, 12), (21, Difficulty::Normal, 16), (22, Difficulty::Hard, 12), (23, Difficulty::Normal, 13), (24, Difficulty::Hard, 16)];
+        for (ch, d, n) in want {
+            let mut c = Campaign::test_start(ch - 1, false, d);
+            // Bring a legendary hero too: their extra slot must not land on anyone.
+            c.sync_legends(&["Ren".to_string()]);
+            c.pick_legend(Some("Ren"));
+            assert_eq!(c.deploy_slots(), n, "chapter {ch} {d:?}");
+            let b = c.battle(1);
+            let mine = b.units.iter().filter(|u| u.team == Team::Player && !u.is_legend()).count();
+            assert_eq!(mine, n.min(c.army.len()), "chapter {ch} {d:?}: deployed");
+            assert!(b.units.iter().any(|u| u.team == Team::Player && u.is_legend()), "chapter {ch}: the legend joins");
+            println!("ARMY ch{ch} {d:?}: army {} slots {} deployed {}", c.army.len(), n, mine);
+            let mut seen = HashSet::new();
+            for u in &b.units {
+                assert!(seen.insert(u.pos), "chapter {ch} {d:?}: two units on {:?}", u.pos);
+                assert!(b.map.at(u.pos).move_cost(u.class.move_type()).is_some(), "chapter {ch}: {} stands on impassable ground", u.name);
+            }
+        }
+    }
+
+    #[test]
+    fn legendary_hero_joins_in_an_extra_slot_at_the_armys_level() {
+        let mut c = Campaign::new(false);
+        c.chapter = 6;
+        c.begin_chapter();
+        for later in 1..=6 {
+            for j in chapter(later).joins {
+                if !c.army.iter().any(|a| a.name == j.name) {
+                    c.army.push(j);
+                }
+            }
+        }
+        for u in c.army.iter_mut() {
+            u.level = 8;
+        }
+        assert!(c.sync_legends(&[]).is_empty(), "nothing owned");
+        let avail = c.sync_legends(&["Ren".to_string()]);
+        assert_eq!(avail, vec!["Ren".to_string()]);
+        let ren = c.legends.iter().find(|u| u.name == "Ren").unwrap();
+        assert_eq!(ren.level, 7, "one below the army's level");
+        assert!(ren.stats.spd > 10 && ren.hp == ren.stats.hp);
+        assert_eq!(ren.skill, Some(crate::logic::skills::Skill::FlowingStrikes));
+        // Without a pick, no extra unit; with one, Ren stands next to the start tiles.
+        let starts = setup(c.chapter).starts.len();
+        let count = |b: &Battle| b.units.iter().filter(|u| u.team == Team::Player).count();
+        let n0 = count(&c.battle(1));
+        assert!(n0 <= starts);
+        c.pick_legend(Some("Ren"));
+        let b = c.battle(1);
+        assert_eq!(count(&b), n0 + 1);
+        let r = b.units.iter().find(|u| u.name == "Ren").unwrap();
+        assert!(!setup(c.chapter).starts.contains(&r.pos));
+        assert!(b.units.iter().filter(|u| u.alive && u.pos == r.pos).count() == 1, "own tile");
+        assert!(c.army.iter().all(|u| u.name != "Ren"), "not part of the army");
+        // A hero no longer owned can't be picked.
+        c.sync_legends(&[]);
+        assert_eq!(c.legend_pick, None);
+    }
+
+    #[test]
+    fn legendary_trial_lasts_one_chapter() {
+        // The ad trial (after the free chapters): one hero, one chapter.
+        let mut c = Campaign::new(false);
+        let ch = LEGEND_TRIAL_CHAPTERS + 2;
+        c.chapter = ch;
+        c.legend_trial = Some(("Hilde".to_string(), ch));
+        assert_eq!(c.sync_legends(&[]), vec!["Hilde".to_string()]);
+        c.pick_legend(Some("Hilde"));
+        assert_eq!(c.legend_pick.as_deref(), Some("Hilde"));
+        c.chapter = ch + 1;
+        assert!(c.sync_legends(&[]).is_empty());
+        assert_eq!(c.legend_pick, None);
+    }
+
+    #[test]
+    fn every_legend_is_free_to_try_for_three_chapters() {
+        let mut c = Campaign::new(false);
+        assert_eq!(c.sync_legends(&[]).len(), 3, "chapter 1: all three on trial");
+        c.pick_legend(Some("Hilde"));
+        c.chapter = LEGEND_TRIAL_CHAPTERS - 1;
+        assert_eq!(c.sync_legends(&[]).len(), 3);
+        assert_eq!(c.legend_pick.as_deref(), Some("Hilde"));
+        c.chapter = LEGEND_TRIAL_CHAPTERS;
+        assert!(c.sync_legends(&[]).is_empty(), "trial over");
+        assert_eq!(c.legend_pick, None);
+        assert_eq!(c.sync_legends(&["Ren".to_string()]), vec!["Ren".to_string()]);
+    }
+
+    #[test]
+    fn a_legends_weapon_grows_with_them() {
+        let mut r = legend_unit("Ren").unwrap();
+        let base = r.weapon().unwrap().might;
+        r.level = 28;
+        assert_eq!(r.weapon().unwrap().might, base + 7);
+        let mut k = legend_unit("Korrath").unwrap();
+        k.level = 12;
+        k.dragon_turns = 2;
+        assert_eq!(k.weapon().unwrap().might, crate::logic::items::DRAGON_BREATH.might + 3);
+    }
+
+    #[test]
+    fn a_legends_own_weapon_cannot_be_stored_or_given_away() {
+        let mut c = Campaign::new(false);
+        c.sync_legends(&["Ren".to_string()]);
+        let n = c.army.len();
+        c.army.append(&mut c.legends);
+        assert_eq!(c.army[n].items[0].id, ItemId::Gauntlets);
+        assert!(!c.store(n, 0), "personal weapon must stay out of the convoy");
+        assert!(!c.give(n, 0, 0), "personal weapon must not be traded");
+        // Other items still move freely.
+        assert!(c.receive(n, Item::new(ItemId::Elixir)));
+        let k = c.army[n].items.len() - 1;
+        assert!(c.store(n, k));
+    }
+
+    #[test]
+    fn legendary_heroes_are_never_lost_and_never_promote() {
+        let mut c = Campaign::new(true);
+        c.sync_legends(&["Korrath".to_string()]);
+        c.pick_legend(Some("Korrath"));
+        let mut b = c.battle(1);
+        let k = b.units.iter().position(|u| u.name == "Korrath").unwrap();
+        b.units[k].alive = false;
+        b.units[k].hp = 0;
+        b.units[k].level = 10;
+        b.units[k].dragon_turns = 2;
+        b.units[k].transformed = true;
+        assert_eq!(last_words("Korrath", Team::Player, false, true), Some("The fire burns low... I'll return when it rekindles."));
+        c.merge_units(&b);
+        assert!(!c.fallen.contains(&"Korrath".to_string()), "permadeath doesn't take them");
+        let k = c.legends.iter().find(|u| u.name == "Korrath").unwrap();
+        assert_eq!(k.class, Class::Shapeshifter, "legendary heroes don't promote");
+        assert!(!k.can_promote());
+        assert_eq!((k.level, k.hp, k.dragon_turns, k.transformed), (10, k.stats.hp, 0, false));
+    }
+
+    #[test]
+    fn legendary_powers_in_combat() {
+        use crate::logic::combat::{doubles, effectiveness};
+        use crate::logic::map::Map;
+        use crate::logic::terrain::Terrain;
+        let p = Pos::new;
+        let mut ren = legend_unit("Ren").unwrap();
+        let mut foe = Unit::generic("F", Class::Fighter, Team::Enemy, 1, &[ItemId::IronAxe], p(0, 0));
+        ren.stats.spd = foe.stats.spd + 2;
+        assert!(doubles(&ren, &foe), "Flowing Strikes: 2 faster is enough");
+        foe.skill = None;
+        let mut other = foe.clone();
+        other.stats.spd = foe.stats.spd + 2;
+        assert!(!doubles(&other, &foe), "everyone else needs 4");
+        let g = ItemId::Gauntlets.weapon().unwrap();
+        assert_eq!(g.kind.triangle(crate::logic::unit::WeaponKind::Axe), 0);
+        assert_eq!(crate::logic::unit::WeaponKind::Lance.triangle(g.kind), 0, "fists sit outside the triangle");
+        let knight = Unit::generic("K", Class::Knight, Team::Enemy, 1, &[ItemId::IronLance], p(0, 0));
+        assert_eq!(effectiveness(&ItemId::Ballista.weapon().unwrap(), &knight), 2);
+        assert_eq!(effectiveness(&ItemId::Ballista.weapon().unwrap(), &foe), 1);
+        // Unbreakable.
+        let mut h = legend_unit("Hilde").unwrap();
+        assert_eq!(h.spend(0), None);
+        assert_eq!(h.items[0].uses, 99);
+
+        // A small field: Hilde at (0,0), a slow knight 4 tiles away.
+        let map = Map::filled(12, 3, Terrain::Plains);
+        h.pos = p(0, 1);
+        h.team = Team::Player;
+        h.stats.spd = 20;
+        let mut kn = knight.clone();
+        kn.pos = p(4, 1);
+        let mut b = Battle::new(map, vec![h, kn], 3, false);
+        assert_eq!(b.targets_from(0, p(0, 1)), vec![1], "fires from where she stands");
+        // The red attack range only counts her start tile: 3-6 from (0,1), never 1-2.
+        let reach = b.reach(0);
+        let threat = b.threat_tiles(0, &reach);
+        assert!(threat.contains(&p(6, 1)) && threat.contains(&p(3, 1)));
+        assert!(!threat.contains(&p(7, 1)), "no move-then-fire range");
+        assert!(!threat.contains(&p(1, 1)) && !threat.contains(&p(2, 1)));
+        let f = b.forecast(0, 1);
+        assert_eq!(f.attacker.strikes, 1, "a ballista never shoots twice");
+        assert_eq!(f.defender.strikes, 0, "the knight can't reach back");
+        assert!(b.targets_from(0, p(1, 1)).is_empty(), "can't move and fire");
+        b.move_unit(0, p(1, 1));
+        assert!(b.targets_from(0, p(1, 1)).is_empty());
+        b.move_unit(0, p(0, 1));
+        assert_eq!(b.targets_from(0, p(0, 1)), vec![1], "moving back undoes it");
+        b.begin_phase(crate::logic::battle::Phase::Enemy);
+        b.begin_phase(crate::logic::battle::Phase::Player);
+        b.move_unit(0, p(1, 1));
+        b.begin_phase(crate::logic::battle::Phase::Enemy);
+        b.begin_phase(crate::logic::battle::Phase::Player);
+        assert_eq!(b.targets_from(0, b.units[0].pos), vec![1], "a new turn, a new shot");
+    }
+
+    #[test]
+    fn korrath_transforms_once_for_three_turns() {
+        use crate::logic::battle::Phase;
+        use crate::logic::map::Map;
+        use crate::logic::terrain::Terrain;
+        let mut k = legend_unit("Korrath").unwrap();
+        k.pos = Pos::new(0, 0);
+        let mut foe = Unit::generic("F", Class::Fighter, Team::Enemy, 1, &[ItemId::IronAxe], Pos::new(2, 0));
+        foe.ai = AiMode::Stationary;
+        let mut b = Battle::new(Map::filled(6, 2, Terrain::Plains), vec![k, foe], 1, false);
+        assert_eq!(b.units[0].attack_range(), Some((1, 1)), "claws");
+        let before = b.forecast_from(0, Pos::new(1, 0), 1);
+        assert!(b.can_transform(0));
+        assert!(b.transform(0));
+        assert!(!b.transform(0), "once per battle");
+        assert_eq!(b.units[0].attack_range(), Some((1, 2)), "fire breath");
+        let after = b.forecast_from(0, Pos::new(1, 0), 1);
+        assert!(after.attacker.damage >= before.attacker.damage + 8, "+5 Str and Mt 9 breath");
+        assert!(after.defender.damage + 6 <= before.defender.damage.max(6), "+6 Def");
+        for turn in 0..3 {
+            assert!(b.units[0].dragon_turns > 0, "turn {}", turn);
+            b.begin_phase(Phase::Enemy);
+            b.begin_phase(Phase::Player);
+        }
+        assert_eq!(b.units[0].dragon_turns, 0, "back to human form");
+        assert_eq!(b.units[0].attack_range(), Some((1, 1)));
+        assert!(!b.can_transform(0));
+    }
 
     #[test]
     fn slayers_triple_might_against_their_prey() {
@@ -3905,10 +4537,159 @@ mod sim {
     //! as a smoke test for panics and a rough difficulty gauge.
     use super::*;
     use crate::logic::ai::{decide, AiAction};
+    use std::collections::HashSet;
     use crate::logic::battle::{Outcome, Phase};
+
+    /// How the careful sim player wants a unit to act.
+    enum Plan {
+        Ai(AiAction),
+        /// Move, then heal an ally with the staff.
+        HealFrom { dest: Pos, target: usize },
+    }
+
+    /// Expected damage `e` deals to `u` in one enemy phase (hit chance and doubling included).
+    fn hit_on(b: &Battle, e: usize, u: usize) -> i32 {
+        if b.units[e].weapon().is_none() {
+            return 0;
+        }
+        let f = b.forecast_best(e, b.units[e].pos, u);
+        f.attacker.damage * f.attacker.strikes.max(1) * f.attacker.hit.clamp(0, 100) / 100
+    }
+
+    /// Tiles each living enemy could strike next enemy phase.
+    fn enemy_threats(b: &Battle) -> Vec<(usize, HashSet<Pos>)> {
+        b.living(Team::Enemy)
+            .filter(|&e| b.units[e].weapon().is_some())
+            .map(|e| {
+                let en = &b.units[e];
+                let set: HashSet<Pos> = if en.ai == AiMode::Stationary || en.mov() == 0 {
+                    let (lo, hi) = en.attack_range().unwrap_or((1, 1));
+                    (0..b.map.height).flat_map(|y| (0..b.map.width).map(move |x| Pos::new(x, y))).filter(|p| (lo..=hi).contains(&p.manhattan(en.pos))).collect()
+                } else {
+                    b.threat_tiles(e, &b.reach(e))
+                };
+                (e, set)
+            })
+            .collect()
+    }
+
+    /// Expected damage `u` would take standing on `p` (at most three attackers), ignoring `skip`.
+    fn danger(b: &Battle, threats: &[(usize, HashSet<Pos>)], u: usize, p: Pos, skip: Option<usize>) -> i32 {
+        let mut hits: Vec<i32> = threats.iter().filter(|(e, set)| Some(*e) != skip && b.units[*e].alive && set.contains(&p)).map(|(e, _)| hit_on(b, *e, u)).collect();
+        hits.sort_unstable_by(|a, b| b.cmp(a));
+        hits.iter().take(3).sum()
+    }
+
+    /// A careful player: takes fights it survives, retreats when hurt, heals, and
+    /// advances without walking into more than it can take. Risk tolerance grows with
+    /// the turn so a battle never stalls.
+    fn careful(b: &Battle, id: usize, threats: &[(usize, HashSet<Pos>)]) -> Plan {
+        let u = &b.units[id];
+        let reach = b.reach(id);
+        let hp = u.hp;
+        let max = u.stats.hp;
+        // Later turns accept more risk (a human pushes on rather than waiting forever).
+        let nerve = 1.0 + (b.turn as f32 - 6.0).max(0.0) * 0.08;
+        let lord = u.is_lord;
+        // Staff: heal the most hurt ally within move + range, from the safest tile.
+        if let Some(staff) = u.staff() {
+            let mut best: Option<(i32, Pos, usize)> = None;
+            for &dest in &reach.stoppable {
+                for t in b.heal_targets_from(id, dest) {
+                    let missing = b.units[t].stats.hp - b.units[t].hp;
+                    if missing < 6 {
+                        continue;
+                    }
+                    let score = missing * 10 - danger(b, threats, id, dest, None) * 3;
+                    if best.is_none_or(|(s, _, _)| score > s) {
+                        best = Some((score, dest, t));
+                    }
+                }
+            }
+            let _ = staff;
+            if let Some((_, dest, target)) = best {
+                return Plan::HealFrom { dest, target };
+            }
+        }
+        // Attacks worth taking.
+        let mut best: Option<(f32, Pos, usize)> = None;
+        for &dest in &reach.stoppable {
+            for target in b.targets_from(id, dest) {
+                let f = b.forecast_best(id, dest, target);
+                if f.attacker.damage == 0 {
+                    continue;
+                }
+                let t = &b.units[target];
+                let sure = f.attacker.hit >= 75;
+                let kill = sure && f.attacker.damage * f.attacker.strikes.max(1) >= t.hp;
+                let one_shot = sure && f.attacker.damage >= t.hp;
+                let counter = if one_shot { 0 } else { f.defender.damage * f.defender.strikes };
+                if counter >= hp {
+                    continue;
+                }
+                let after = hp - counter * f.defender.hit.clamp(0, 100) / 100;
+                let risk = danger(b, threats, id, dest, if kill { Some(target) } else { None });
+                let limit = if lord { after as f32 * 0.6 } else { after as f32 * nerve };
+                if risk as f32 >= limit {
+                    continue;
+                }
+                let dealt = (f.attacker.damage * f.attacker.strikes.max(1) * f.attacker.hit / 100).min(t.hp);
+                let score = dealt as f32 + if kill { 40.0 } else { 0.0 } + if t.is_boss { 15.0 } else { 0.0 } - risk as f32 * 0.6 - counter as f32 * 0.4;
+                if best.as_ref().is_none_or(|b| score > b.0) {
+                    best = Some((score, dest, target));
+                }
+            }
+        }
+        if let Some((_, dest, target)) = best {
+            return Plan::Ai(AiAction::Attack { dest, target });
+        }
+        // Hurt: drink a potion, or fall back to the safest tile (near a healer if any).
+        if hp * 2 < max {
+            if let Some(item) = crate::logic::ai::heal_choice(b, id) {
+                return Plan::Ai(AiAction::Heal { item });
+            }
+            let healers: Vec<Pos> = b.living(Team::Player).filter(|&h| h != id && b.units[h].staff().is_some()).map(|h| b.units[h].pos).collect();
+            let dest = reach.stoppable.iter().copied().min_by_key(|p| {
+                let near = healers.iter().map(|h| h.manhattan(*p)).min().unwrap_or(0);
+                (danger(b, threats, id, *p, None), near, *p)
+            });
+            if let Some(d) = dest {
+                return Plan::Ai(AiAction::Move { dest: d });
+            }
+            return Plan::Ai(AiAction::Wait);
+        }
+        // Advance toward the foe, only onto tiles it can take.
+        let foes: Vec<Pos> = b.living(Team::Enemy).map(|e| b.units[e].pos).collect();
+        if foes.is_empty() || u.mov() == 0 {
+            return Plan::Ai(AiAction::Wait);
+        }
+        let field = crate::logic::pathfinding::distance_field(&b.map, &foes, u.class.move_type());
+        let cap = if lord { 0.0 } else { hp as f32 * 0.55 * nerve };
+        let dest = reach
+            .stoppable
+            .iter()
+            .copied()
+            .filter(|p| (danger(b, threats, id, *p, None) as f32) <= cap)
+            .min_by_key(|p| (*field.get(p).unwrap_or(&i32::MAX), reach.cost[p], *p));
+        match dest {
+            Some(d) => Plan::Ai(AiAction::Move { dest: d }),
+            None => Plan::Ai(AiAction::Wait),
+        }
+    }
 
     fn run(c: &Campaign, seed: u64) -> (Outcome, u32, usize) {
         let mut b = c.battle(seed);
+        if seed == 0 && std::env::var("EMBERFALL_SIM_COUNT").is_ok() {
+            let mine = b.units.iter().filter(|u| u.team == Team::Player).count();
+            let foes = b.units.iter().filter(|u| u.team == Team::Enemy).count();
+            let bosses = b.units.iter().filter(|u| u.team == Team::Enemy && u.is_boss).count();
+            println!("COUNT {} {} {} {} {}", c.chapter + 1, mine, foes, bosses, b.reinforcements.len());
+        }
+        if seed == 0 && std::env::var("EMBERFALL_SIM_DUMP").is_ok() {
+            for u in &b.units {
+                println!("DUMP {:?} {} {} L{} hp{} pow{} skl{} spd{} def{} res{} {:?}", u.team, u.name, u.class.name(), u.level, u.stats.hp, u.stats.pow, u.stats.skl, u.stats.spd, u.stats.def, u.stats.res, u.items.iter().map(|i| i.label()).collect::<Vec<_>>());
+            }
+        }
         b.begin_phase(Phase::Player);
         for _ in 0..40 {
             for team in [Team::Player, Team::Enemy] {
@@ -3922,16 +4703,40 @@ mod sim {
                     }
                     // Players heal first if they can.
                     if team == Team::Player {
-                        if let Some(&t) = b.heal_targets_from(id, b.units[id].pos).first() {
-                            b.heal(id, t);
-                            continue;
+                        if std::env::var("EMBERFALL_SIM_PLAYER").as_deref() == Ok("rush") {
+                            if let Some(&t) = b.heal_targets_from(id, b.units[id].pos).first() {
+                                b.heal(id, t);
+                                continue;
+                            }
                         }
                         if let Some(&t) = b.talk_targets_from(id, b.units[id].pos).first() {
                             b.recruit(t);
                             continue;
                         }
+                        // Korrath transforms once foes are close.
+                        let here = b.units[id].pos;
+                        if b.can_transform(id) && b.living(Team::Enemy).any(|e| b.units[e].pos.manhattan(here) <= 5) {
+                            b.transform(id);
+                            continue;
+                        }
                     }
-                    let action = decide(&b, id);
+                    // Players: the careful policy (EMBERFALL_SIM_PLAYER=rush plays like before).
+                    let action = if team == Team::Player && std::env::var("EMBERFALL_SIM_PLAYER").as_deref() != Ok("rush") {
+                        let threats = enemy_threats(&b);
+                        match careful(&b, id, &threats) {
+                            Plan::Ai(a) => a,
+                            Plan::HealFrom { dest, target } => {
+                                b.move_unit(id, dest);
+                                b.heal(id, target);
+                                if b.outcome() != Outcome::Ongoing {
+                                    return (b.outcome(), b.turn, b.fallen.len());
+                                }
+                                continue;
+                            }
+                        }
+                    } else {
+                        decide(&b, id)
+                    };
                     // Seize maps: once the army has had two turns to clear the way,
                     // the lord heads for the throne whenever he is not attacking.
                     if let (Objective::Seize(throne), true, false) = (b.objective, b.units[id].is_lord && team == Team::Player && b.turn >= 3, matches!(action, AiAction::Attack { .. })) {
@@ -3969,6 +4774,11 @@ mod sim {
                         AiAction::Wait => {}
                     }
                     if b.outcome() != Outcome::Ongoing {
+                        if std::env::var("EMBERFALL_SIM_DEBUG").is_ok() {
+                            let names: Vec<String> = b.fallen.iter().map(|&f| format!("{} {} L{} hp{}", b.units[f].name, b.units[f].class.name(), b.units[f].level, b.units[f].stats.hp)).collect();
+                            let foes = b.units.iter().filter(|u| u.team == Team::Enemy).count();
+                            println!("DEBUG seed {} turn {} foes total {} fallen: {:?}", seed, b.turn, foes, names);
+                        }
                         return (b.outcome(), b.turn, b.fallen.len());
                     }
                 }
@@ -3996,31 +4806,19 @@ mod sim {
                 Ok("hard") => Difficulty::Hard,
                 _ => Difficulty::Normal,
             };
-            let mut c = Campaign::new_with(false, diff);
-            c.chapter = n;
-            c.begin_chapter();
-            // Give later chapters a plausibly-levelled army.
-            for u in c.army.iter_mut() {
-                let target = (n as i32 * 2 + 1).min(19);
-                let mut rng = crate::logic::rng::Rng::new(7);
-                while u.level < target {
-                    u.level_up(&mut rng);
-                }
-                if n >= 5 && u.can_promote() {
-                    u.promote();
-                    for _ in 0..(n as i32 - 4) * 2 {
-                        u.level_up(&mut rng);
-                    }
-                }
+            // The army the game expects at this chapter (what Test: Chapter Select gives).
+            let mut c = Campaign::test_start(n, false, diff);
+            // EMBERFALL_SIM_NG=1 plays that New Game+ cycle with a finished army.
+            let ng: u32 = std::env::var("EMBERFALL_SIM_NG").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+            if ng > 0 {
+                let done = Campaign::test_start(CHAPTER_COUNT - 1, false, diff);
+                c.army = done.army;
+                c.ng_plus = ng;
             }
-            for _ in 0..(n.saturating_sub(0)) {
-                for later in 1..=n {
-                    for j in chapter(later).joins {
-                        if !c.army.iter().any(|a| a.name == j.name) {
-                            c.army.push(j);
-                        }
-                    }
-                }
+            // EMBERFALL_SIM_LEGEND=Ren brings that legendary hero in the extra slot.
+            if let Ok(l) = std::env::var("EMBERFALL_SIM_LEGEND") {
+                c.sync_legends(std::slice::from_ref(&l));
+                c.pick_legend(Some(&l));
             }
             let mut wins = 0;
             let (mut defeats, mut lost, mut turns) = (0, 0, 0);
@@ -4055,6 +4853,15 @@ mod sim {
 
 /// Last words when a named unit falls. With permadeath off, heroes retreat instead.
 pub fn last_words(name: &str, team: Team, boss: bool, permadeath: bool) -> Option<&'static str> {
+    // Legendary heroes always retreat, permadeath or not.
+    if team == Team::Player {
+        match name {
+            "Ren" => return Some("My breath is broken... I must step back and find it again."),
+            "Korrath" => return Some("The fire burns low... I'll return when it rekindles."),
+            "Hilde" => return Some("Axle's cracked! Pulling the old girl back for repairs!"),
+            _ => {}
+        }
+    }
     if team == Team::Player && !permadeath {
         return Some(match name {
             "Kael" => "Not... here...",

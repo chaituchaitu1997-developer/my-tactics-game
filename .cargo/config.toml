@@ -1,0 +1,5 @@
+# Web builds: the browser's JavaScript (mq_js_bundle.js) supplies functions such as the
+# audio ones at load time. Newer Rust versions no longer allow those undefined imports
+# by default, so allow them for the wasm target only.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--allow-undefined"]

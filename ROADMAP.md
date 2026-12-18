@@ -84,7 +84,15 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 
 ## 1. Playtest and balance
 - [ ] Owner plays Chapters 1-6 on a real phone and reports what feels wrong
-- [ ] Check Chapters 2 and 3 difficulty (the auto-player wins only 3-4 of 10)
+- [x] Check Chapters 2 and 3 difficulty (the auto-player wins only 3-4 of 10)
+- [x] Difficulty targets (16 Dec): careful-player sim + per-chapter foe tables for Easy / Normal / Hard (and NG+)
+- [x] Hard final chapter and late Normal tuned (18 Dec); NG+ early chapters now promoted foes, NG+ walls fixed, per-difficulty NG+ tables
+- [x] Last hard spots fixed (18 Dec): Hard Ch 13/18/23 now 6-8/10, NG+ Ch 23 Normal 7 / Hard 6
+- [x] More units deploy in Ch 8, 9, 17, 19-24 (owner list, 18 Dec); legend slot never overlaps
+- [x] Re-tuned for the bigger deployments (18 Dec): per-chapter enemy level boost; Normal 7.8-8.1 and Hard 5.5-5.9 from Ch 6 (main and NG+)
+- [x] Small spots fixed: Hard NG+ Ch 14 (now 5/10), Hard Ch 18 (now 8/10)
+- [x] Builds 16 Dec 23:30: web Real + Test and APK 17 (Real + Test) with the tuning, legend shop, Hilde fix and Army Fund move
+- [ ] Owner phone test of APK 17; enemy 'bag without items' report (waiting for a screenshot)
 - [ ] Play the Seize chapters (4, 8, 15, 20) to the end by hand; the auto-player can't finish them
 - [ ] Casual mode: fallen units return after the battle (beside Easy / Normal / Hard)
 
@@ -245,6 +253,10 @@ Art and assets:
 - [x] Shop tidy-up (16 Dec, not in a build yet): Army Fund moved to the top of the right column; the Buy / Sell pair there became one 'Sell items' / 'Buy items' switch, so the only Buy (or Sell) button is the one under the list; prices shown as plain gold text with a coin (no red button look), tapping a row only selects it
 - [x] Gradle Android build (16 Dec): `scripts/build-gradle.sh` builds the APK (and `--aab` for Google Play) on the Mac without Docker, via `android/` (Gradle 9.3.1, AGP 9.1.0) and `android/native` (game as libemberfall.so); Real APK test-built and run on the emulator. First step toward ads / in-app purchases (plan: Claude Doc 'Ads and in-app purchases plan')
 - [x] Arena permadeath (16 Dec, in Test APK 16): with permadeath on, a fighter who falls in an arena bout is gone for good (farewell line, 'Fallen - lost forever', camp message), also a fallen 2 vs 2 partner after a win or Give Up; Kael falling there is a real Game Over (GAME OVER result, autosave deleted, Title note, manual saves kept). Face-off warns in red, Arena Master greeting and Rules updated. Permadeath off: unchanged. 160 tests
+- [x] Legendary heroes Ren, Korrath, Hilde: art + stats + code done 16 Dec (extra slot, Transform, ballista, never lost; in both web builds 16 Dec, no APK yet)
+- [x] Legendary heroes follow-up 16 Dec (code only, not in any build yet): title-screen shop (Test: free Buy + Reset; Real: "Coming with Google Play"), only bought heroes appear, free trial Ch 1-3, at camp (Army/Shop/Convoy/Trade/Profiles), no promotion + level cap 30, weapon +1 Mt per 4 levels, "(never breaks)" / infinity sign, tap-again to un-pick (no None)
+- [ ] Legendary heroes: Google Play Billing for Buy, rewarded-ad one-chapter trial, transform animation
+- [ ] Normal a little tougher: 3-5 extra lower-level enemies per chapter (per-chapter table to plan with the owner first)
 - [x] Sprite cut-off fixes (review 11 Dec), done 14 Dec: whole sets regenerated in ChatGPT and installed for General, Warrior, Halberdier, Cavalier, Paladin, Pegasus Knight, Falcon Knight, Thief, Rogue, Lancer, Soldier, Knight, Mercenary and Hero (plus Archer/Sniper refresh); Brigand has its own set (src/ui/sprites.rs); Warlord, Highlord and Fighter cut fixes; weapon-swap size jumps fixed for Cavalier, Paladin, Falcon Knight, General and Hero. All without cut frames, each matching its class portrait, promoted classes drawn as the same person. Details in docs/ART_TRACKER.md. The 14 Dec art is in the web build (14 Dec 23:32), not yet in an APK
 - [ ] Projectile art (noted 11 Dec): the arrow and the spell bolts flying across the fight close-up are still drawn in code (a line + triangle; stacked circles) and look out of place; the impacts (assets/fx) are fine. Needed: 1 arrow image + a 3-4 frame bolt loop each for fire, thunder, wind, light and dark; prompts to add to docs/PROMPTS_ICONS_FX_UI.md
 - [ ] Optional: promoted hero portraits (heroes keep their base portrait after promotion)

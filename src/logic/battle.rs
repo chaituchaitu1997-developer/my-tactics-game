@@ -7,7 +7,7 @@ use super::map::Map;
 use super::pathfinding::{reachable, tiles_in_range, Occupant, Reach};
 use super::rng::Rng;
 use super::terrain::{MoveType, Terrain};
-use super::unit::{AiMode, LevelUp, Promotion, Team, Unit, WeaponKind, MAX_LEVEL};
+use super::unit::{AiMode, LevelUp, Promotion, Team, Unit, WeaponKind};
 use super::Pos;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -219,11 +219,22 @@ impl Battle {
     /// Every tile the unit could strike (or heal, for staff-only units) after moving.
     pub fn threat_tiles(&self, id: usize, reach: &Reach) -> HashSet<Pos> {
         let u = &self.units[id];
-        let range = u.attack_range().or_else(|| u.staff().map(|s| (s.min_range, s.max_range)));
         let mut set = HashSet::new();
-        if let Some((min, max)) = range {
+        let ws = u.attack_weapons();
+        if ws.is_empty() {
+            if let Some(s) = u.staff() {
+                for &from in &reach.stoppable {
+                    set.extend(tiles_in_range(&self.map, from, s.min_range, s.max_range));
+                }
+            }
+            return set;
+        }
+        for (_, w) in &ws {
             for &from in &reach.stoppable {
-                set.extend(tiles_in_range(&self.map, from, min, max));
+                // A Siege weapon fires only from where its unit started the turn.
+                if u.fires_from(w, from) {
+                    set.extend(tiles_in_range(&self.map, from, w.min_range, w.max_range));
+                }
             }
         }
         set
@@ -236,7 +247,7 @@ impl Battle {
         self.units
             .iter()
             .enumerate()
-            .filter(|(_, t)| t.alive && u.team.is_foe(t.team) && ws.iter().any(|(_, w)| w.in_range(from.manhattan(t.pos))))
+            .filter(|(_, t)| t.alive && u.team.is_foe(t.team) && ws.iter().any(|(_, w)| w.in_range(from.manhattan(t.pos)) && u.fires_from(w, from)))
             .map(|(i, _)| i)
             .collect()
     }
@@ -299,6 +310,11 @@ impl Battle {
         if inspired {
             b.hit += 10;
             b.avoid += 5;
+        }
+        if u.dragon_turns > 0 {
+            b.might += 5;
+            b.def += 6;
+            b.res += 3;
         }
         b
     }
@@ -379,12 +395,33 @@ impl Battle {
     }
 
     pub fn move_unit(&mut self, id: usize, dest: Pos) {
-        self.units[id].pos = dest;
+        let u = &mut self.units[id];
+        if u.phase_start.is_none() {
+            u.phase_start = Some(u.pos);
+        }
+        u.pos = dest;
+    }
+
+    /// Korrath's Transform (Dragonblood): possible once per battle, before acting.
+    pub fn can_transform(&self, id: usize) -> bool {
+        let u = &self.units[id];
+        u.alive && !u.done && !u.transformed && u.skill == Some(super::skills::Skill::Dragonblood)
+    }
+
+    /// Dragon form for 3 turns (this one and the next two); the unit's action is spent.
+    pub fn transform(&mut self, id: usize) -> bool {
+        if !self.can_transform(id) {
+            return false;
+        }
+        let u = &mut self.units[id];
+        u.transformed = true;
+        u.dragon_turns = 3;
+        true
     }
 
     fn award_xp(&mut self, unit: usize, amount: i32) -> Option<XpEvent> {
         let u = &self.units[unit];
-        if u.team != Team::Player || !u.alive || u.level >= MAX_LEVEL {
+        if u.team != Team::Player || !u.alive || u.level >= u.max_level() {
             return None;
         }
         let before = u.xp;
@@ -698,6 +735,7 @@ impl Battle {
     pub fn trade_item(&mut self, from: usize, idx: usize, to: usize) -> bool {
         let ok = from != to
             && idx < self.units[from].items.len()
+            && !self.units[from].items[idx].id.unbreakable()
             && self.units[to].items.len() < MAX_ITEMS
             && self.units[from].team == self.units[to].team
             && self.units[from].pos.manhattan(self.units[to].pos) == 1;
@@ -870,6 +908,11 @@ impl Battle {
         }
         for (i, u) in self.units.iter_mut().enumerate() {
             u.done = false;
+            u.phase_start = None;
+            // Dragon form wears off at the start of the third player phase after Transform.
+            if phase == Phase::Player && u.team == Team::Player && u.dragon_turns > 0 {
+                u.dragon_turns -= 1;
+            }
             // Allies act (and heal) in the enemy phase, before the enemy.
             let acts = match phase {
                 Phase::Player => u.team == Team::Player,

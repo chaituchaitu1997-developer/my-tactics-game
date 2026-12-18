@@ -71,7 +71,7 @@ pub fn bonus_for(level: u8) -> Bonus {
 }
 
 pub fn add(a: Bonus, b: Bonus) -> Bonus {
-    Bonus { hit: (a.hit + b.hit).min(30), avoid: (a.avoid + b.avoid).min(30), crit: (a.crit + b.crit).min(15), dodge: (a.dodge + b.dodge).min(15), might: a.might + b.might, guard: a.guard + b.guard }
+    Bonus { hit: (a.hit + b.hit).min(30), avoid: (a.avoid + b.avoid).min(30), crit: (a.crit + b.crit).min(15), dodge: (a.dodge + b.dodge).min(15), might: a.might + b.might, guard: a.guard + b.guard, ..Bonus::default() }
 }
 
 pub struct PairDef {

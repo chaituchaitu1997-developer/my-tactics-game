@@ -28,7 +28,14 @@ pub enum WeaponKind {
     Bow,
     Magic,
     Staff,
+    /// Legendary heroes' own weapons (never part of the weapon triangle).
+    Fist,
+    Dragon,
+    Siege,
 }
+
+/// Weapon kinds with their own weapon experience (the legendary kinds rank up with level only).
+pub const WEXP_KINDS: usize = 6;
 
 impl WeaponKind {
     /// Weapon triangle: Sword > Axe > Lance > Sword.
@@ -54,6 +61,9 @@ impl WeaponKind {
             WeaponKind::Bow => "Bow",
             WeaponKind::Magic => "Tome",
             WeaponKind::Staff => "Staff",
+            WeaponKind::Fist => "Fist",
+            WeaponKind::Dragon => "Dragon",
+            WeaponKind::Siege => "Siege",
         }
     }
 }
@@ -179,6 +189,13 @@ pub enum Class {
     // Enemy-only bosses
     Warlord,
     Sorcerer,
+    // Legendary heroes (bought or trialled; one may join each chapter in an extra slot)
+    Monk,
+    Shapeshifter,
+    SiegeEngineer,
+    Grandmaster,
+    Dragonlord,
+    SiegeMaster,
 }
 
 pub struct ClassInfo {
@@ -194,12 +211,18 @@ pub struct ClassInfo {
 
 impl Class {
     /// Every class, in declaration order.
-    pub fn all() -> [Class; 26] {
+    pub fn all() -> [Class; 32] {
         use Class::*;
         [
             Lord, Mercenary, Lancer, Soldier, Fighter, Brigand, Knight, Archer, Mage, Cleric, Cavalier, PegasusKnight, Thief, Highlord, Hero, Halberdier,
-            Warrior, General, Sniper, Sage, Bishop, Paladin, FalconKnight, Rogue, Warlord, Sorcerer,
+            Warrior, General, Sniper, Sage, Bishop, Paladin, FalconKnight, Rogue, Warlord, Sorcerer, Monk, Shapeshifter, SiegeEngineer, Grandmaster, Dragonlord,
+            SiegeMaster,
         ]
+    }
+
+    /// The legendary heroes' classes (base and promoted).
+    pub fn is_legend(self) -> bool {
+        matches!(self, Class::Monk | Class::Shapeshifter | Class::SiegeEngineer | Class::Grandmaster | Class::Dragonlord | Class::SiegeMaster)
     }
 
     pub fn info(self) -> ClassInfo {
@@ -234,6 +257,12 @@ impl Class {
             Rogue => ("Rogue", &[Sword], 7, Infantry, s(22, 7, 11, 13, 6, 5, 4), s(60, 35, 50, 60, 45, 15, 20), None, true),
             Warlord => ("Warlord", &[Axe, Sword], 6, Mountaineer, s(30, 10, 8, 7, 3, 8, 3), s(80, 45, 30, 30, 20, 30, 15), None, true),
             Sorcerer => ("Sorcerer", &[Magic], 5, Infantry, s(30, 12, 10, 8, 5, 7, 12), s(60, 55, 40, 40, 30, 25, 45), None, true),
+            Monk => ("Monk", &[Fist], 5, Infantry, s(20, 6, 8, 9, 5, 4, 4), s(80, 50, 55, 60, 45, 30, 30), None, false),
+            Shapeshifter => ("Shapeshifter", &[Dragon], 5, Infantry, s(23, 7, 5, 5, 4, 6, 4), s(90, 55, 40, 35, 35, 45, 30), None, false),
+            SiegeEngineer => ("Siege Engineer", &[Siege], 4, Infantry, s(20, 7, 8, 3, 5, 5, 2), s(75, 55, 60, 30, 40, 35, 20), None, false),
+            Grandmaster => ("Grandmaster", &[Fist], 6, Infantry, s(26, 9, 12, 13, 7, 7, 7), s(80, 50, 55, 60, 45, 30, 30), None, true),
+            Dragonlord => ("Dragonlord", &[Dragon], 6, Infantry, s(30, 11, 8, 8, 5, 10, 6), s(90, 55, 40, 35, 35, 45, 30), None, true),
+            SiegeMaster => ("Siege Master", &[Siege], 5, Infantry, s(26, 10, 12, 6, 6, 8, 4), s(75, 55, 60, 30, 40, 35, 20), None, true),
         };
         ClassInfo { name, kinds, mov, move_type: mt, base, growth, promotes_to, promoted }
     }
@@ -286,6 +315,9 @@ impl Class {
             Paladin => Cavalier,
             FalconKnight => PegasusKnight,
             Rogue => Thief,
+            Grandmaster => Monk,
+            Dragonlord => Shapeshifter,
+            SiegeMaster => SiegeEngineer,
             c => c,
         }
     }
@@ -298,6 +330,8 @@ pub const RANK_NAMES: [&str; 6] = ["E", "D", "C", "B", "A", "S"];
 pub const STAT_NAMES: [&str; 7] = ["HP", "Str", "Skl", "Spd", "Lck", "Def", "Res"];
 pub const STAT_CAPS: [i32; 7] = [60, 30, 30, 30, 30, 30, 30];
 pub const MAX_LEVEL: i32 = 20;
+/// Legendary heroes never promote; they level on to 30 instead.
+pub const LEGEND_MAX_LEVEL: i32 = 30;
 pub const PROMOTE_LEVEL: i32 = 10;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -379,6 +413,16 @@ pub struct Unit {
     /// Career record: kills, battles fought, times named MVP.
     #[serde(default)]
     pub record: Record,
+    /// Dragon form (Korrath's Transform): player phases left, 0 = human form.
+    #[serde(default)]
+    pub dragon_turns: u8,
+    /// Transform already used this battle.
+    #[serde(default)]
+    pub transformed: bool,
+    /// Where the unit stood when its phase began, once it has moved (siege weapons
+    /// can't fire after moving).
+    #[serde(default)]
+    pub phase_start: Option<Pos>,
     pub talk: bool,
     /// Has acted this phase.
     pub done: bool,
@@ -463,7 +507,26 @@ impl Unit {
             carrying: None,
             carried: false,
             record: Record::default(),
+            dragon_turns: 0,
+            transformed: false,
+            phase_start: None,
         }
+    }
+
+    /// One of the legendary heroes: never lost for good (they retreat instead).
+    pub fn is_legend(&self) -> bool {
+        self.class.is_legend()
+    }
+
+    /// Level cap: 20, but legendary heroes (who never promote) grow to 30.
+    pub fn max_level(&self) -> i32 {
+        if self.is_legend() { LEGEND_MAX_LEVEL } else { MAX_LEVEL }
+    }
+
+    /// Whether this unit could use its weapons from `from` this phase: siege weapons
+    /// only fire from where the unit started its phase.
+    pub fn fires_from(&self, w: &Weapon, from: Pos) -> bool {
+        w.kind != WeaponKind::Siege || from == self.phase_start.unwrap_or(self.pos)
     }
 
     /// A generic soldier whose stats are the class base plus average growths.
@@ -524,20 +587,20 @@ impl Unit {
     /// Weapon rank (0 = E ... 5 = S) with weapons of `kind`.
     pub fn rank(&self, kind: WeaponKind) -> usize {
         let base = 16 + 3 * self.level + if self.class.is_promoted() { 50 } else { 0 };
-        let total = base + self.wexp[kind as usize] as i32;
+        let total = base + self.wexp.get(kind as usize).copied().unwrap_or(0) as i32;
         RANK_EXP.iter().rposition(|t| total >= *t).unwrap_or(0)
     }
 
     /// Experience toward the next rank: (current, needed), or None at S.
     pub fn rank_progress(&self, kind: WeaponKind) -> Option<(i32, i32)> {
         let base = 16 + 3 * self.level + if self.class.is_promoted() { 50 } else { 0 };
-        let total = base + self.wexp[kind as usize] as i32;
+        let total = base + self.wexp.get(kind as usize).copied().unwrap_or(0) as i32;
         let r = self.rank(kind);
         (r + 1 < RANK_EXP.len()).then(|| (total - RANK_EXP[r], RANK_EXP[r + 1] - RANK_EXP[r]))
     }
 
     pub fn gain_wexp(&mut self, kind: WeaponKind, n: u16) {
-        if self.team == Team::Player {
+        if self.team == Team::Player && (kind as usize) < WEXP_KINDS {
             let k = kind as usize;
             self.wexp[k] = self.wexp[k].saturating_add(n);
         }
@@ -578,6 +641,15 @@ impl Unit {
         if matches!(c, Class::Knight | Class::General) {
             v.push("High Defence, weak to magic.".into());
         }
+        if c.is_legend() {
+            v.push("Legendary hero: joins in an extra slot, promotes free at Lv 10, never lost (retreats instead).".into());
+        }
+        match info.kinds.first() {
+            Some(WeaponKind::Fist) => v.push("Fights with fists: no weapon triangle, never breaks.".into()),
+            Some(WeaponKind::Dragon) => v.push("Can Transform into a dragon once per battle.".into()),
+            Some(WeaponKind::Siege) => v.push("Ballista: range 3-6, moves OR fires each turn, can't counter up close.".into()),
+            _ => {}
+        }
         v
     }
 
@@ -609,6 +681,14 @@ impl Unit {
             .iter()
             .enumerate()
             .filter_map(|(i, it)| it.weapon().filter(|w| w.can_attack() && self.class.can_wield(w.kind) && self.meets_rank(it.id)).map(|w| (i, w)))
+            .map(|(i, w)| if self.dragon_turns > 0 && w.kind == WeaponKind::Dragon { (i, super::items::DRAGON_BREATH) } else { (i, w) })
+            // A legendary hero's own weapon grows with them: +1 Mt every 4 levels.
+            .map(|(i, mut w)| {
+                if matches!(w.kind, WeaponKind::Fist | WeaponKind::Dragon | WeaponKind::Siege) {
+                    w.might += self.level / 4;
+                }
+                (i, w)
+            })
             .collect()
     }
 
@@ -665,6 +745,9 @@ impl Unit {
     /// Spends one use of item `idx`. Returns the item's name if it broke / ran out.
     pub fn spend(&mut self, idx: usize) -> Option<&'static str> {
         let it = self.items.get_mut(idx)?;
+        if it.id.unbreakable() {
+            return None;
+        }
         it.uses -= 1;
         if it.uses <= 0 {
             let name = it.id.name();
@@ -727,7 +810,7 @@ impl Unit {
 
     /// Adds experience; at 100 the unit levels up (at most once per call).
     pub fn gain_xp(&mut self, amount: i32, rng: &mut Rng) -> Option<LevelUp> {
-        if self.level >= MAX_LEVEL {
+        if self.level >= self.max_level() {
             self.xp = 0;
             return None;
         }
@@ -735,7 +818,7 @@ impl Unit {
         if self.xp >= 100 {
             self.xp -= 100;
             let lv = self.level_up(rng);
-            if self.level >= MAX_LEVEL {
+            if self.level >= self.max_level() {
                 self.xp = 0;
             }
             Some(lv)

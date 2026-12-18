@@ -76,6 +76,9 @@ pub struct Profile {
     /// Close-up fight scenes (a setting like the others; copied into the campaign).
     #[serde(default = "yes")]
     pub fight_scenes: bool,
+    /// Legendary heroes bought (by name). Kept with the profile, so every campaign has them.
+    #[serde(default)]
+    pub legends_owned: Vec<String>,
     /// Chapter 1 tutorial hints already shown.
     #[serde(default)]
     pub tutorial_done: bool,
@@ -86,11 +89,17 @@ pub struct Profile {
 
 impl Default for Profile {
     fn default() -> Self {
-        Profile { music: true, sfx: true, unlocked: Vec::new(), arena_wins: 0, chests: 0, steals: 0, skirmish_wins: 0, promotions: 0, max_forge: 0, completed: None, fast_moves: false, skip_enemy_scenes: false, large_text: false, vibration: true, auto_end: true, fight_scenes: true, tutorial_done: false, tips_seen: Vec::new() }
+        Profile { music: true, sfx: true, unlocked: Vec::new(), arena_wins: 0, chests: 0, steals: 0, skirmish_wins: 0, promotions: 0, max_forge: 0, completed: None, fast_moves: false, skip_enemy_scenes: false, large_text: false, vibration: true, auto_end: true, fight_scenes: true, tutorial_done: false, tips_seen: Vec::new(), legends_owned: Vec::new() }
     }
 }
 
 impl Profile {
+    /// Legendary heroes this player bought (the Test build buys them free on the title's
+    /// Legendary Heroes screen).
+    pub fn owned_legends(&self) -> Vec<String> {
+        self.legends_owned.clone()
+    }
+
     pub fn seen_tip(&self, id: &str) -> bool {
         self.tips_seen.iter().any(|t| t == id)
     }

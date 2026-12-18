@@ -18,6 +18,8 @@ macro_rules! art {
 const ART: &[(&str, &[u8])] = art![
     "kael", "brenna", "tamsin", "orrin", "liese", "holt", "dain", "sera", "garrett", "pip", "ilse", "wren", "maeve", "skye",
     "aldous", "bram", "corvin", "rhea", "toma", "seren", "nadira", "leofric", "halvard",
+    // Legendary heroes
+    "ren", "korrath", "hilde",
     // Villains
     "varga", "grell", "hask", "oskar", "vorn", "draven", "sken", "thorne", "vex", "corva", "kreth", "sandmaw", "malek", "morvaine", "grimhal", "captain_hrolf", "ushar", "ysolde", "vaelith",
     // Ally leaders
@@ -126,6 +128,7 @@ mod tests {
             cast.extend(setup(n).allies.into_iter().map(|u| u.name.to_ascii_lowercase().replace(' ', "_")));
         }
         cast.extend(["arena_master".to_string(), "merchant".to_string()]);
+        cast.extend(crate::logic::campaign::LEGENDS.iter().map(|n| n.to_ascii_lowercase()));
         for (name, bytes) in ART {
             assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{} is not a PNG", name);
             assert!(cast.iter().any(|c| c == name), "{} is not a character in the story", name);

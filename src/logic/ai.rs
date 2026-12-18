@@ -18,7 +18,7 @@ pub enum AiAction {
 }
 
 /// Bag index of a healing item `id` would drink: below 40% HP, with no kill on offer.
-fn heal_choice(b: &Battle, id: usize) -> Option<usize> {
+pub(crate) fn heal_choice(b: &Battle, id: usize) -> Option<usize> {
     let u = &b.units[id];
     if u.hp * 100 >= u.stats.hp * 40 {
         return None;

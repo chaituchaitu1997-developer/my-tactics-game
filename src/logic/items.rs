@@ -56,6 +56,10 @@ pub enum ItemId {
     GoddessIcon,
     Dragonshield,
     Talisman,
+    // Legendary heroes' own weapons: never break, can't be sold or given away.
+    Gauntlets,
+    DragonHeart,
+    Ballista,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -155,6 +159,9 @@ impl ItemId {
             GoddessIcon => ("Goddess Icon", 1, 2500, ItemKind::Boost(4, 2)),
             Dragonshield => ("Dragonshield", 1, 3000, ItemKind::Boost(5, 2)),
             Talisman => ("Talisman", 1, 3000, ItemKind::Boost(6, 2)),
+            Gauntlets => ("Gauntlets", 99, 0, ItemKind::Weapon(w("Gauntlets", Fist, 4, 90, 10, 1, 1))),
+            DragonHeart => ("Dragon Heart", 99, 0, ItemKind::Weapon(w("Dragon Heart", Dragon, 6, 85, 0, 1, 1))),
+            Ballista => ("Ballista", 99, 0, ItemKind::Weapon(w("Ballista", Siege, 9, 75, 0, 3, 6))),
         };
         ItemInfo { name, uses, price, kind }
     }
@@ -181,6 +188,14 @@ impl ItemId {
                     (Slay::Wing, WeaponKind::Bow) => " x4 vs fliers.".to_string(),
                     (s, _) => format!(" x3 vs {}.", s.label()),
                 };
+                if self.unbreakable() {
+                    let extra = match w.kind {
+                        WeaponKind::Dragon => " Dragon form: breath Mt 9, Rng 1-2.",
+                        WeaponKind::Siege => " x2 vs armour. Never shoots twice.",
+                        _ => "",
+                    };
+                    return format!("{} Mt {} Hit {} Crt {} Rng {}. Never breaks; +1 Mt every 4 levels.{}", kind, w.might, w.hit, w.crit, w.range_label(), extra);
+                }
                 format!("{} (Rank {}) Mt {} Hit {} Crt {} Rng {}{}", kind, rank, w.might, w.hit, w.crit, w.range_label(), slay)
             }
             ItemKind::Heal(99) => "Fully restores HP.".into(),
@@ -193,6 +208,16 @@ impl ItemId {
                 format!("Permanently raises {} by {}.", names[stat.min(6)], n)
             }
         }
+    }
+}
+
+/// Korrath's attack while in dragon form (replaces the Dragon Heart's claws).
+pub const DRAGON_BREATH: Weapon = w("Dragon Breath", WeaponKind::Dragon, 9, 80, 0, 1, 2);
+
+impl ItemId {
+    /// Legendary weapons: no wear, and they stay with their hero.
+    pub fn unbreakable(self) -> bool {
+        matches!(self, ItemId::Gauntlets | ItemId::DragonHeart | ItemId::Ballista)
     }
 }
 
@@ -299,6 +324,9 @@ impl Item {
     }
 
     pub fn label(&self) -> String {
+        if self.id.unbreakable() {
+            return format!("{} (never breaks)", self.name());
+        }
         format!("{} {}/{}", self.name(), self.uses, self.id.info().uses)
     }
 

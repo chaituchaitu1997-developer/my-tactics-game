@@ -240,9 +240,16 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
                     let icon = (ih * 0.9).min(u * 1.25);
                     gfx::draw_item_icon(it.id, x0 - u * 0.2, base - icon * 0.8, icon);
                     // Right columns: rank needed, then uses; the name shrinks to fit before them.
-                    let uses = format!("{}/{}", it.uses, it.id.info().uses);
                     let uses_w = text_w("60/60", u * 0.75);
-                    text_right(&uses, x1, base, u * 0.75, c);
+                    if it.id.unbreakable() {
+                        // Never breaks: an infinity sign in the uses column.
+                        let r = u * 0.2;
+                        let (ix, iy) = (x1 - uses_w / 2.0, base - u * 0.27);
+                        draw_circle_lines(ix - r * 0.95, iy, r, 2.0, c);
+                        draw_circle_lines(ix + r * 0.95, iy, r, 2.0, c);
+                    } else {
+                        text_right(&format!("{}/{}", it.uses, it.id.info().uses), x1, base, u * 0.75, c);
+                    }
                     let rank_w = text_w("(E)", u * 0.75) + u * 0.5;
                     if it.weapon().is_some() {
                         let need = crate::logic::unit::RANK_NAMES[crate::logic::items::rank_needed(it.id)];
@@ -289,6 +296,9 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
                 W::Bow => "w_bow",
                 W::Magic => "w_tome",
                 W::Staff => "w_staff",
+                W::Fist => "w_fist",
+                W::Dragon => "w_dragon",
+                W::Siege => "w_siege",
             };
             let is = u * 0.95;
             let has_icon = crate::ui::sprites::draw_ui_icon(icon, x0, y - is * 0.78, is, WHITE);

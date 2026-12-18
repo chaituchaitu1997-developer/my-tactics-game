@@ -48,6 +48,8 @@ enum TitleView {
     ConfirmNew,
     /// Test build only: pick any chapter to start at.
     ChapterSelect,
+    /// The legendary heroes' shop.
+    Legends,
 }
 
 pub struct App {
@@ -884,6 +886,10 @@ impl App {
                 }
                 return None;
             }
+            TitleView::Legends => {
+                self.legends_shop(&mut input, w, h, u);
+                return None;
+            }
             TitleView::Main => {}
         }
 
@@ -987,14 +993,111 @@ impl App {
         if button_sized(&mut input, Rect::new(bx + half + gap, y, half, bh), "Load Game", ls, ts) && any_slot {
             self.title_saves = Some(saves::SaveMenu::new(saves::SaveMode::Load, false, false));
         }
+        y += bh + gap;
         if crate::logic::campaign::TEST_BUILD {
-            y += bh + gap;
-            if button_sized(&mut input, Rect::new(bx, y, full, bh), "Test: Chapter Select", ButtonStyle::Danger, ts) {
+            let ls = fit_size(&["Legendary Heroes", "Test: Chapter Select"], half, ts);
+            if button_sized(&mut input, Rect::new(bx, y, half, bh), "Legendary Heroes", ButtonStyle::Primary, ls) {
+                self.view = TitleView::Legends;
+            }
+            if button_sized(&mut input, Rect::new(bx + half + gap, y, half, bh), "Test: Chapter Select", ButtonStyle::Danger, ls) {
                 self.view = TitleView::ChapterSelect;
             }
             text("TEST BUILD", u * 0.6, u * 1.2, u * 0.8, rgb(255, 120, 90));
+        } else if button_sized(&mut input, Rect::new(bx, y, full, bh), "Legendary Heroes", ButtonStyle::Primary, ts) {
+            self.view = TitleView::Legends;
         }
         next
+    }
+
+    /// The legendary heroes' shop: one card per hero with what they bring, and Buy.
+    /// Real purchases need Google Play Billing (not yet connected): the Real build shows
+    /// the heroes but can't sell them yet; the Test build "buys" them for free.
+    fn legends_shop(&mut self, input: &mut Input, w: f32, h: f32, u: f32) {
+        use crate::logic::campaign::{legend_title, legend_unit, LEGENDS, TEST_BUILD};
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.02, 0.06, 0.8));
+        let cx = w / 2.0;
+        text_centered("Legendary Heroes", cx, u * 1.7, u * 1.3, ACCENT);
+        text_centered("Each hero you own can join any chapter in an extra slot, from Chapter 1 on.", cx, u * 2.7, u * 0.62, INK);
+        let gap = u * 0.6;
+        let top = u * 3.4;
+        let bh = (u * 1.9).floor();
+        let bottom = h - bh - u * 1.0;
+        let cw = ((w - u * 2.0 - gap * 2.0) / 3.0).min(u * 15.0);
+        let gx = cx - (cw * 3.0 + gap * 2.0) / 2.0;
+        let ch = bottom - top - u * 0.5;
+        let mut buy = None;
+        for (i, name) in LEGENDS.iter().enumerate() {
+            let Some(un) = legend_unit(name) else { continue };
+            let r = Rect::new(gx + i as f32 * (cw + gap), top, cw, ch);
+            frame(r);
+            let owned = self.profile.legends_owned.iter().any(|o| o == name);
+            let ps = (ch * 0.36).min(cw - u * 2.0);
+            gfx::draw_portrait_of(name, None, r.x + (cw - ps) / 2.0, r.y + u * 0.6, ps);
+            let mut y = r.y + u * 0.6 + ps + u * 1.0;
+            let title = legend_title(name);
+            let (full_name, class) = title.split_once(", the ").unwrap_or((title, ""));
+            let fit = |t: &str, mut size: f32| {
+                while size > 8.0 && text_w(t, size) > cw - u * 1.2 {
+                    size -= 1.0;
+                }
+                size
+            };
+            text_centered(full_name, r.x + cw / 2.0, y, fit(full_name, u * 0.85), ACCENT);
+            y += u * 0.85;
+            let cl = format!("{} (never promotes)", class);
+            text_centered(&cl, r.x + cw / 2.0, y, fit(&cl, u * 0.6), INK);
+            y += u * 0.95;
+            let ts = u * 0.55;
+            let mut lines = Vec::new();
+            if let Some(it) = un.items.first() {
+                lines.push((format!("{}: {}", it.name(), it.id.description()), DIM));
+            }
+            if let Some(sk) = un.skill {
+                lines.push((format!("{}: {}", sk.name(), sk.description()), INK));
+            }
+            let st = un.stats;
+            lines.push((format!("Lv 1: HP {} Str {} Skl {} Spd {} Lck {} Def {} Res {}", st.hp, st.pow, st.skl, st.spd, st.lck, st.def, st.res), DIM));
+            let btn_y = r.y + ch - bh - u * 0.5;
+            for (line, c) in lines {
+                for l in wrap(&line, cw - u * 1.2, ts) {
+                    if y + ts > btn_y - u * 0.3 {
+                        break;
+                    }
+                    text(&l, r.x + u * 0.6, y, ts, c);
+                    y += ts * 1.25;
+                }
+                y += ts * 0.4;
+            }
+            let b = Rect::new(r.x + u * 0.6, btn_y, cw - u * 1.2, bh);
+            if owned {
+                button(input, b, "Owned", ButtonStyle::Disabled, u * 0.8);
+            } else if TEST_BUILD {
+                if button(input, b, "Buy (test, free)", ButtonStyle::Primary, u * 0.8) {
+                    buy = Some(name.to_string());
+                }
+            } else {
+                button(input, b, "Coming with Google Play", ButtonStyle::Disabled, u * 0.7);
+            }
+        }
+        if let Some(n) = buy {
+            self.profile.legends_owned.push(n);
+            storage::save_profile(&self.profile);
+        }
+        let by = h - bh - u * 0.5;
+        let bw = u * 9.0;
+        if button(input, Rect::new(cx - bw - u * 0.3, by, bw, bh), "Back", ButtonStyle::Normal, u * 0.85) {
+            self.view = TitleView::Main;
+        }
+        if TEST_BUILD {
+            let any = !self.profile.legends_owned.is_empty();
+            if button(input, Rect::new(cx + u * 0.3, by, bw, bh), "Reset purchases", if any { ButtonStyle::Danger } else { ButtonStyle::Disabled }, u * 0.75) && any {
+                self.profile.legends_owned.clear();
+                storage::save_profile(&self.profile);
+            }
+        } else {
+            let note = "Purchases open with the Google Play release.";
+            text(note, cx + u * 0.3, by + bh * 0.62, u * 0.6, DIM);
+        }
     }
 
     /// Starts a fresh campaign, or New Game+ from a finished one.

@@ -27,12 +27,24 @@ pub struct Bonus {
     pub might: i32,
     /// Damage taken is reduced by this much (skills).
     pub guard: i32,
+    /// Extra Def / Res (Korrath's dragon form).
+    pub def: i32,
+    pub res: i32,
 }
 
 impl Bonus {
     /// Sum of two bonuses (no caps; supports apply their own).
     pub fn plus(self, o: Bonus) -> Bonus {
-        Bonus { hit: self.hit + o.hit, avoid: self.avoid + o.avoid, crit: self.crit + o.crit, dodge: self.dodge + o.dodge, might: self.might + o.might, guard: self.guard + o.guard }
+        Bonus {
+            hit: self.hit + o.hit,
+            avoid: self.avoid + o.avoid,
+            crit: self.crit + o.crit,
+            dodge: self.dodge + o.dodge,
+            might: self.might + o.might,
+            guard: self.guard + o.guard,
+            def: self.def + o.def,
+            res: self.res + o.res,
+        }
     }
 }
 
@@ -101,6 +113,10 @@ pub fn effectiveness(w: &Weapon, foe: &Unit) -> i32 {
     let flying = foe.class.is_flying();
     let mounted = foe.class.move_type() == MoveType::Mounted;
     let bow = if w.kind == WeaponKind::Bow && flying { 3 } else { 1 };
+    // Bombard (Hilde's ballista): double might against armour.
+    if w.kind == WeaponKind::Siege && matches!(foe.class, Class::Knight | Class::General) {
+        return 2;
+    }
     let slay = match w.slay {
         Slay::None => 1,
         Slay::Armour if matches!(foe.class, Class::Knight | Class::General) => 3,
@@ -131,7 +147,8 @@ pub fn damage(a: &Combatant, d: &Combatant) -> i32 {
     match &a.weapon {
         Some(w) => {
             let bonus = w.might * (effectiveness(w, d.unit) - 1);
-            (attack_power(a.unit, w, d.weapon.as_ref()) + bonus + a.bonus.might - defense_against(d.unit, terrain_for(d.unit, d.terrain), w) - d.bonus.guard).max(0)
+            let extra = if w.kind.is_magic() { d.bonus.res } else { d.bonus.def };
+            (attack_power(a.unit, w, d.weapon.as_ref()) + bonus + a.bonus.might - defense_against(d.unit, terrain_for(d.unit, d.terrain), w) - extra - d.bonus.guard).max(0)
         }
         None => 0,
     }
@@ -178,7 +195,9 @@ pub fn crit_chance(a: &Combatant, d: &Combatant) -> i32 {
 }
 
 pub fn doubles(u: &Unit, foe: &Unit) -> bool {
-    u.stats.spd - foe.stats.spd >= DOUBLE_THRESHOLD
+    // Flowing Strikes (Ren) doubles from a smaller lead.
+    let need = if u.skill == Some(super::skills::Skill::FlowingStrikes) { 2 } else { DOUBLE_THRESHOLD };
+    u.stats.spd - foe.stats.spd >= need
 }
 
 fn side(me: &Combatant, foe: &Combatant, distance: i32) -> SideForecast {
@@ -191,7 +210,8 @@ fn side(me: &Combatant, foe: &Combatant, distance: i32) -> SideForecast {
         crit: crit_chance(me, foe),
         strikes: if !can {
             0
-        } else if doubles(me.unit, foe.unit) {
+        } else if doubles(me.unit, foe.unit) && me.weapon.as_ref().is_some_and(|w| w.kind != WeaponKind::Siege) {
+            // Siege weapons are slow to reload: never two shots.
             2
         } else {
             1

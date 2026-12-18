@@ -97,6 +97,7 @@ struct Float {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Act {
     Attack,
+    Transform,
     Heal,
     Talk,
     Steal,
@@ -117,6 +118,7 @@ impl Act {
     fn label(self) -> &'static str {
         match self {
             Act::Attack => "Attack",
+            Act::Transform => "Transform",
             Act::Heal => "Heal",
             Act::Talk => "Talk",
             Act::Steal => "Steal",
@@ -1401,6 +1403,7 @@ impl BattleScreen {
             }
         };
         add(!b.targets_from(unit, pos).is_empty(), Act::Attack);
+        add(b.can_transform(unit), Act::Transform);
         add(!b.heal_targets_from(unit, pos).is_empty(), Act::Heal);
         add(!b.talk_targets_from(unit, pos).is_empty(), Act::Talk);
         add(!b.steal_targets_from(unit, pos).is_empty(), Act::Steal);
@@ -1461,6 +1464,15 @@ impl BattleScreen {
                 Mode::Target { unit, from, chosen: t.first().copied(), targets: t, kind: TargetKind::Trade }
             }
             Act::Items => Mode::Items { unit, from },
+            Act::Transform => {
+                self.b.transform(unit);
+                audio::sfx(audio::Sfx::LevelUp);
+                let name = self.b.units[unit].name.clone();
+                self.fx.push_back(Fx::Notice { text: format!("{} takes dragon form! (3 turns)", name), color: ACCENT });
+                self.b.finish_action(unit);
+                self.danger = None;
+                Mode::Idle
+            }
             Act::Seize => {
                 self.b.seize(unit);
                 self.b.finish_action(unit);
@@ -2015,9 +2027,11 @@ impl BattleScreen {
                             button(input, r, "-", ButtonStyle::Disabled, u);
                             continue;
                         };
-                        let room = self.b.units[other].items.len() < MAX_ITEMS;
+                        // Legendary weapons stay with their hero.
+                        let room = self.b.units[other].items.len() < MAX_ITEMS && !it.id.unbreakable();
                         let style = if room { ButtonStyle::Normal } else { ButtonStyle::Disabled };
-                        let label = if who == unit { format!("{} {} >", it.name(), it.uses) } else { format!("< {} {}", it.name(), it.uses) };
+                        let n = if it.id.unbreakable() { String::new() } else { it.uses.to_string() };
+                        let label = if who == unit { format!("{} {} >", it.name(), n) } else { format!("< {} {}", it.name(), n) };
                         if button(input, r, &label, style, u) && self.b.trade_item(who, slot, other) {
                             self.fx.push_back(Fx::Notice { text: format!("{} -> {}", it.id.name(), self.b.units[other].name), color: INK });
                         }
@@ -2949,7 +2963,8 @@ impl BattleScreen {
         if let Some((by, target, hit, _crit, _dmg, hp_after)) = strike {
             let dir = if by == right_id { -1.0 } else { 1.0 };
             let kind = self.fight_weapon(by).map(|w| w.kind).unwrap_or(WeaponKind::Sword);
-            let ranged = matches!(kind, WeaponKind::Bow | WeaponKind::Magic);
+            // Bows, tomes, the ballista and dragon breath (range 2) fly across the gap.
+            let ranged = matches!(kind, WeaponKind::Bow | WeaponKind::Magic | WeaponKind::Siege) || (kind == WeaponKind::Dragon && self.fight_weapon(by).is_some_and(|w| w.max_range > 1));
             let gap = (home(right_id) - home(left_id)) - size * 0.55;
             for (id, x) in xs.iter_mut() {
                 if *id == by && !ranged {
@@ -3034,6 +3049,15 @@ impl BattleScreen {
                     draw_line(px - dir * u * 2.0, py, px, py, 3.0, rgb(120, 80, 40));
                     draw_triangle(vec2(px + dir * u * 0.6, py), vec2(px, py - u * 0.3), vec2(px, py + u * 0.3), rgb(220, 224, 236));
                 }
+                WeaponKind::Siege => {
+                    // A ballista bolt: longer, thicker, with a broad head and fins.
+                    let dir = if px > w / 2.0 { 1.0 } else { -1.0 };
+                    draw_line(px - dir * u * 3.2, py, px, py, 6.0, rgb(110, 72, 36));
+                    for k in [-1.0, 1.0] {
+                        draw_triangle(vec2(px - dir * u * 3.2, py), vec2(px - dir * u * 2.6, py), vec2(px - dir * u * 3.4, py + k * u * 0.45), rgb(200, 190, 170));
+                    }
+                    draw_triangle(vec2(px + dir * u * 1.0, py), vec2(px, py - u * 0.5), vec2(px, py + u * 0.5), rgb(220, 224, 236));
+                }
                 _ => {
                     let el = strike.and_then(|s| self.fight_weapon(s.0)).map(|w| w.element).unwrap_or(Element::Fire);
                     let (glow, core) = spell_colors(el);
@@ -3058,6 +3082,10 @@ impl BattleScreen {
                 WeaponKind::Sword => Some("slash"),
                 WeaponKind::Lance => Some("thrust"),
                 WeaponKind::Axe => Some("chop"),
+                WeaponKind::Fist => Some("punch"),
+                // Claws in human form, fire breath as a dragon.
+                WeaponKind::Dragon => Some(if self.fight_weapon(by).is_some_and(|w| w.max_range > 1) { "fire" } else { "claw" }),
+                WeaponKind::Siege => Some("blast"),
                 WeaponKind::Bow => Some("arrow_hit"),
                 WeaponKind::Magic => Some(match self.fight_weapon(by).map(|w| w.element) {
                     Some(Element::Thunder) => "thunder",
@@ -3311,6 +3339,8 @@ impl BattleScreen {
                 (format!("HP {}/{}", un.hp, un.stats.hp), INK)
             } else if leader_fell && self.b.arena_leader.as_deref() == Some(un.name.as_str()) {
                 ("Fallen - the campaign ends".to_string(), BAD)
+            } else if un.is_legend() {
+                ("Retreated - will return".to_string(), DIM)
             } else if self.arena && self.b.permadeath {
                 ("Fallen - lost forever".to_string(), BAD)
             } else if self.arena {

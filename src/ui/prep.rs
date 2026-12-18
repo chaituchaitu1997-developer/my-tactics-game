@@ -83,6 +83,10 @@ pub struct PrepScreen {
     tip_fade: Option<f32>,
     /// The Save / Load screen, when open.
     saves: Option<super::saves::SaveMenu>,
+    /// Legendary heroes who can join the next chapter (bought, or on trial).
+    legends: Vec<String>,
+    /// Bought legendary heroes (others in `legends` are on free trial).
+    legends_owned: Vec<String>,
     /// Shop and convoy show only what the selected unit can use.
     usable_only: bool,
     /// Arena: the three gladiators on offer for a unit (unit, offers, seed) and,
@@ -101,7 +105,7 @@ pub struct PrepScreen {
 
 impl PrepScreen {
     pub fn new() -> PrepScreen {
-        PrepScreen { tab: Tab::Main, unit: 0, item: None, shop_item: 0, shop_tab: 0, selling: false, msg: None, time: 0.0, info: None, scout: None, convo: None, arena_log: Vec::new(), partner: 1, page: 0, offer: 0, backdrop: None, tip: None, tip_fade: None, saves: None, usable_only: false, arena_offer: None, arena_team_pick: false, bonds_menu: false, arena_pick: None, arena_rules: false, tip_picked: false }
+        PrepScreen { tab: Tab::Main, unit: 0, item: None, shop_item: 0, shop_tab: 0, selling: false, msg: None, time: 0.0, info: None, scout: None, convo: None, arena_log: Vec::new(), partner: 1, page: 0, offer: 0, backdrop: None, tip: None, tip_fade: None, saves: None, legends: Vec::new(), legends_owned: Vec::new(), usable_only: false, arena_offer: None, arena_team_pick: false, bonds_menu: false, arena_pick: None, arena_rules: false, tip_picked: false }
     }
 
     pub fn say(&mut self, s: impl Into<String>) {
@@ -114,12 +118,20 @@ impl PrepScreen {
     pub fn frame(&mut self, c: &mut Campaign, profile: &mut Profile) -> PrepExit {
         if !self.tip_picked {
             self.tip_picked = true;
-            if let Some((id, t)) = CAMP_TIPS.iter().find(|(id, _)| !profile.seen_tip(id)) {
+            // Once the free trial is over (Chapter 4 on): a one-time note about buying.
+            let trial_over = c.chapter >= crate::logic::campaign::LEGEND_TRIAL_CHAPTERS && profile.owned_legends().len() < crate::logic::campaign::LEGENDS.len();
+            if trial_over && !profile.seen_tip("legend_trial_end") {
+                profile.mark_tip("legend_trial_end");
+                crate::ui::storage::save_profile(profile);
+                self.tip = Some("The free trial of the Legendary Heroes has ended. Heroes you buy on the title screen's Legendary Heroes screen can join any chapter.");
+            } else if let Some((id, t)) = CAMP_TIPS.iter().find(|(id, _)| !profile.seen_tip(id)) {
                 profile.mark_tip(id);
                 crate::ui::storage::save_profile(profile);
                 self.tip = Some(t);
             }
         }
+        self.legends_owned = profile.owned_legends();
+        self.legends = c.sync_legends(&self.legends_owned);
         let dt = get_frame_time().min(0.05);
         self.time += dt;
         if let Some((_, t)) = &mut self.msg {
@@ -161,13 +173,12 @@ impl PrepScreen {
             );
         }
         draw_rectangle(0.0, 0.0, w, h, Color::new(0.03, 0.04, 0.12, if painted { 0.35 } else { 0.62 }));
-        self.unit = self.unit.min(c.army.len().saturating_sub(1));
         if self.info.as_ref().is_none_or(|i| i.0 != c.chapter) {
             let b = c.battle(0);
             let def = c.def();
             let foes = b.living(crate::logic::unit::Team::Enemy).count() + b.reinforcements.len();
             let size = format!("{} map {}x{}, {} {}", def.tier.name(), b.map.width, b.map.height, foes, if foes == 1 { "foe" } else { "foes" });
-            let slots = b.living(crate::logic::unit::Team::Player).count().max(crate::logic::campaign::setup(c.chapter).starts.len());
+            let slots = c.deploy_slots();
             self.info = Some((c.chapter, slots, b.objective_text(), size));
         }
         let (_, slots, objective, size) = self.info.clone().unwrap();
@@ -215,6 +226,18 @@ impl PrepScreen {
         let m = u * 0.6;
         let left = Rect::new(m, m, (w * 0.42).max(u * 12.0).min(w - u * 14.0), h - m * 2.0);
         let right = Rect::new(left.x + left.w + m, m, w - left.w - m * 3.0, h - m * 2.0);
+        // Owned legendary heroes live outside the army (they never take a deploy slot),
+        // but the camp's unit screens list them after the army so they can be looked at,
+        // shopped for and handed items. Split back out below, every frame.
+        let camp_view = matches!(self.tab, Tab::Army | Tab::Shop | Tab::Convoy | Tab::Trade | Tab::Profiles) && !c.legends.is_empty();
+        let mut resting = Vec::new();
+        if camp_view {
+            // Only heroes available now (bought, or on trial); the rest wait aside.
+            let (mut l, r): (Vec<_>, Vec<_>) = std::mem::take(&mut c.legends).into_iter().partition(|un| self.legends.contains(&un.name));
+            resting = r;
+            c.army.append(&mut l);
+        }
+        self.unit = self.unit.min(c.army.len().saturating_sub(1));
         let exit = match self.tab {
             Tab::Main => self.main(c, &mut input, left, right, u, slots, &objective, &size),
             Tab::Army => {
@@ -270,6 +293,12 @@ impl PrepScreen {
                 PrepExit::Stay
             }
         };
+        if camp_view {
+            let (l, a): (Vec<_>, Vec<_>) = std::mem::take(&mut c.army).into_iter().partition(|un| un.is_legend());
+            c.army = a;
+            c.legends = l;
+            c.legends.append(&mut resting);
+        }
         if let Some((s, t)) = &self.msg {
             let a = t.min(1.0);
             // A framed toast just above the bottom edge, centred: every camp screen keeps
@@ -497,7 +526,10 @@ impl PrepScreen {
         let req = c.required();
         let cap = slots.min(c.army.len());
         text("Choose your units", r.x + u * 1.2, r.y + u * 1.9, u * 1.3, ACCENT);
-        let counter = format!("Selected {} / {}", dep.len(), cap);
+        let counter = match &c.legend_pick {
+            Some(l) => format!("Selected {} / {} + {}", dep.len(), cap, l),
+            None => format!("Selected {} / {}", dep.len(), cap),
+        };
         text_right(&counter, r.x + r.w - u * 1.2, r.y + u * 1.9, u * 1.1, if dep.len() == cap { GOOD } else { INK });
         text("Tap a character to add or remove them. Gold-framed units are required by the story.", r.x + u * 1.2, r.y + u * 3.0, u * 0.7, DIM);
         // Grid of cards
@@ -507,7 +539,9 @@ impl PrepScreen {
         let gx = r.x + u * 1.0;
         let gy = r.y + u * 3.8;
         let gw = r.w - u * 2.0;
-        let gh = r.h - u * 3.8 - u * 3.6;
+        // Legendary heroes get a row of their own above the buttons (an extra slot).
+        let legend_h = if self.legends.is_empty() { 0.0 } else { (u * 2.6).floor() };
+        let gh = r.h - u * 3.8 - u * 3.6 - legend_h;
         let cw = (gw / cols as f32).floor();
         let ch = (gh / rows as f32).min(cw * 0.55).floor();
         let mut msg = None;
@@ -562,6 +596,37 @@ impl PrepScreen {
         let bh = (u * 2.2).floor();
         let bw = (u * 8.0).floor();
         let by = r.y + r.h - bh - u * 0.8;
+        if !self.legends.is_empty() {
+            let ly = by - legend_h;
+            let label = "Legendary hero (extra slot):";
+            let ls = u * 0.7;
+            text(label, r.x + u * 1.2, ly + legend_h * 0.5 + ls * 0.35, ls, ACCENT);
+            let mut x = r.x + u * 1.6 + text_w(label, ls);
+            let chip_h = legend_h - u * 0.5;
+            // Tap a hero to bring them; tap the picked hero again to leave them out
+            // (like the unit cards above).
+            for name in self.legends.clone() {
+                let trial = !self.legends_owned.contains(&name);
+                let shown = if trial { format!("{} (Trial)", name) } else { name.clone() };
+                let lw = text_w(&shown, u * 0.7) + chip_h + u * 0.9;
+                let chip = Rect::new(x, ly + u * 0.1, lw, chip_h);
+                if chip.x + chip.w > r.x + r.w - u {
+                    break;
+                }
+                let on = c.legend_pick.as_deref() == Some(name.as_str());
+                let (top, bot) = if on { (rgb(150, 110, 40), rgb(96, 64, 20)) } else { (rgb(48, 50, 70), rgb(30, 32, 46)) };
+                gradient(chip, top, bot);
+                draw_rectangle_lines(chip.x, chip.y, chip.w, chip.h, 2.0, if on { rgb(250, 214, 110) } else { rgb(90, 92, 110) });
+                gfx::draw_portrait_of(&name, None, chip.x + u * 0.2, chip.y + u * 0.15, chip_h - u * 0.3);
+                let tx = chip.x + chip_h + u * 0.4;
+                text(&shown, tx, chip.y + chip.h * 0.5 + u * 0.25, u * 0.7, if on { INK } else { DIM });
+                if input.tapped_in(chip) {
+                    c.pick_legend(if on { None } else { Some(name.as_str()) });
+                    super::audio::sfx(super::audio::Sfx::Select);
+                }
+                x += lw + u * 0.4;
+            }
+        }
         let sbw = (bw * 0.7).floor();
         if button(input, Rect::new(r.x + u, by, sbw, bh), "Back", ButtonStyle::Normal, u * 0.85) {
             self.tab = Tab::Main;
@@ -674,7 +739,7 @@ impl PrepScreen {
         let items = c.army[self.unit].items.clone();
         for (i, it) in items.iter().enumerate() {
             let r = Rect::new(x, y + i as f32 * (ih + u * 0.2), half, ih);
-            let style = if c.convoy.len() < CONVOY_MAX { ButtonStyle::Normal } else { ButtonStyle::Disabled };
+            let style = if c.convoy.len() < CONVOY_MAX && !it.id.unbreakable() { ButtonStyle::Normal } else { ButtonStyle::Disabled };
             if button(input, r, &format!("{} >", it.label()), style, u * 0.75) && c.store(self.unit, i) {
                 self.say(format!("Stored {}", it.name()));
             }
@@ -750,9 +815,9 @@ impl PrepScreen {
             let items = c.army[who].items.clone();
             for (i, it) in items.iter().enumerate() {
                 let r = Rect::new(cx, y + i as f32 * (ih + u * 0.2), half, ih);
-                let room = c.army[other].items.len() < MAX_ITEMS;
+                let room = c.army[other].items.len() < MAX_ITEMS && !it.id.unbreakable();
                 let label = if who == a { format!("{} >", it.label()) } else { format!("< {}", it.label()) };
-                if button(input, r, &label, if room { ButtonStyle::Normal } else { ButtonStyle::Disabled }, u * 0.75) && c.give(who, i, other) {
+                if button(input, r, &label, if room { ButtonStyle::Normal } else { ButtonStyle::Disabled }, u * 0.75) && room && c.give(who, i, other) {
                     self.say(format!("{} -> {}", it.name(), c.army[other].name));
                 }
             }
@@ -846,10 +911,15 @@ impl PrepScreen {
             let row = i % rows;
             let r = Rect::new(area.x + col as f32 * (bw + u * 0.5), area.y + u * 2.4 + row as f32 * (bh + u * 0.25), bw, bh);
             let style = if i == self.unit { ButtonStyle::Primary } else { ButtonStyle::Normal };
-            let bench = !deployed.contains(&i);
-            if button(input, r, &format!("{} Lv{}", unit.name, unit.level), style, u * 0.8) {
+            let bench = !deployed.contains(&i) && !unit.is_legend();
+            let tag = if unit.is_legend() { " Legend" } else { "" };
+            if button(input, r, &format!("{} Lv{}{}", unit.name, unit.level, tag), style, u * 0.8) {
                 self.unit = i;
                 self.item = None;
+            }
+            if unit.is_legend() {
+                // Legendary heroes: gold outline (they join in the extra slot).
+                draw_rectangle_lines(r.x + 3.0, r.y + 3.0, r.w - 6.0, r.h - 6.0, 2.0, ACCENT);
             }
             if bench {
                 // Benched units (not deployed this chapter) are dimmed.
@@ -895,7 +965,7 @@ impl PrepScreen {
             return;
         }
         let n = c.army.len();
-        if button(input, col.next(), "Move Up", ButtonStyle::Normal, u) && self.unit > 0 && !c.army[self.unit - 1].is_lord {
+        if !c.army[self.unit].is_legend() && button(input, col.next(), "Move Up", ButtonStyle::Normal, u) && self.unit > 0 && !c.army[self.unit - 1].is_lord {
             c.army.swap(self.unit, self.unit - 1);
             self.unit -= 1;
         }
@@ -906,12 +976,14 @@ impl PrepScreen {
         }
         if let Some(i) = self.item.filter(|i| *i < c.army[self.unit].items.len()) {
             let id = c.army[self.unit].items[i].id;
-            if button(input, col.next(), "Discard", ButtonStyle::Danger, u) {
+            if id.unbreakable() {
+                text("A legendary hero's own weapon: it stays with them.", x, y + u * 0.6, u * 0.6, DIM);
+            } else if button(input, col.next(), "Discard", ButtonStyle::Danger, u) {
                 c.army[self.unit].items.remove(i);
                 self.item = None;
                 self.say(format!("Discarded {}", id.name()));
             }
-            if button(input, col.next(), "To Convoy", ButtonStyle::Normal, u) {
+            if !id.unbreakable() && button(input, col.next(), "To Convoy", ButtonStyle::Normal, u) {
                 if c.store(self.unit, i) {
                     self.item = None;
                     self.say(format!("Stored {}", id.name()));
@@ -928,7 +1000,9 @@ impl PrepScreen {
                 }
                 ItemKind::Seal => {
                     if button(input, col.next(), "Use Seal", ButtonStyle::Primary, u) {
-                        if c.army[self.unit].can_promote() {
+                        if c.army[self.unit].is_legend() {
+                            self.say("Legendary heroes don't promote.");
+                        } else if c.army[self.unit].can_promote() {
                             let p = c.army[self.unit].promote().unwrap();
                             c.army[self.unit].spend(i);
                             c.army[self.unit].hp = c.army[self.unit].stats.hp;
@@ -1483,15 +1557,15 @@ impl PrepScreen {
         window(col, 0.95);
         let bw = col.w - u * 2.0;
         let bh = (u * 2.3).floor();
-        // Top: the army fund. Then one switch between buying and selling (the Buy / Sell
-        // action itself is the button under the list).
-        let fund = Rect::new(col.x + u * 0.6, col.y + u * 0.7, col.w - u * 1.2, u * 2.6);
+        // Top: one switch between buying and selling (the Buy / Sell action itself is the
+        // button under the list). The army fund sits at the bottom of this column.
+        let fund = Rect::new(col.x + u * 0.6, col.y + col.h - u * 3.5, col.w - u * 1.2, u * 2.6);
         gradient(fund, Color::new(0.16, 0.2, 0.5, 1.0), Color::new(0.08, 0.1, 0.3, 1.0));
         draw_rectangle_lines(fund.x, fund.y, fund.w, fund.h, 2.0, Color::new(0.86, 0.72, 0.36, 1.0));
         text("Army Fund", fund.x + u * 0.6, fund.y + u * 1.0, u * 0.7, DIM);
         gfx::draw_coin(fund.x + u * 0.6, fund.y + u * 1.3, u * 1.1);
         text_right(&format!("{} G", c.gold), fund.x + fund.w - u * 0.6, fund.y + u * 2.1, u * 1.0, ACCENT);
-        let mut by = fund.y + fund.h + u * 0.6;
+        let mut by = col.y + u * 1.0;
         let switch = if self.selling { "Buy items" } else { "Sell items" };
         if button(input, Rect::new(col.x + u, by, bw, bh), switch, ButtonStyle::Normal, u) {
             self.selling = !self.selling;
@@ -1524,7 +1598,7 @@ impl PrepScreen {
             text(&format!("Bag {}/{}", buyer.items.len(), MAX_ITEMS), col.x + u, by + u * 0.4, u * 0.75, INK);
             by += u * 1.0;
             for it in &buyer.items {
-                if by > col.y + col.h - u * 1.2 {
+                if by > fund.y - u * 1.0 {
                     break;
                 }
                 text(&format!("  {}", it.label()), col.x + u, by + u * 0.4, u * 0.66, DIM);
@@ -1574,7 +1648,7 @@ impl PrepScreen {
         let usable = |id: &ItemId| !self.usable_only || c.army.get(self.unit).is_none_or(|un| un.can_use(*id));
         let stock: Vec<ItemId> = shop_for(c.chapter).into_iter().filter(|id| in_tab(*id, self.shop_tab) && usable(id)).collect();
         let entries: Vec<(String, String, i32)> = if self.selling {
-            c.army.get(self.unit).map(|un| un.items.iter().map(|it| (it.name(), format!("{}/{}", it.uses, it.id.info().uses), sell_price(it))).collect()).unwrap_or_default()
+            c.army.get(self.unit).map(|un| un.items.iter().map(|it| (it.name(), if it.id.unbreakable() { "-".to_string() } else { format!("{}/{}", it.uses, it.id.info().uses) }, sell_price(it))).collect()).unwrap_or_default()
         } else {
             stock.iter().map(|id| (id.name().to_string(), format!("{}/{}", id.info().uses, id.info().uses), crate::logic::items::shop_price(*id))).collect()
         };

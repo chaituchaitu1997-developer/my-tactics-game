@@ -268,3 +268,25 @@ Debug view: `EMBERFALL_CLASS_MAP=<file.png> ./target/debug/emberfall` draws ever
 - Thief regenerated 15 Dec (old one had too big a head): "Pixel Rogue Assassin Sprite Sheet (1).png" (second try; the first copied the Mercenary reference: same face, blue scarf, longsword, pauldrons). Grey cowl, sly smile, chest strap, no armour, dagger; hood down (the Rogue has it up). Glow-cleaned, saved as Downloads "Thief main sheet (glow removed, final, 15 Dec).png". Built `--feet 0.03 --height 102`: head width 46 px (Kael 45, old Thief 57), 99 px head-to-feet. No cut frames
 - Rogue regenerated 15 Dec in the same chat as the new Thief (same face, now hood up with gold trim, leather armour with buckled straps, gold-guard dagger): "Hooded Rogue Action Sprite Sheet.png", glow-cleaned, saved as Downloads "Rogue main sheet (glow removed, final, 15 Dec).png". Built `--feet 0.03 --height 102 --mounted`: 99 px, head width 46 px, same as the Thief. No cut frames
 - Soldier 15 Dec: back down to `--feet 0.03 --height 125` (was 134) so he is the same size as the Lancer (108 vs 107 px head-to-feet without the spear tip), at the owner's request. Lancer then -2% at the owner's request: `--feet 0.03 --height 127` (was 130)
+
+## Legendary (paid) heroes (16 Dec 2026)
+
+Prompts: `docs/PROMPTS_LEGENDARY_HEROES.md`. Not used by the game until the paid-hero code exists.
+
+| Hero | Image | Status | Source |
+|---|---|---|---|
+| Ren Ashpalm (Monk) | Portrait `portraits/ren.png` | Done (16 Dec) | "Pixel Fantasy RPG Character Portraits.png" (all three on one image, cut apart, 256x256) |
+| Korrath Emberscale (Shapeshifter) | Portrait `portraits/korrath.png` | Done (16 Dec) | same |
+| Hilde Gearwright (Siege Engineer) | Portrait `portraits/hilde.png` | Done (16 Dec) | same |
+| Ren | Main sheet (13 poses) `units/hero_ren/` | Done (16 Dec) | "Ren Ashpalm Monk Sprite Sheet.png" (copy: "Ren main sheet (final).png"), default `--height 108`, no cut frames |
+| Korrath | Human sheet `units/hero_korrath/` | Done (16 Dec) | "Korrath Emberscale Pixel Sprite Sheet.png" (copy: "Korrath human sheet (final).png"), default `--height 108`, no cut frames. Minor: the scaled arm is not on the same side in every pose (hit pose shows gloved hands) |
+| Korrath | Dragon sheet `units/hero_korrath_dragon/` | Done (16 Dec) | "Chibi Lava Dragon Sprite Sheet.png" (copy: "Korrath dragon sheet (final).png"), `--mounted --height 135 --feet 0.03` (about 1.25x his human height), no cut frames. A real dragon head (owner asked: no human face); replaced the first try "Chibi Red Dragon Animation Sprite Sheet.png" |
+| Korrath | Transform strip (3 poses) | Done (16 Dec), source only | "Korrath transform (final).png" in Downloads: poses 1-2 from "Korrath’s Fiery Dragon Transformation.png", pose 3 from "Emberclad Dragon Landing.png" scaled to match the dragon sheet (1.42x the crouching human). Cut into game frames when the transform code is written |
+| Hilde | Main sheet (13 poses, with ballista) `units/hero_hilde/` | Done (16 Dec) | "Steampunk Engineer Ballista Sprite Sheet.png" (copy: "Hilde main sheet (final).png"), `--mounted` (the ballista makes her wide; without it the hit pose touched the left edge), `--height 108`, no cut frames. Accepted: in attack/crit poses she has goggles both on her forehead and over her eyes |
+| Ren | Hit effect `fx/punch.png` (4 frames, 128 px) | Done (16 Dec) | "Pixel Art Explosion Impact Frames.png"; red/blue/yellow edge fringes recoloured (yellow -> gold, red -> dark outline, blue -> pale grey), one shared scale |
+| Korrath | Hit effect `fx/claw.png` (4 frames, 128 px) | Done (16 Dec) | "Fiery Claw Slash Sprite Sheet.png", clean, one shared scale |
+| Hilde | Hit effect `fx/blast.png` (4 frames, 128 px) | Done (16 Dec) | "Retro Pixel Explosion Animation Sprite Sheet.png"; ~450 olive-green and 80 bluish edge specks recoloured (brown / grey), one shared scale |
+| Ren | Icon `items/gauntlets.png` (64 px) | Done (16 Dec) | "Pixel Art Brass-Clad Bandaged Fist.png", clean, reads well at 32 px |
+| Korrath | Icon `items/dragon_heart.png` (64 px) | Done (16 Dec) | "Molten Demon Heart Gem.png", clean |
+| Hilde | Icon `items/ballista.png` (64 px) | Done (16 Dec) | "Pixel-Art Medieval Ballista Sprite.png"; faint orange glow halo removed (alpha < 120 dropped) |
+| All 3 | Weapon-type symbols `ui/icons/w_fist.png`, `w_dragon.png`, `w_siege.png` (64 px) | Done (16 Dec) | "Pixel Art Combat Icon Sprite Sheet.png", clean. Watch: at 16 px the siege bolt looks close to the lance symbol; regenerate with fins and a thicker shaft if it confuses |

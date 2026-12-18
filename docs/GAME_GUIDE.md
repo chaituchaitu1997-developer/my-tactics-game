@@ -112,6 +112,18 @@ A skill is a permanent passive bonus that always works; nobody can learn a secon
 
 The other 14 heroes have no skill. A hired mercenary has a 20% chance of rolling one of the six mercenary skills (+600 gold). Skills show in the unit's Status and Profile screens.
 
+### Legendary heroes (paid)
+
+Three optional heroes who are not part of the story, sold on the title screen's **Legendary Heroes** screen (one card per hero: portrait, class, weapon, skill, Lv 1 stats, Buy). A bought hero can join any chapter from Chapter 1 on in an **extra deploy slot**: pick one of the heroes you own on the **Legendary hero (extra slot)** row of Choose your units (tap a hero to bring them, tap again to leave them out). **Chapters 1-3 are a free trial:** all three heroes appear on that row marked **(Trial)**. From Chapter 4 only bought heroes appear, and the camp shows a one-time note saying the trial has ended. Later, watching an ad will give a one-chapter trial of one hero. Until Google Play purchases are connected, the Real build's Buy buttons read "Coming with Google Play"; the Test build buys for free and has **Reset purchases**.
+
+| Hero | Class | Weapon | Skill |
+| --- | --- | --- | --- |
+| Ren Ashpalm | Monk | Gauntlets: Mt 4, Hit 90, Crt 10, Rng 1 | Flowing Strikes: no weapon triangle; strikes twice when 2+ Spd faster (others need 4) |
+| Korrath Emberscale | Shapeshifter | Dragon Heart: claws Mt 6, Hit 85, Rng 1 | Dragonblood: **Transform** command, once per battle, uses his action. For 3 turns: +5 Str, +6 Def, +3 Res and fire breath (Mt 9, Hit 80, Rng 1-2) |
+| Hilde Gearwright | Siege Engineer | Ballista: Mt 9, Hit 75, Rng 3-6 | Bombard: double damage to Knights and Generals. Moves OR fires each turn; never shoots twice; can't counter at range 1-2 |
+
+Rules: they are a little stronger than story units (Lv 1 stats Ren 22/7/8/10/6/5/5, Korrath 25/8/6/6/5/7/4, Hilde 22/8/9/4/6/6/3; HP/Str/Skl/Spd/Lck/Def/Res). They join at one level below the army's average and catch up the same way if they fall behind. They **never promote**; instead they level up to **30** (everyone else stops at 20 per class). At camp they appear after the army, tagged **Legend**, in Army & Items, Shop, Convoy, Trade and Profiles: buy them Vulneraries, Elixirs and stat boosters, give or store items. Their own weapon **grows with them: +1 Mt every 4 levels** (Lv 28: +7, e.g. Gauntlets Mt 11 before rank bonus) and shows **(never breaks)** (an infinity sign on the Status screen) and can't be discarded, stored, sold or traded; they can't use other weapons. They are **never lost**: with permadeath on they retreat and return. They have no story lines.
+
 **Classes:** 13 base classes (Lord, Mercenary, Lancer, Soldier, Fighter, Brigand, Knight, Archer, Mage, Cleric, Cavalier, Pegasus Knight, Thief) and 11 promoted ones. At level 10 a Master Seal promotes a unit, e.g. Lord to Highlord, Archer to Sniper, Cleric to Bishop.
 
 ### Status screen
@@ -169,6 +181,8 @@ Required units (gold frame, can't be removed):
 - Anyone who **speaks** in that chapter's opening or ending scene, so the story makes sense.
 
 No chapter requires more than 5, so there is always room to choose.
+
+A legendary hero (see Characters) takes an **extra** slot on a free tile next to the start tiles, on top of the chapter's limit.
 
 ### When space runs out
 
@@ -433,9 +447,11 @@ Between chapters the army rests at camp: units heal fully, and new facilities op
 | Forge | Ch 5 | Upgrade a weapon up to +5 |
 | Hire | Ch 5 | 3 mercenaries per camp |
 
+**Units deployed per chapter:** the map's own start tiles, raised on the biggest battles: Chapter 8 deploys 11, Chapter 9 12 (Normal and Hard), Chapter 17 12, Chapter 19 15 (Normal and Hard), Chapter 20 12, Chapter 21 16, Chapter 22 12, Chapter 23 13 and the final battle 16. A legendary hero always joins in their own extra slot on top of these.
+
 ### Difficulty and permadeath
 
-- **Easy:** clearly weaker enemies (75% HP, weaker hits). **Normal:** the intended challenge. **Hard:** tougher, deadlier enemies, building up in three steps (Chapters 1-3, 4-6, then 7 on). Full numbers: docs/BALANCE_REPORT.md.
+- **Easy:** clearly weaker enemies (75% HP, weaker hits; from Chapter 11 70% HP and weaker still), and a few chapters field fewer foes. **Normal:** the intended challenge; from Chapter 6 extra troops join the enemy (copies of that chapter's regular soldiers, 2 levels lower, guarding or charging), enemies gain levels as the story goes on, and from Chapter 11 they are a little tougher. **Hard:** tougher, deadlier enemies building up in three steps (Chapters 1-3, 4-6, then 7 on), with more extra troops at full level and higher enemy levels. Some chapters bring more or fewer foes than others, so every chapter feels about as hard as its difficulty promises. Aim: a careful player wins about 9-10 of 10 battles on Easy, 7-8 on Normal and 5-6 on Hard without losing more than three units. **New Game+** plays one step harder (Hard New Game+ has the highest enemy levels). Full numbers: docs/BALANCE_REPORT.md.
 - **Permadeath on:** a fallen hero is gone for good, and their later story lines are skipped. This includes the **arena**: a fighter who falls in a bout is lost, and Kael falling there ends the campaign (Game Over). **Off:** they retreat and return next chapter.
 
 ### New Game+
@@ -443,7 +459,9 @@ Between chapters the army rests at camp: units heal fully, and new facilities op
 After the final chapter, New Game+ unlocks on the title screen.
 
 - **Carries over:** the whole army (levels, classes, ranks, skills), gold, items, convoy, bonds and hired mercenaries.
-- **Harder:** every enemy is 3 levels higher with extra stats; it stacks each cycle (NG+2 = +6).
+- **Harder:** every enemy is 3 levels higher with extra stats; it stacks each cycle (NG+2 = +6). The campaign also plays one difficulty step up (more extra troops, higher enemy levels).
+- **Early chapters rise to meet you:** up to Chapter 14 the regular enemies return promoted (a Soldier becomes a Halberdier, a Brigand a Warrior), many levels higher and drilled with extra stats, and the boss gains levels too, so even Chapter 1 is a real fight for a finished army. The final battle gets a smaller boost.
+- **Balanced per chapter:** each difficulty has its own New Game+ table of foes added or left out, aiming at the same win rates as a first playthrough.
 - **Open from Chapter 1:** Arena (both modes), Forge and Hire.
 
 ### Endings and achievements

@@ -1238,6 +1238,8 @@ impl UnitLook {
         // Generic soldiers sharing a hero's name (none today) would not borrow the sheet:
         // only player-side heroes use hand-made art.
         let hero = if u.team != Team::Enemy { super::sprites::has(&u.name) } else { None }.or_else(|| super::sprites::for_class(u.class));
+        // Korrath in dragon form.
+        let hero = if u.dragon_turns > 0 && u.class.is_legend() { Some("hero_korrath_dragon") } else { hero };
         UnitLook { class: u.class, team: u.team, weapon, boss: u.is_boss, pale, hair, skin, style, hero }
     }
 }
@@ -1707,6 +1709,8 @@ fn paint_unit(l: &UnitLook, up: bool) -> Canvas {
             cv.set(26, 3 + b, rgb(130, 220, 255));
             cv.set(25, 2 + b, rgb(255, 255, 255));
         }
+        // Legendary heroes always have hand-made sheets; the painted fallback is bare-handed.
+        WeaponKind::Fist | WeaponKind::Dragon | WeaponKind::Siege => {}
     }
 
     cv.outline(rgb(20, 14, 24));
@@ -1896,7 +1900,7 @@ pub fn draw_unit_posed(look: UnitLook, x: f32, y: f32, size: f32, done: bool, al
     if let Some(key) = look.hero {
         // A hero's own sheet shows the base class: once promoted, the hero switches to the
         // promoted class's common sheet (if there is one) or the painted look.
-        let key = if look.class.is_promoted() && !key.starts_with("class_") { super::sprites::for_class(look.class) } else { Some(key) };
+        let key = if look.class.is_promoted() && !key.starts_with("class_") && !key.starts_with("hero_") { super::sprites::for_class(look.class) } else { Some(key) };
         if let Some(key) = key {
             super::sprites::draw(key, look.team, look.weapon, pose, get_time() as f32, x, y, size, face_left, done, alpha);
             return;
