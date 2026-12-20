@@ -13,6 +13,8 @@ use crate::ui::widgets::{inject_tap, Layout};
 
 /// Set by the `win` command; the battle screen consumes it.
 pub static WIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// `lose`: every player unit falls (tests defeat screens).
+pub static LOSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub struct Script {
     steps: Vec<(u64, String)>,
@@ -51,6 +53,7 @@ impl Script {
                     inject_tap(r.center());
                 }
                 ["win"] => WIN.store(true, std::sync::atomic::Ordering::Relaxed),
+                ["lose"] => LOSE.store(true, std::sync::atomic::Ordering::Relaxed),
                 ["quit"] => return false,
                 _ => {}
             }

@@ -114,7 +114,21 @@ The other 14 heroes have no skill. A hired mercenary has a 20% chance of rolling
 
 ### Legendary heroes (paid)
 
-Three optional heroes who are not part of the story, sold on the title screen's **Legendary Heroes** screen (one card per hero: portrait, class, weapon, skill, Lv 1 stats, Buy). A bought hero can join any chapter from Chapter 1 on in an **extra deploy slot**: pick one of the heroes you own on the **Legendary hero (extra slot)** row of Choose your units (tap a hero to bring them, tap again to leave them out). **Chapters 1-3 are a free trial:** all three heroes appear on that row marked **(Trial)**. From Chapter 4 only bought heroes appear, and the camp shows a one-time note saying the trial has ended. Later, watching an ad will give a one-chapter trial of one hero. Until Google Play purchases are connected, the Real build's Buy buttons read "Coming with Google Play"; the Test build buys for free and has **Reset purchases**.
+Three optional heroes who are not part of the story, sold on the title screen's **Legendary Heroes** screen (one card per hero: portrait, class, weapon, skill, Lv 1 stats, Buy). A bought hero can join any chapter from Chapter 1 on in an **extra deploy slot**: pick one of the heroes you own on the **Legendary hero (extra slot)** row of Choose your units (tap a hero to bring them, tap again to leave them out). **Chapters 1-3 are a free trial:** all three heroes appear on that row marked **(Trial)**. From Chapter 4 only bought heroes appear, and the camp shows a one-time note saying the trial has ended. In **Chapters 4 to 6**, where ads are available, each hero not owned also appears as **Name (Watch ad)**: watching one ad brings that hero for this chapter only (one per chapter). From Chapter 7 on, only bought heroes show. Until Google Play purchases are connected, both builds use a demo store: **Buy** (and **Remove Ads**) opens a **Demo purchase** sheet and nothing is charged; the Test build also has **Reset purchases**.
+
+### Rewarded ads (optional)
+
+Ads are never forced and never play during a battle. Where they are offered, the player chooses to watch one for a reward:
+
+| Where | Reward | Limit |
+| --- | --- | --- |
+| Chapter clear | The chapter's gold again (battle gold + chapter reward; not the side quest) | Once per chapter |
+| Camp (under the chapter card) | 500 G + 50 per army level | Once per camp |
+| Arena defeat | The bet back | Once per camp |
+| Shop | 20% off the next purchase | Once per camp |
+| Choose your units (Chapters 4 to 6 only) | A legendary hero not owned, for this chapter | Once per chapter |
+
+Closing an ad early gives nothing. **Remove Ads** (a purchase) gives these rewards at once without an ad. Until Google Play ads are connected, both builds play a stand-in **ADVERT (DEMO)** screen for 5 seconds.
 
 | Hero | Class | Weapon | Skill |
 | --- | --- | --- | --- |
@@ -484,7 +498,7 @@ The game saves on its own, and on Android it resumes a battle exactly where you 
 | Battle Scenes | On, Off (at camp) |
 
 - **Save / Load:** three manual save slots, from the **Save / Load** icon (floppy disk, top right) at camp (which also has Quit to Title), from **Menu > Save / Load** in battle, and **Load Game** on the title screen. A mid-battle save keeps the exact turn. Each slot shows the chapter number and name (never how many chapters there are), camp or battle turn, and when it was saved (local time); tap a used slot twice to overwrite it or load it. Load also lists the automatic save (**Auto**, read-only), and each used slot has a **Delete** button (tap twice).
-- **Battle buttons:** End Turn, **Next Unit** (jumps to the next unit still to act; **Give Up** in an Arena bout), **Range** and **Menu** sit top right. Range shades every tile an enemy can reach (a green light on the button while it is on; your choice is remembered for later battles). Menu opens a panel in the middle of the screen with Objectives, Range, Save / Load (not in Arena bouts), Settings, Map On/Off and **Save & Quit** (asks Yes / No; the battle is saved so Continue resumes that turn; not in Arena bouts); Close or a tap outside shuts it. Zoom **- / +** sits under the minimap (top left). During the enemy phase a **Pause** button sits top right: it freezes the enemy's turn and offers Resume or Settings (to save and quit, wait for your own turn); tapping the map instead fast-forwards the enemy phase. Drag the map a few tiles past any edge to uncover tiles under the buttons (a dimmed, blurred map shows beyond the edge).
+- **Battle buttons:** End Turn, **Next Unit** (jumps to the next unit still to act; **Give Up** in an Arena bout), **Range** and **Menu** sit top right. Range shades every tile an enemy can reach (a green light on the button while it is on; your choice is remembered for later battles). Menu opens a panel in the middle of the screen with Objectives, Save / Load (not in Arena bouts), Settings, Map On/Off and **Save & Quit** (asks Yes / No; the battle is saved so Continue resumes that turn; not in Arena bouts); Close or a tap outside shuts it. Zoom **- / +** sits under the minimap (top left). During the enemy phase a **Pause** button sits top right: it freezes the enemy's turn and offers Resume or Settings (to save and quit, wait for your own turn); tapping the map instead fast-forwards the enemy phase. Drag the map a few tiles past any edge to uncover tiles under the buttons (a dimmed, blurred map shows beyond the edge).
 - **Autosave:** before every battle and at the start of every player turn. The last 3 chapters are kept as backups; a damaged save loads the newest one. If the phone closes the app, **Continue (in battle)** on the title screen resumes that turn.
 - **Tips:** the Chapter 1 tutorial and camp tips each show once, ever.
 - **Android:** 18 MB APK, Android 5.0 or newer, installed by sideloading (not on Google Play yet). The phone's volume buttons set the game's music and sound volume.

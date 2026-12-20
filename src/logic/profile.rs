@@ -82,6 +82,9 @@ pub struct Profile {
     /// Legendary heroes bought (by name). Kept with the profile, so every campaign has them.
     #[serde(default)]
     pub legends_owned: Vec<String>,
+    /// Bought "Remove Ads": rewarded-ad bonuses come without watching.
+    #[serde(default)]
+    pub remove_ads: bool,
     /// Chapter 1 tutorial hints already shown.
     #[serde(default)]
     pub tutorial_done: bool,
@@ -92,7 +95,7 @@ pub struct Profile {
 
 impl Default for Profile {
     fn default() -> Self {
-        Profile { music: true, sfx: true, unlocked: Vec::new(), arena_wins: 0, chests: 0, steals: 0, skirmish_wins: 0, promotions: 0, max_forge: 0, completed: None, fast_moves: false, skip_enemy_scenes: false, large_text: false, vibration: true, auto_end: true, enemy_range: false, fight_scenes: true, tutorial_done: false, tips_seen: Vec::new(), legends_owned: Vec::new() }
+        Profile { music: true, sfx: true, unlocked: Vec::new(), arena_wins: 0, chests: 0, steals: 0, skirmish_wins: 0, promotions: 0, max_forge: 0, completed: None, fast_moves: false, skip_enemy_scenes: false, large_text: false, vibration: true, auto_end: true, enemy_range: false, fight_scenes: true, tutorial_done: false, tips_seen: Vec::new(), legends_owned: Vec::new(), remove_ads: false }
     }
 }
 

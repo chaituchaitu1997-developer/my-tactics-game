@@ -163,6 +163,9 @@ fn ally(name: &str, class: Class, level: i32, stats: Stats, growths: Stats, item
 /// The three legendary heroes, in shop order.
 /// Chapters (from the first) in which every legendary hero can be tried for free.
 pub const LEGEND_TRIAL_CHAPTERS: usize = 3;
+/// Chapters (0-based) where a hero not owned can be tried for one chapter by watching an
+/// ad: Chapters 4 to 6. Outside these (and the free Chapters 1-3), only bought heroes show.
+pub const LEGEND_AD_CHAPTERS: std::ops::Range<usize> = 3..6;
 
 /// In New Game+, the regular enemies of chapters before this (0-based) come promoted.
 pub const NG_PROMOTED_UNTIL: usize = 14;
@@ -1413,6 +1416,13 @@ pub struct Campaign {
     /// A free trial (one chapter, unlocked by a rewarded ad): hero name and chapter.
     #[serde(default)]
     pub legend_trial: Option<(String, usize)>,
+    /// Rewarded ads already watched, as "placement@chapter" (each is once per camp or
+    /// chapter, and the limit survives saving).
+    #[serde(default)]
+    pub ads_used: Vec<String>,
+    /// The shop's next purchase is 20% off (from a rewarded ad).
+    #[serde(default)]
+    pub shop_discount: bool,
 }
 
 /// A battle saved mid-way so the app can be closed and resumed.
@@ -1760,6 +1770,8 @@ impl Campaign {
             legends: Vec::new(),
             legend_pick: None,
             legend_trial: None,
+            ads_used: Vec::new(),
+            shop_discount: false,
         }
     }
 
@@ -2635,6 +2647,35 @@ impl Campaign {
         avail
     }
 
+    /// Whether the rewarded ad `key` was already used at this chapter's camp.
+    pub fn ad_used(&self, key: &str) -> bool {
+        let k = format!("{}@{}", key, self.chapter);
+        self.ads_used.contains(&k)
+    }
+
+    /// Records the rewarded ad `key` as used for this chapter.
+    pub fn mark_ad(&mut self, key: &str) {
+        if !self.ad_used(key) {
+            self.ads_used.push(format!("{}@{}", key, self.chapter));
+        }
+    }
+
+    /// The camp's rewarded-ad gift: 500 gold plus 50 per army level.
+    pub fn camp_gift(&self) -> i32 {
+        500 + 50 * self.army_level()
+    }
+
+    /// A shop price with the ad discount (20% off) applied when it is waiting.
+    pub fn shop_cost(&self, price: i32) -> i32 {
+        if self.shop_discount { price * 4 / 5 } else { price }
+    }
+
+    /// A trial legend for this chapter (from a rewarded ad).
+    pub fn start_legend_trial(&mut self, name: &str) {
+        self.legend_trial = Some((name.to_string(), self.chapter));
+        self.mark_ad("legend_trial");
+    }
+
     /// Picks (or with None, clears) the legendary hero for the next chapter.
     pub fn pick_legend(&mut self, name: Option<&str>) {
         self.legend_pick = name.filter(|n| self.legends.iter().any(|u| u.name == *n)).map(|n| n.to_string());
@@ -3011,6 +3052,7 @@ impl Campaign {
         }
         self.merge_units(b);
         self.gold += b.gold + self.def().reward_gold;
+        self.shop_discount = false;
         self.skirmish_used = false;
         if self.chapter + 1 >= CHAPTER_COUNT {
             self.finished = true;
@@ -3259,6 +3301,39 @@ mod tests {
         // A hero no longer owned can't be picked.
         c.sync_legends(&[]);
         assert_eq!(c.legend_pick, None);
+    }
+
+    #[test]
+    fn legend_ad_trial_only_in_chapters_4_to_6() {
+        let shown: Vec<usize> = (0..CHAPTER_COUNT).filter(|c| LEGEND_AD_CHAPTERS.contains(c)).map(|c| c + 1).collect();
+        assert_eq!(shown, vec![4, 5, 6]);
+    }
+
+    #[test]
+    fn rewarded_ad_limits_and_rewards() {
+        let mut c = Campaign::new(false);
+        c.chapter = 5;
+        assert!(!c.ad_used("camp_gift"));
+        c.mark_ad("camp_gift");
+        c.mark_ad("camp_gift");
+        assert!(c.ad_used("camp_gift"));
+        assert_eq!(c.ads_used.len(), 1);
+        assert!(!c.ad_used("arena_refund"), "each placement has its own limit");
+        c.chapter = 6;
+        assert!(!c.ad_used("camp_gift"), "a new camp, a new gift");
+        assert_eq!(c.camp_gift(), 500 + 50 * c.army_level());
+        assert_eq!(c.shop_cost(1000), 1000);
+        c.shop_discount = true;
+        assert_eq!(c.shop_cost(1000), 800);
+        c.start_legend_trial("Ren");
+        assert!(c.ad_used("legend_trial"));
+        assert_eq!(c.sync_legends(&[]), vec!["Ren".to_string()]);
+        // Old saves without these fields still load.
+        let mut v = serde_json::to_value(&c).unwrap();
+        v.as_object_mut().unwrap().remove("ads_used");
+        v.as_object_mut().unwrap().remove("shop_discount");
+        let back: Campaign = serde_json::from_value(v).unwrap();
+        assert!(back.ads_used.is_empty() && !back.shop_discount);
     }
 
     #[test]

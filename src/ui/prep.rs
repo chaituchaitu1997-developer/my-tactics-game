@@ -87,6 +87,8 @@ pub struct PrepScreen {
     legends: Vec<String>,
     /// Bought legendary heroes (others in `legends` are on free trial).
     legends_owned: Vec<String>,
+    /// The legend asked for with a rewarded ad (joins when the ad pays out).
+    trial_want: Option<String>,
     /// Shop and convoy show only what the selected unit can use.
     usable_only: bool,
     /// Arena: the three gladiators on offer for a unit (unit, offers, seed) and,
@@ -105,7 +107,7 @@ pub struct PrepScreen {
 
 impl PrepScreen {
     pub fn new() -> PrepScreen {
-        PrepScreen { tab: Tab::Main, unit: 0, item: None, shop_item: 0, shop_tab: 0, selling: false, msg: None, time: 0.0, info: None, scout: None, convo: None, arena_log: Vec::new(), partner: 1, page: 0, offer: 0, backdrop: None, tip: None, tip_fade: None, saves: None, legends: Vec::new(), legends_owned: Vec::new(), usable_only: false, arena_offer: None, arena_team_pick: false, bonds_menu: false, arena_pick: None, arena_rules: false, tip_picked: false }
+        PrepScreen { tab: Tab::Main, unit: 0, item: None, shop_item: 0, shop_tab: 0, selling: false, msg: None, time: 0.0, info: None, scout: None, convo: None, arena_log: Vec::new(), partner: 1, page: 0, offer: 0, backdrop: None, tip: None, tip_fade: None, saves: None, legends: Vec::new(), legends_owned: Vec::new(), trial_want: None, usable_only: false, arena_offer: None, arena_team_pick: false, bonds_menu: false, arena_pick: None, arena_rules: false, tip_picked: false }
     }
 
     pub fn say(&mut self, s: impl Into<String>) {
@@ -131,6 +133,31 @@ impl PrepScreen {
             }
         }
         self.legends_owned = profile.owned_legends();
+        // Rewarded ads finished on the advert screen pay out here.
+        {
+            use super::ads::{take_reward, Placement};
+            if take_reward(Placement::CampGift) && !c.ad_used("camp_gift") {
+                let g = c.camp_gift();
+                c.gold += g;
+                c.mark_ad("camp_gift");
+                self.say(format!("Camp gift: +{} G", g));
+            }
+            if take_reward(Placement::ShopDiscount) && !c.ad_used("shop_discount") {
+                c.shop_discount = true;
+                c.mark_ad("shop_discount");
+                self.say("20% off your next purchase!");
+            }
+            if take_reward(Placement::LegendTrial) {
+                if let Some(name) = self.trial_want.take() {
+                    if !c.ad_used("legend_trial") {
+                        c.start_legend_trial(&name);
+                        self.legends = c.sync_legends(&self.legends_owned);
+                        c.pick_legend(Some(&name));
+                        self.say(format!("{} joins you for this chapter!", name));
+                    }
+                }
+            }
+        }
         self.legends = c.sync_legends(&self.legends_owned);
         let dt = get_frame_time().min(0.05);
         self.time += dt;
@@ -309,7 +336,7 @@ impl PrepScreen {
             let mw = text_w(s, fs) + u * 2.4;
             // On the shop it sits over the list's left half near the top (item names, not
             // the prices, the tabs or the Buy buttons).
-            let ty = if self.tab == Tab::Shop { u * 2.6 } else { h * 0.5 - u * 0.95 };
+            let ty = if self.tab == Tab::Shop { u * 2.6 } else { h * 0.5 - u * 1.6 };
             let tx = if self.tab == Tab::Shop { u * 1.5 } else { (w - mw) / 2.0 };
             let r = Rect::new(tx, ty, mw, u * 1.9);
             draw_rectangle(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0, Color::new(0.86, 0.72, 0.36, 0.9 * a));
@@ -390,6 +417,14 @@ impl PrepScreen {
                     gfx::draw_coin(card.x + pad, y - u * 0.85, u * 1.05);
                     text(&format!("{} G", c.gold), card.x + pad + u * 1.4, y, u * 0.85, ACCENT);
                 }
+            }
+        }
+        // A rewarded ad for a gift of gold, once per camp (Test builds: a stand-in advert).
+        if super::ads::ads_on() && !c.ad_used("camp_gift") && card.y + card.h + u * 2.6 < left.y + left.h {
+            let gb = Rect::new(card.x, card.y + card.h + u * 0.5, card.w, (u * 2.0).floor());
+            let label = if super::ads::remove_ads() { format!("Camp gift: +{} G", c.camp_gift()) } else { format!("Watch ad: +{} G", c.camp_gift()) };
+            if button(input, gb, &label, ButtonStyle::Normal, u * 0.8) {
+                super::ads::request_ad(super::ads::Placement::CampGift);
             }
         }
         // The camp menu, top to bottom: Begin Battle (full width), then the facilities
@@ -541,7 +576,13 @@ impl PrepScreen {
         let gy = r.y + u * 3.8;
         let gw = r.w - u * 2.0;
         // Legendary heroes get a row of their own above the buttons (an extra slot).
-        let legend_h = if self.legends.is_empty() { 0.0 } else { (u * 2.6).floor() };
+        // Chapters 4 to 6 only: a rewarded ad can bring a hero not owned for this chapter.
+        let trial_offers: Vec<String> = if super::ads::ads_on() && crate::logic::campaign::LEGEND_AD_CHAPTERS.contains(&c.chapter) && !c.ad_used("legend_trial") {
+            crate::logic::campaign::LEGENDS.iter().filter(|n| !self.legends.iter().any(|l| l == *n)).map(|n| n.to_string()).collect()
+        } else {
+            Vec::new()
+        };
+        let legend_h = if self.legends.is_empty() && trial_offers.is_empty() { 0.0 } else { (u * 2.6).floor() };
         let gh = r.h - u * 3.8 - u * 3.6 - legend_h;
         let cw = (gw / cols as f32).floor();
         let ch = (gh / rows as f32).min(cw * 0.55).floor();
@@ -597,7 +638,7 @@ impl PrepScreen {
         let bh = (u * 2.2).floor();
         let bw = (u * 8.0).floor();
         let by = r.y + r.h - bh - u * 0.8;
-        if !self.legends.is_empty() {
+        if legend_h > 0.0 {
             let ly = by - legend_h;
             let label = "Legendary hero (extra slot):";
             let ls = u * 0.7;
@@ -624,6 +665,24 @@ impl PrepScreen {
                 if input.tapped_in(chip) {
                     c.pick_legend(if on { None } else { Some(name.as_str()) });
                     super::audio::sfx(super::audio::Sfx::Select);
+                }
+                x += lw + u * 0.4;
+            }
+            // Heroes not owned: watch an ad to bring one for this chapter.
+            for name in &trial_offers {
+                let shown = if super::ads::remove_ads() { format!("{} (Try)", name) } else { format!("{} (Watch ad)", name) };
+                let lw = text_w(&shown, u * 0.7) + chip_h + u * 0.9;
+                let chip = Rect::new(x, ly + u * 0.1, lw, chip_h);
+                if chip.x + chip.w > r.x + r.w - u {
+                    break;
+                }
+                gradient(chip, rgb(40, 60, 46), rgb(26, 40, 30));
+                draw_rectangle_lines(chip.x, chip.y, chip.w, chip.h, 2.0, rgb(110, 170, 120));
+                gfx::draw_portrait_of(name, None, chip.x + u * 0.2, chip.y + u * 0.15, chip_h - u * 0.3);
+                text(&shown, chip.x + chip_h + u * 0.4, chip.y + chip.h * 0.5 + u * 0.25, u * 0.7, GOOD);
+                if input.tapped_in(chip) {
+                    self.trial_want = Some(name.clone());
+                    super::ads::request_ad(super::ads::Placement::LegendTrial);
                 }
                 x += lw + u * 0.4;
             }
@@ -1566,6 +1625,20 @@ impl PrepScreen {
         text("Army Fund", fund.x + u * 0.6, fund.y + u * 1.0, u * 0.7, DIM);
         gfx::draw_coin(fund.x + u * 0.6, fund.y + u * 1.3, u * 1.1);
         text_right(&format!("{} G", c.gold), fund.x + fund.w - u * 0.6, fund.y + u * 2.1, u * 1.0, ACCENT);
+        // A rewarded ad for 20% off the next purchase (once per camp), above the fund.
+        let mut list_end = fund.y - u * 1.0;
+        if !self.selling && (c.shop_discount || (super::ads::ads_on() && !c.ad_used("shop_discount"))) {
+            let ab = Rect::new(col.x + u, fund.y - bh - u * 0.5, bw, bh);
+            list_end = ab.y - u * 0.5;
+            if c.shop_discount {
+                button(input, ab, "Next buy: 20% off", ButtonStyle::Disabled, u * 0.75);
+            } else {
+                let label = if super::ads::remove_ads() { "20% off next buy" } else { "Watch ad: 20% off" };
+                if button(input, ab, label, ButtonStyle::Normal, u * 0.75) {
+                    super::ads::request_ad(super::ads::Placement::ShopDiscount);
+                }
+            }
+        }
         let mut by = col.y + u * 1.0;
         let switch = if self.selling { "Buy items" } else { "Sell items" };
         if button(input, Rect::new(col.x + u, by, bw, bh), switch, ButtonStyle::Normal, u) {
@@ -1599,7 +1672,7 @@ impl PrepScreen {
             text(&format!("Bag {}/{}", buyer.items.len(), MAX_ITEMS), col.x + u, by + u * 0.4, u * 0.75, INK);
             by += u * 1.0;
             for it in &buyer.items {
-                if by > fund.y - u * 1.0 {
+                if by > list_end {
                     break;
                 }
                 text(&format!("  {}", it.label()), col.x + u, by + u * 0.4, u * 0.66, DIM);
@@ -1651,7 +1724,7 @@ impl PrepScreen {
         let entries: Vec<(String, String, i32)> = if self.selling {
             c.army.get(self.unit).map(|un| un.items.iter().map(|it| (it.name(), if it.id.unbreakable() { "-".to_string() } else { format!("{}/{}", it.uses, it.id.info().uses) }, sell_price(it))).collect()).unwrap_or_default()
         } else {
-            stock.iter().map(|id| (id.name().to_string(), format!("{}/{}", id.info().uses, id.info().uses), crate::logic::items::shop_price(*id))).collect()
+            stock.iter().map(|id| (id.name().to_string(), format!("{}/{}", id.info().uses, id.info().uses), c.shop_cost(crate::logic::items::shop_price(*id)))).collect()
         };
         if entries.is_empty() {
             text(if self.selling { "Nothing to sell." } else { "Nothing in stock yet." }, list.x + u * 1.4, list.y + u * 2.0, u * 0.85, DIM);
@@ -1814,7 +1887,7 @@ impl PrepScreen {
             return;
         }
         let Some(id) = stock.get(self.shop_item).copied() else { return };
-        let price = crate::logic::items::shop_price(id);
+        let price = c.shop_cost(crate::logic::items::shop_price(id));
         if c.gold < price {
             self.say("Not enough gold.");
             return;
@@ -1822,6 +1895,7 @@ impl PrepScreen {
         let full = c.army[self.unit].items.len() >= MAX_ITEMS;
         if c.receive(self.unit, crate::logic::items::Item::new(id)) {
             c.gold -= price;
+            c.shop_discount = false;
             super::audio::sfx(super::audio::Sfx::Chest);
             let to = if full { "the convoy".to_string() } else { c.army[self.unit].name.clone() };
             self.say(format!("Bought {} {} for {}.", a_or_an(id.name()), id.name(), to));

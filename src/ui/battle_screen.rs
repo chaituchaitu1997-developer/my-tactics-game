@@ -191,6 +191,11 @@ pub struct BattleScreen {
     end_requested: bool,
     /// The top-right Menu (Range, zoom, minimap) is unfolded.
     tools_open: bool,
+    /// Gold from a rewarded ad on the result panel (chapter gold again, or the arena bet
+    /// back); the app adds it when the battle closes.
+    pub ad_bonus: i32,
+    /// The arena-refund ad is still available at this camp.
+    pub refund_ok: bool,
     /// Last unit picked by the Next Unit button (cycles through those still to act).
     next_pick: Option<usize>,
     /// The Save / Load screen, when open.
@@ -328,6 +333,8 @@ impl BattleScreen {
             show_danger: super::settings::get().enemy_range,
             end_requested: false,
             tools_open: false,
+            ad_bonus: 0,
+            refund_ok: false,
             next_pick: None,
             saves: None,
             objectives_open: false,
@@ -510,14 +517,15 @@ impl BattleScreen {
     }
 
     /// The battle Menu: a panel in the middle of the screen with the less-used options in
-    /// two columns (Objectives, Range, Save / Load, Settings, Map, Save & Quit). Close, or
+    /// two columns (Objectives, Save / Load, Settings, Map, Save & Quit). Close, or
     /// a tap outside the panel, returns to the map.
     fn menu_panel(&mut self, lay: &Layout, input: &mut Input) {
         let (w, h) = (screen_width(), screen_height());
         let u = ui_unit();
         draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.03, 0.1, 0.6));
         // Options shown here (arena bouts can't be saved or left).
-        let mut opts: Vec<(&str, String)> = vec![("obj", "Objectives".into()), ("range", if self.show_danger { "Range: On".into() } else { "Range: Off".into() })];
+        // (Range has its own button beside Menu, so it isn't repeated here.)
+        let mut opts: Vec<(&str, String)> = vec![("obj", "Objectives".into())];
         if !self.arena {
             opts.push(("saves", "Save / Load".into()));
         }
@@ -544,10 +552,6 @@ impl BattleScreen {
                     "obj" => {
                         self.tools_open = false;
                         self.objectives_open = true;
-                    }
-                    "range" => {
-                        self.toggle_range();
-                        self.danger = None;
                     }
                     "saves" => self.open_saves(),
                     "settings" => {
@@ -1103,6 +1107,14 @@ impl BattleScreen {
         #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
         if crate::debug_script::WIN.swap(false, std::sync::atomic::Ordering::Relaxed) {
             for u in self.b.units.iter_mut().filter(|u| u.team == Team::Enemy) {
+                u.hp = 0;
+                u.alive = false;
+            }
+            self.b.reinforcements.clear();
+        }
+        #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+        if crate::debug_script::LOSE.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            for u in self.b.units.iter_mut().filter(|u| u.team == Team::Player) {
                 u.hp = 0;
                 u.alive = false;
             }
@@ -3478,13 +3490,46 @@ impl BattleScreen {
         let bh = u * 2.1;
         let by = r.y + h - bh - u * 0.8;
         let mut exit = BattleExit::Stay;
+        // Rewarded ads: the chapter's gold again on a chapter clear, or the bet back after
+        // an arena defeat (Test builds: a stand-in advert; hidden with no ad system).
+        use super::ads::{self, Placement};
+        let ad = if !ads::ads_on() || leader_fell {
+            None
+        } else if victory && !self.skirmish {
+            let g = self.b.gold + crate::logic::campaign::chapter(self.chapter).reward_gold;
+            (g > 0).then_some((Placement::DoubleGold, g, "Gold doubled"))
+        } else if !victory && self.arena && (self.refund_ok || self.ad_bonus > 0) {
+            Some((Placement::ArenaRefund, self.arena_bet, "Bet returned"))
+        } else {
+            None
+        };
+        if let Some((p, g, _)) = ad {
+            if ads::take_reward(p) && self.ad_bonus == 0 {
+                self.ad_bonus = g;
+            }
+        }
+        let full = Rect::new(r.x + u, by, w - u * 2.0, bh);
+        let (ad_r, main_r) = match ad {
+            Some(_) => (Some(Rect::new(r.x + u, by, bw, bh)), Rect::new(r.x + u * 2.0 + bw, by, bw, bh)),
+            None => (None, full),
+        };
+        if let (Some(ar), Some((p, g, done))) = (ad_r, ad) {
+            if self.ad_bonus > 0 {
+                button(input, ar, &format!("{} (+{} G)", done, self.ad_bonus), ButtonStyle::Disabled, u * 0.8);
+            } else {
+                let label = if ads::remove_ads() { format!("Bonus: +{} G", g) } else { format!("Watch ad: +{} G", g) };
+                if button(input, ar, &label, ButtonStyle::Normal, u * 0.8) {
+                    ads::request_ad(p);
+                }
+            }
+        }
         if victory {
-            if button(input, Rect::new(r.x + u, by, w - u * 2.0, bh), "Continue", ButtonStyle::Primary, u) {
+            if button(input, main_r, "Continue", ButtonStyle::Primary, u) {
                 exit = BattleExit::Victory;
             }
         } else if self.skirmish {
             let label = if leader_fell { "Title" } else if self.arena { "Back to Camp" } else { "Retreat to Camp" };
-            if button(input, Rect::new(r.x + u, by, w - u * 2.0, bh), label, ButtonStyle::Primary, u) {
+            if button(input, main_r, label, ButtonStyle::Primary, u) {
                 exit = BattleExit::Camp;
             }
         } else {

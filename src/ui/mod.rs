@@ -1,3 +1,4 @@
+pub mod ads;
 pub mod audio;
 pub mod font;
 pub mod haptics;
@@ -64,6 +65,8 @@ pub struct App {
     view: TitleView,
     /// Achievement pop-ups: (name, seconds left).
     toasts: Vec<(String, f32)>,
+    /// A short note from the ad / store layer ("Ad closed early: no reward.").
+    ad_notice: Option<(String, f32)>,
     time: f32,
     /// Fade-in after a screen change (1 = black, 0 = clear).
     fade: f32,
@@ -122,6 +125,7 @@ impl App {
             difficulty: Difficulty::Normal,
             view: TitleView::Main,
             toasts: Vec::new(),
+            ad_notice: None,
             fade: 1.0,
             ending_page: 0,
             pending_load: None,
@@ -191,8 +195,25 @@ impl App {
         let dt = get_frame_time();
         self.time += dt;
         widgets::new_frame();
-        // The Settings panel takes all input while it is open.
-        widgets::Input::block(settings::panel_open());
+        // Purchases finished on the store sheet; then the store's view of Remove Ads
+        // follows the profile (Google Play would restore both from the account).
+        let bought = ads::take_purchases();
+        for p in &bought {
+            match p {
+                ads::Product::RemoveAds => self.profile.remove_ads = true,
+                ads::Product::Legend(n) => {
+                    if !self.profile.legends_owned.contains(n) {
+                        self.profile.legends_owned.push(n.clone());
+                    }
+                }
+            }
+        }
+        if !bought.is_empty() {
+            storage::save_profile(&self.profile);
+        }
+        ads::set_remove_ads(self.profile.remove_ads);
+        // The Settings panel (and an advert or purchase sheet) takes all input while open.
+        widgets::Input::block(settings::panel_open() || ads::busy());
         // Range: On / Off is switched inside the battle; keep it for the next battles.
         let range = settings::get().enemy_range;
         if range != self.profile.enemy_range {
@@ -236,7 +257,9 @@ impl App {
                     PrepExit::Arena(idx, partner, offer, seed) => match c.start_bout_from(idx, partner, *offer, seed) {
                         Some(b) => {
                             storage::save(c);
-                            Some(Screen::Battle(Box::new(BattleScreen::new(b, None, c.battle_scenes).into_arena(c.arena_pending.as_ref().map_or(0, |a| a.bet)))))
+                            let mut s = BattleScreen::new(b, None, c.battle_scenes).into_arena(c.arena_pending.as_ref().map_or(0, |a| a.bet));
+                            s.refund_ok = !c.ad_used(ads::Placement::ArenaRefund.key());
+                            Some(Screen::Battle(Box::new(s)))
                         }
                         None => None,
                     },
@@ -312,6 +335,11 @@ impl App {
                         c.suspended = None;
                         c.daily_pending = None;
                         if c.arena_pending.is_some() {
+                            // The arena-refund ad (once per camp) gives the bet back.
+                            if b.ad_bonus > 0 {
+                                c.gold += b.ad_bonus;
+                                c.mark_ad(ads::Placement::ArenaRefund.key());
+                            }
                             let pay = c.finish_arena(b.battle(), false);
                             over = pay.game_over;
                             if let Some(line) = arena_fallen_line(&pay.fallen) {
@@ -390,6 +418,8 @@ impl App {
                     } else {
                         let finished_ch = b.chapter();
                         c.finish_chapter(b.battle());
+                        // The chapter's gold again, from the rewarded ad on the result panel.
+                        c.gold += b.ad_bonus;
                         let outro = chapter(finished_ch).outro;
                         let story = Box::new(StoryScreen::new(c.present_lines(outro), finished_ch, None, &c.army));
                         if c.finished {
@@ -428,6 +458,32 @@ impl App {
         self.check_achievements();
         if settings::panel_open() {
             self.settings_panel();
+        }
+        if ads::busy() {
+            let mut input = if ads::take_fresh() { widgets::Input::empty() } else { widgets::Input::poll_any() };
+            ads::draw(&mut input, dt);
+        }
+        if let Some(n) = ads::take_notice() {
+            // In camp, the camp's own message spot (placed clear of every button and price).
+            match &mut self.screen {
+                Screen::Prep(p) => p.say(n),
+                _ => self.ad_notice = Some((n, 2.5)),
+            }
+        }
+        if let Some((n, t)) = &mut self.ad_notice {
+            *t -= dt;
+            let u = ui_unit();
+            let fs = u * 0.85;
+            let mw = text_w(n, fs) + u * 2.4;
+            // Top centre (below any achievement toasts), above the battle and title panels.
+            let r = Rect::new((screen_width() - mw) / 2.0, u * 0.6 + self.toasts.len() as f32 * u * 3.2, mw, u * 1.9);
+            let a = t.clamp(0.0, 1.0);
+            draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.04, 0.05, 0.14, 0.95 * a));
+            draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, Color::new(0.86, 0.72, 0.36, a));
+            text_centered(n, r.x + r.w / 2.0, r.y + r.h / 2.0 + fs * 0.33, fs, Color::new(1.0, 0.9, 0.5, a));
+            if *t <= 0.0 {
+                self.ad_notice = None;
+            }
         }
         self.draw_toasts(dt);
     }
@@ -1078,32 +1134,43 @@ impl App {
             let b = Rect::new(r.x + u * 0.6, btn_y, cw - u * 1.2, bh);
             if owned {
                 button(input, b, "Owned", ButtonStyle::Disabled, u * 0.8);
-            } else if TEST_BUILD {
-                if button(input, b, "Buy (test, free)", ButtonStyle::Primary, u * 0.8) {
+            } else if ads::store_on() {
+                let label = if TEST_BUILD { "Buy (test, free)".to_string() } else { format!("Buy {}", ads::Product::Legend(name.to_string()).price_hint()) };
+                if button(input, b, &label, ButtonStyle::Primary, u * 0.8) {
                     buy = Some(name.to_string());
                 }
             } else {
                 button(input, b, "Coming with Google Play", ButtonStyle::Disabled, u * 0.7);
             }
         }
+        // The store sheet confirms; the purchase lands in the profile when it completes.
         if let Some(n) = buy {
-            self.profile.legends_owned.push(n);
-            storage::save_profile(&self.profile);
+            ads::buy(ads::Product::Legend(n));
         }
         let by = h - bh - u * 0.5;
         let bw = u * 9.0;
-        if button(input, Rect::new(cx - bw - u * 0.3, by, bw, bh), "Back", ButtonStyle::Normal, u * 0.85) {
+        if button(input, Rect::new(cx - bw / 2.0, by, bw, bh), "Back", ButtonStyle::Normal, u * 0.85) {
             self.view = TitleView::Main;
         }
+        // Remove Ads: ad rewards come without watching.
+        if ads::store_on() {
+            let rb = Rect::new(cx - bw * 1.5 - u * 0.6, by, bw, bh);
+            if self.profile.remove_ads {
+                button(input, rb, "Ads removed", ButtonStyle::Disabled, u * 0.75);
+            } else if button(input, rb, "Remove Ads", ButtonStyle::Primary, u * 0.75) {
+                ads::buy(ads::Product::RemoveAds);
+            }
+        }
         if TEST_BUILD {
-            let any = !self.profile.legends_owned.is_empty();
-            if button(input, Rect::new(cx + u * 0.3, by, bw, bh), "Reset purchases", if any { ButtonStyle::Danger } else { ButtonStyle::Disabled }, u * 0.75) && any {
+            let any = !self.profile.legends_owned.is_empty() || self.profile.remove_ads;
+            if button(input, Rect::new(cx + bw / 2.0 + u * 0.6, by, bw, bh), "Reset purchases", if any { ButtonStyle::Danger } else { ButtonStyle::Disabled }, u * 0.75) && any {
                 self.profile.legends_owned.clear();
+                self.profile.remove_ads = false;
                 storage::save_profile(&self.profile);
             }
         } else {
-            let note = "Purchases open with the Google Play release.";
-            text(note, cx + u * 0.3, by + bh * 0.62, u * 0.6, DIM);
+            let note = if ads::store_on() { "Demo store: nothing is charged yet." } else { "Purchases open with the Google Play release." };
+            text(note, cx + bw / 2.0 + u * 0.6, by + bh * 0.62, u * 0.6, DIM);
         }
     }
 
