@@ -1237,7 +1237,7 @@ impl UnitLook {
         let pale = u.name.starts_with("Pale") || u.name == "Vaelith" || u.name == "Ysolde";
         // Generic soldiers sharing a hero's name (none today) would not borrow the sheet:
         // only player-side heroes use hand-made art.
-        let hero = if u.team != Team::Enemy { super::sprites::has(&u.name) } else { None }.or_else(|| super::sprites::for_class(u.class));
+        let hero = if u.team != Team::Enemy { super::sprites::has(&u.name) } else { None }.or_else(|| super::sprites::for_unit(u.class, &u.name));
         // Korrath in dragon form.
         let hero = if u.dragon_turns > 0 && u.class.is_legend() { Some("hero_korrath_dragon") } else { hero };
         UnitLook { class: u.class, team: u.team, weapon, boss: u.is_boss, pale, hair, skin, style, hero }

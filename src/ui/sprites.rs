@@ -68,6 +68,15 @@ const SETS: &[SpriteSet] = &[
     sprite_set!("class_highlord", false),
     // Common class sets, drawn with blue cloth and recoloured per team.
     sprite_set!("class_lancer", true),
+    // Female versions of class sets (same outfit), used by the women in `FEMALE`.
+    sprite_set!("class_lancer_f", true),
+    sprite_set!("class_archer_f", true),
+    sprite_set!("class_halberdier_f", true),
+    sprite_set!("class_sniper_f", true),
+    sprite_set!("class_mage_f", true),
+    sprite_set!("class_sage_f", true),
+    sprite_set!("class_mercenary_f", true),
+    sprite_set!("class_hero_f", true),
     sprite_set!("class_soldier", true),
     sprite_set!("class_brigand", true),
     sprite_set!("class_fighter", true),
@@ -118,9 +127,11 @@ macro_rules! weapon_set {
 type WeaponSet = (&'static str, crate::logic::unit::WeaponKind, &'static [u8], &'static [u8], &'static [u8]);
 const WEAPON_SETS: &[WeaponSet] = &[
     weapon_set!("class_hero", Axe, "axe"),
+    weapon_set!("class_hero_f", Axe, "axe"),
     weapon_set!("class_highlord", Lance, "lance"),
     weapon_set!("class_cavalier", Sword, "sword"),
     weapon_set!("class_halberdier", Sword, "sword"),
+    weapon_set!("class_halberdier_f", Sword, "sword"),
     weapon_set!("class_warrior", Bow, "bow"),
     weapon_set!("class_general", Axe, "axe"),
     weapon_set!("class_paladin", Sword, "sword"),
@@ -157,6 +168,7 @@ const WEAPON_STANCES: &[WeaponStance] = &[
     weapon_stance!("class_warlord", Sword, "sword"),
     weapon_stance!("class_warrior", Bow, "bow"),
     weapon_stance!("class_halberdier", Sword, "sword"),
+    weapon_stance!("class_halberdier_f", Sword, "sword"),
     weapon_stance!("class_cavalier", Sword, "sword"),
 ];
 
@@ -167,6 +179,25 @@ pub fn has(name: &str) -> Option<&'static str> {
 }
 
 /// Common sheet for a class, if one exists.
+/// Women of the story (heroes, allies, named enemies). Each uses her class's female sheet
+/// (`class_<x>_f`) where one exists, else the common one; after promotion, the promoted
+/// class's female sheet if there is one.
+const FEMALE: &[&str] = &[
+    "Brenna", "Maeve", "Tamsin", "Ilse", "Seren", "Corva", "Liese", "Wren", "Rhea", "Sable", "Khadra", "Sera", "Marta", "Captain Marta", "Ysolde", "Skye", "Nadira",
+];
+
+/// The class sheet for a unit called `name`: the female version for the women in `FEMALE`.
+pub fn for_unit(class: crate::logic::unit::Class, name: &str) -> Option<&'static str> {
+    let base = for_class(class)?;
+    if FEMALE.contains(&name) {
+        let female = format!("{}_f", base);
+        if let Some(s) = SETS.iter().find(|s| s.0 == female) {
+            return Some(s.0);
+        }
+    }
+    Some(base)
+}
+
 pub fn for_class(class: crate::logic::unit::Class) -> Option<&'static str> {
     use crate::logic::unit::Class::*;
     let key = match class {
@@ -258,14 +289,21 @@ thread_local! {
 
 /// The extra-weapon attack sheets (map attack, battle attack, battle crit) of set `key`.
 fn weapon_set(key: &'static str, weapon: crate::logic::unit::WeaponKind, team: crate::logic::unit::Team) -> Option<WeaponTex> {
-    let (_, _, m, b, c) = WEAPON_SETS.iter().find(|w| w.0 == key && w.1 == weapon)?;
-    Some(weapon_tex(key, weapon, 0, &[m, b, c], team))
+    // A female set without its own weapon sheets borrows the male set's.
+    let (k, _, m, b, c) = WEAPON_SETS.iter().find(|w| w.0 == key && w.1 == weapon).or_else(|| {
+        let male = key.strip_suffix("_f")?;
+        WEAPON_SETS.iter().find(|w| w.0 == male && w.1 == weapon)
+    })?;
+    Some(weapon_tex(k, weapon, 0, &[m, b, c], team))
 }
 
 /// The extra-weapon stance sheets (map idle, battle idle, map hit, battle hit) of set `key`.
 fn weapon_stance(key: &'static str, weapon: crate::logic::unit::WeaponKind, team: crate::logic::unit::Team) -> Option<WeaponTex> {
-    let (_, _, mi, bi, mh, bh) = WEAPON_STANCES.iter().find(|w| w.0 == key && w.1 == weapon)?;
-    Some(weapon_tex(key, weapon, 1, &[mi, bi, mh, bh], team))
+    let (k, _, mi, bi, mh, bh) = WEAPON_STANCES.iter().find(|w| w.0 == key && w.1 == weapon).or_else(|| {
+        let male = key.strip_suffix("_f")?;
+        WEAPON_STANCES.iter().find(|w| w.0 == male && w.1 == weapon)
+    })?;
+    Some(weapon_tex(k, weapon, 1, &[mi, bi, mh, bh], team))
 }
 
 /// Loads (once per team colour) the sheets of an extra weapon; `part` tells attack and
@@ -904,4 +942,32 @@ pub fn ui_stretch(name: &str, r: Rect, tint: Color) -> bool {
 /// A tab (shop, Status screen): hand-made when available. Returns false to fall back.
 pub fn ui_tab(r: Rect, active: bool) -> bool {
     nine_slice(if active { "tab_active" } else { "tab_inactive" }, r, 18.0, (r.h * 0.3).clamp(5.0, 12.0), WHITE)
+}
+
+#[cfg(test)]
+mod female_tests {
+    use super::*;
+    use crate::logic::unit::Class;
+
+    #[test]
+    fn women_use_the_female_class_sheet_where_one_exists() {
+        assert_eq!(for_unit(Class::Lancer, "Brenna"), Some("class_lancer_f"));
+        assert_eq!(for_unit(Class::Lancer, "Maeve"), Some("class_lancer_f"));
+        assert_eq!(for_unit(Class::Archer, "Tamsin"), Some("class_archer_f"));
+        // Men, and generic soldiers, keep the common sheet.
+        assert_eq!(for_unit(Class::Lancer, "Garrett"), Some("class_lancer"));
+        assert_eq!(for_unit(Class::Halberdier, "Brenna"), Some("class_halberdier_f"));
+        assert_eq!(for_unit(Class::Sniper, "Tamsin"), Some("class_sniper_f"));
+        assert_eq!(for_unit(Class::Mage, "Ilse"), Some("class_mage_f"));
+        assert_eq!(for_unit(Class::Sage, "Seren"), Some("class_sage_f"));
+        assert_eq!(for_unit(Class::Mercenary, "Sable"), Some("class_mercenary_f"));
+        assert_eq!(for_unit(Class::Hero, "Rhea"), Some("class_hero_f"));
+        // No female General sheet: Ysolde keeps the common one.
+        assert_eq!(for_unit(Class::General, "Ysolde"), Some("class_general"));
+        // Every female sheet is a tinted class set next to its male one.
+        for s in SETS.iter().filter(|s| s.0.ends_with("_f")) {
+            assert!(s.1, "{} must be team-tinted", s.0);
+            assert!(SETS.iter().any(|m| m.0 == &s.0[..s.0.len() - 2]), "{} has no male set", s.0);
+        }
+    }
 }
