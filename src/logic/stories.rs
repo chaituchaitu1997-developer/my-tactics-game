@@ -99,7 +99,7 @@ pub fn base_talks() -> Vec<BaseTalk> {
                 l("Kael", "What does it say?"),
                 l("Aldous", "'The Flame burns so the cold may sleep.' I took it for poetry. Now I'm not so sure."),
                 l("Kael", "If Morvaine knew what it meant, why would he put it out?"),
-                l("Aldous", "That is the question that keeps an old monk awake."),
+                l("Aldous", "That is the question that keeps a monk awake."),
             ],
         },
         BaseTalk {
@@ -200,7 +200,7 @@ pub fn bio(name: &str) -> Option<&'static str> {
         "Wren" => "Cleric of the Dawn Chapel who joined on the Drowned Road. She does everything at a run, healing included.",
         "Maeve" => "Lancer who guided caravans through the Ironpeak passes for ten years. She knows every trail on the Frost Border.",
         "Skye" => "Pegasus knight of the Frost Border. From above, the Legion's camps look like ant hills to her.",
-        "Aldous" => "Old monk of the Frozen Vigil and keeper of its chronicle. He was the first to suspect the Dawn Flame was a seal.",
+        "Aldous" => "Young abbot of the Frozen Vigil and keeper of its chronicle. He was the first to suspect the Dawn Flame was a seal.",
         "Bram" => "Veteran general of Dawnhold, heavy in armour and in years. He served beside Malek long before the war.",
         "Corvin" => "Crossbow sniper from Hollowmere who left home to sell his aim. Kael talked him back to the March's side at the Burning Bridge.",
         "Rhea" => "Captain of the old Dawnhold city guard. Kreth held her children hostage until Kael gave her a reason to change sides.",

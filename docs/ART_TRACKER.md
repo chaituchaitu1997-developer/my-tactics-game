@@ -15,7 +15,8 @@ Last updated: 28 Nov 2026.
 | Heroes | 23 | 0 | 23 |
 | Ally leaders | 2 | 0 | 2 |
 | Villains (bosses) | 19 | 0 | 19 |
-| **Required total** | **44** | **0** | **44** |
+| Named lieutenants | 2 | 0 | 2 |
+| **Required total** | **46** | **0** | **46** |
 | Optional (camp characters and scenes) | 6 | 0 | 6 |
 
 **All images are done**, required and optional.
@@ -38,7 +39,7 @@ Last updated: 28 Nov 2026.
 | 12 | Wren | Cleric | 5 | Joins | Done | Pixel-Art Pink-Robed Healer with Gemmed Staff.png |
 | 13 | Maeve | Lancer | 7 | Joins | Done | Red-Haired Blue-Gold Spear Knight.png |
 | 14 | Skye | Pegasus Knight (flying) | 7 | Joins | Done | Icy Pegasus Knight Sprite.png (hand-cropped) |
-| 15 | Aldous | Bishop (old monk) | 8 | Joins | Done | Elderly Pixel Art Priest with Golden Crozier.png |
+| 15 | Aldous | Bishop (young abbot) | 8 | Joins | Done (replaced 19 Dec to match the generic Bishop sprite) | Pixel-Art Bishop with Golden Staff.png (19 Dec, redrawn so the face matches the other heroes: eye highlights, painted skin shading; cropped 1000 px square from (190,30), 250 colours). Earlier: Pixel Art Cleric with Golden Staff.png (flat face), Elderly Pixel Art Priest with Golden Crozier.png (old man) |
 | 16 | Bram | General (old, heavy armor) | 10 | Joins | Done | Silver Knight Pixel Portrait.png |
 | 17 | Corvin | Sniper (crossbow) | 12 | Talk | Done | Pixel Art Crossbow Mercenary Sprite.png |
 | 18 | Rhea | Hero (sword captain) | 13 | Talk | Done | Pixel-Art Blue and Gold Noblewoman.png |
@@ -81,6 +82,15 @@ generic and need no image.
 | 17 | Sken | Halberdier | 22: The Last Lighthouse | Pale lancer | Done | Medieval Guard with Halberd.png |
 | 18 | Ysolde | General | 23: The Hollow Bastion | Fallen knight, frost-touched | Done | Silver Paladin with Ornate Lion Armour.png |
 | 19 | **Vaelith** | Sorcerer | 24: Heart of Winter | The Pale Sovereign, final boss, icy | Done | Icy Archwizard with Crystal Staff.png |
+
+## Named lieutenants (2)
+
+Named enemy officers who are not bosses but speak in the story. Until 19 Dec they used their class faces.
+
+| # | Name | Class | Chapter | Who they are | Status | Source image |
+|---|---|---|---|---|---|---|
+| 1 | Sable | Mercenary (sword) | 3 | Legion vanguard captain sent to burn Hollowmere | Done (19 Dec) | "Fierce Warriors_ Scarlet Knight and Axe Wielder.png" (left half, cropped 793 px square to 256) |
+| 2 | Ruk | Warrior (axe) | 12 | Legion field captain holding the Cinder River bridges | Done (19 Dec) | same sheet (right half, 887 px square to 256) |
 
 ## Optional: camp characters and scenes
 
@@ -127,7 +137,7 @@ Common class sprites drawn with blue cloth; the game recolours them red (enemy) 
 | Paladin ("Armoured Cavalier Pixel Sprite Sheet.png") | Paladin (all teams) | `assets/units/class_paladin/` | Done (9 Dec) |
 | Falcon Knight ("Pegasus Knight Pixel Sprite Sheet.png", 10 Dec) | Falcon Knight (all teams) | `assets/units/class_falcon_knight/` | Done |
 | Sage ("sage_sprite_sheet_transparent.png", 10 Dec) | Sage (all teams) | `assets/units/class_sage/` | Done |
-| Bishop ("Bishop Mage Pixel Sprite Sheet.png", 10 Dec) | Bishop (all teams) | `assets/units/class_bishop/` | Done |
+| Bishop ("Pixel-Art Bishop Sprite Sheet.png", 18 Dec; replaces "Bishop Mage Pixel Sprite Sheet.png" of 10 Dec) | Bishop (all teams: Aldous, enemy Bishops, promoted Liese / Wren) | `assets/units/class_bishop/` | Done (18 Dec): one generic Bishop to match `portraits/class/bishop.png` (young man, blue mitre and stole, white and gold robe, golden sun staff, small glows); the owner rejected an old-man Aldous sheet ("Pixel Cleric Bishop Sprite Sheet.png") and the old set showed a young woman. Glow haze removed - saved in Downloads as "Bishop class sheet (glow removed, final).png". Built with `--feet 0.03 --height 118` (the tall mitre counted as height; at 108 his body was ~10% smaller than the Cleric and Mage). No cut frames; team recolour checked on the all-classes map |
 | Rogue ("Hooded Rogue Pixel Art Sprite Sheet.png", 12 Dec) | Rogue (all teams) | `assets/units/class_rogue/` | Done; replaced 12 Dec as the promoted Thief (hood up, gold trim, leather armour). Glow haze removed (Downloads "Rogue sheet (glow removed, final).png"). Built with `--feet 0.03 --mounted` (wider frames: the hood touched the left edge when hit); rebuilt 14 Dec at `--height 102` to match the Thief. No cut frames |
 | Sorcerer ("Pixel Sorcerer Spellbook Sprite Sheet.png", 10 Dec) | Sorcerer (all teams) | `assets/units/class_sorcerer/` | Done |
 | Warlord ("Pixel-Art Warlord Sprite Sheet.png", 10 Dec) | Warlord (all teams) | `assets/units/class_warlord/` | Done |

@@ -36,7 +36,7 @@ package_name = "com.tactics.emberfall"
 # Launcher icon: res/mipmap-*/ic_launcher.png (regenerate with scripts/make-icon.py or replace).
 res = "res"
 label = "Emberfall Tactics"
-version_code = 17
+version_code = 18
 version_name = "0.1.0"
 fullscreen = true
 # Phones only (ARM): each target carries a full copy of the game's art, so the x86

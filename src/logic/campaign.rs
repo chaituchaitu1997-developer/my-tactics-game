@@ -558,7 +558,12 @@ fn chest_rewards(n: usize, map: &Map) -> Vec<(Pos, Reward)> {
     for y in 0..map.height {
         for x in 0..map.width {
             if map.at(Pos::new(x, y)) == Terrain::Chest {
-                out.push((Pos::new(x, y), pool[(n + out.len()) % pool.len()]));
+                let mut r = pool[(n + out.len()) % pool.len()];
+                // Gold found in the final battle could never be spent: a Power Ring, usable on the spot.
+                if n + 1 == CHAPTER_COUNT && matches!(r, Reward::Gold(_)) {
+                    r = Reward::Item(PowerRing);
+                }
+                out.push((Pos::new(x, y), r));
             }
         }
     }
@@ -895,7 +900,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                 l("Oskar", "Prisoners fetch good silver in the north. Nobody touches the cargo."),
             ],
             outro: vec![
-                l("", "The prisoners are freed. Among them is an old monk, half frozen. Before he faints, he whispers one word: 'Vigil'."),
+                l("", "The prisoners are freed. Among them is a young monk, half frozen. Before he faints, he whispers one word: 'Vigil'."),
                 l("Orrin", "The Vigil Monastery, high in the Ironpeaks. If the Legion went there, the monks are in danger."),
                 l("Kael", "Then we take the pass."),
             ],
@@ -1253,7 +1258,7 @@ fn chapter_base(n: usize) -> ChapterDef {
                 l("", "Greyhaven was a fishing port. Now ships of black ice crowd its harbour: the Pale Fleet."),
                 l("Maeve", "Clear the docks and the fishermen will give us their boats."),
                 l("Rhea", "Every last one of them, then. No retreat."),
-                l("Hrolf", "The Heart-thief comes! Break the southerners on the shore!"),
+                l("Captain Hrolf", "The Heart-thief comes! Break the southerners on the shore!"),
             ],
             outro: vec![
                 l("", "The harbour is free. Fishermen raise their sails, and the army of the March sets out across the grey sea."),
@@ -1511,7 +1516,7 @@ pub enum Tuning {
 pub fn foe_adjust(t: Tuning, chapter: usize) -> i32 {
     const EASY: [i32; 24] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     const NORMAL: [i32; 24] = [0, 0, -1, -2, 1, 6, 10, 4, 10, 2, 8, 8, -5, 10, 10, 8, 10, 10, 10, 10, 3, 10, 10, 0];
-    const HARD: [i32; 24] = [2, 1, -1, -2, 3, 6, 1, -2, 9, -8, 5, 0, -10, 10, 9, 6, 7, 5, 10, 10, -4, 10, 10, -5];
+    const HARD: [i32; 24] = [2, 1, -1, -2, 3, 6, 1, -2, 9, -8, 5, 0, -10, 10, 9, 6, 7, 5, 9, 10, -4, 10, 10, -5];
     let table = match t {
         Tuning::Easy => &EASY,
         Tuning::Normal => &NORMAL,
@@ -1554,7 +1559,7 @@ pub fn enemy_level_bonus(t: Tuning, chapter: usize) -> i32 {
 /// not enough against the deployed army; tuned with the careful-player simulation.
 pub fn chapter_level_boost(t: Tuning, chapter: usize) -> i32 {
     const LV_NORMAL: [i32; 24] = [0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 3, 0, 0, 2, 0, 1, 5, 0, 5, 1, 0];
-    const LV_HARD: [i32; 24] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0];
+    const LV_HARD: [i32; 24] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0];
     let table = match t {
         Tuning::Easy => return 0,
         Tuning::Normal => &LV_NORMAL,
@@ -2736,6 +2741,57 @@ impl Campaign {
 
     /// 1-2 random ordinary enemies carry an item (thieves can take it; the bearer may drink
     /// a potion when hurt). What they carry depends on how far the story has come.
+    /// Gives enemies a fuller kit, like a real army: every boss carries 2-3 weapons and a
+    /// healing item; from Chapter 4 (Normal and Hard) some regular troops carry a second
+    /// weapon (the class's other weapon type, a throwing weapon or a second tome) and some
+    /// a Vulnerary, more of them as the story goes on. These are not loot: only a thief
+    /// can take them (a boss's unused healing item is left behind when it falls).
+    fn equip_enemies(&self, units: &mut [Unit], seed: u64) {
+        let n = self.chapter;
+        let mut rng = Rng::new(seed ^ 0x6b17_ee70 ^ ((n as u64 + 1) << 24));
+        rng.next_u64();
+        let hard = self.difficulty == Difficulty::Hard;
+        // (second weapon %, vulnerary %) for regular troops.
+        let (mut wpn, mut vul) = match n + 1 {
+            0..=3 => (0, 0),
+            4..=9 => (20, 12),
+            10..=16 => (25, 16),
+            _ => (33, 20),
+        };
+        if hard && wpn > 0 {
+            wpn += 5;
+            vul += 5;
+        }
+        if self.difficulty == Difficulty::Easy {
+            wpn = 0;
+            vul = 0;
+        }
+        for u in units.iter_mut().filter(|u| u.team == Team::Enemy && !u.talk) {
+            if u.is_boss {
+                for _ in 0..2 {
+                    if !add_spare_weapon(u, n, &mut rng) {
+                        break;
+                    }
+                }
+                if u.items.len() < MAX_ITEMS {
+                    u.items.push(Item::new(if n + 1 <= 10 { ItemId::Vulnerary } else { ItemId::Elixir }));
+                }
+                continue;
+            }
+            if u.ai == AiMode::Stationary || wpn == 0 {
+                continue;
+            }
+            // From Chapter 10 about 1 in 10 are veterans with both; the rest roll each on their own.
+            let veteran = n + 1 >= 10 && rng.next_u64() % 10 == 0;
+            if veteran || (rng.next_u64() % 100) < wpn {
+                add_spare_weapon(u, n, &mut rng);
+            }
+            if (veteran || (rng.next_u64() % 100) < vul) && u.items.len() < MAX_ITEMS {
+                u.items.push(Item::new(ItemId::Vulnerary));
+            }
+        }
+    }
+
     fn give_loot(&self, units: &mut [Unit], seed: u64) {
         use ItemId::*;
         let n = self.chapter;
@@ -2830,6 +2886,7 @@ impl Campaign {
         }
         units.extend(enemies);
         units.extend(def.allies);
+        self.equip_enemies(&mut units, seed);
         self.give_loot(&mut units, seed);
         let mut b = Battle::new(def.map, units, seed, self.permadeath);
         b.supports = self.support_list();
@@ -3018,6 +3075,37 @@ impl Campaign {
 
 /// The free tile nearest the start tiles (not one of them, not `taken`), passable for `mt`:
 /// where a legendary hero's extra slot goes.
+/// Adds one more weapon the unit can use, matched to the chapter: the class's other weapon
+/// type first, then a throwing weapon (Hand Axe, Javelin) or another tome. False if none fits.
+fn add_spare_weapon(u: &mut Unit, chapter: usize, rng: &mut Rng) -> bool {
+    use ItemId::*;
+    if u.items.len() >= MAX_ITEMS {
+        return false;
+    }
+    let tier = match chapter + 1 {
+        0..=8 => 0,
+        9..=16 => 1,
+        _ => 2,
+    };
+    let pool: &[ItemId] = match tier {
+        0 => &[IronSword, IronLance, IronAxe, ShortBow, Ember, Spark, Gloom, HandAxe, Javelin],
+        1 => &[SteelSword, SteelLance, SteelAxe, SteelBow, Blaze, Thunderbolt, Gloom, HandAxe, Javelin],
+        _ => &[SilverSword, SilverLance, SilverAxe, Longbow, Inferno, Stormcall, Umbra, HandAxe, Javelin],
+    };
+    let held_kinds: Vec<_> = u.items.iter().filter_map(|i| i.weapon()).map(|w| w.kind).collect();
+    let held: Vec<ItemId> = u.items.iter().map(|i| i.id).collect();
+    let usable: Vec<ItemId> = pool.iter().copied().filter(|id| u.can_use(*id) && !held.contains(id)).collect();
+    // A weapon of a kind not carried yet, else any new usable weapon.
+    let new_kind: Vec<ItemId> = usable.iter().copied().filter(|id| id.weapon().is_some_and(|w| !held_kinds.contains(&w.kind))).collect();
+    let from = if new_kind.is_empty() { &usable } else { &new_kind };
+    if from.is_empty() {
+        return false;
+    }
+    let pick = from[(rng.next_u64() % from.len() as u64) as usize];
+    u.items.push(Item::new(pick));
+    true
+}
+
 /// Deploy slots asked for per chapter (0 = the map's own start tiles).
 pub fn deploy_target(chapter: usize, d: Difficulty) -> usize {
     let not_easy = d != Difficulty::Easy;
@@ -3057,6 +3145,60 @@ mod tests {
     use super::*;
     use crate::logic::battle::Outcome;
     use std::collections::HashSet;
+
+    #[test]
+    fn enemies_carry_fuller_kits_like_a_real_army() {
+        let weapons = |u: &Unit| u.items.iter().filter(|i| i.weapon().is_some()).count();
+        let heals = |u: &Unit| u.items.iter().filter(|i| matches!(i.id.info().kind, crate::logic::items::ItemKind::Heal(_))).count();
+        for d in [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard] {
+            let (mut regular, mut two, mut vul) = (0, 0, 0);
+            for ch in 0..CHAPTER_COUNT {
+                let c = Campaign::test_start(ch, false, d);
+                let plain: Vec<Unit> = c.setup_now().enemies.into_iter().filter(|u| !u.talk).collect();
+                let mut kit = plain.clone();
+                c.equip_enemies(&mut kit, 3);
+                for (u, p) in kit.iter().zip(&plain) {
+                    for it in u.items.iter().filter(|i| i.weapon().is_some()) {
+                        assert!(u.can_use(it.id), "ch {} {}: can't use {:?}", ch + 1, u.name, it.id);
+                    }
+                    assert!(u.items.len() <= crate::logic::items::MAX_ITEMS);
+                    if u.is_boss {
+                        assert!(weapons(u) >= 2, "ch {} boss {} weapons {:?}", ch + 1, u.name, u.items);
+                        assert!(heals(u) >= 1, "ch {} boss {} carries a healing item", ch + 1, u.name);
+                    } else if u.ai != AiMode::Stationary {
+                        if ch < 3 || d == Difficulty::Easy {
+                            assert_eq!(u.items.len(), p.items.len(), "ch {} {:?}: regular troops keep their kit", ch + 1, d);
+                        }
+                        regular += 1;
+                        two += (weapons(u) > weapons(p)) as usize;
+                        vul += (u.items.len() > p.items.len() && u.items.iter().any(|i| i.id == ItemId::Vulnerary)) as usize;
+                    }
+                }
+            }
+            if d != Difficulty::Easy {
+                let (pt, pv) = (100 * two / regular, 100 * vul / regular);
+                println!("{d:?}: {pt}% second weapon, {pv}% vulnerary of {regular}");
+                assert!((15..=45).contains(&pt), "{d:?}: {pt}% carry a second weapon");
+                assert!((8..=35).contains(&pv), "{d:?}: {pv}% carry a Vulnerary");
+            }
+        }
+    }
+
+    #[test]
+    fn a_fallen_boss_leaves_its_healing_item_for_the_convoy() {
+        let c = Campaign::test_start(4, false, Difficulty::Normal);
+        let mut b = c.battle(1);
+        let boss = b.units.iter().position(|u| u.team == Team::Enemy && u.is_boss).expect("chapter 5 has a boss");
+        let before = b.overflow.len();
+        b.units[boss].hp = 1;
+        let hero = b.units.iter().position(|u| u.team == Team::Player).unwrap();
+        b.units[hero].pos = Pos::new(b.units[boss].pos.x, b.units[boss].pos.y);
+        // Defeat it directly.
+        b.units[boss].hp = 0;
+        b.debug_kill(boss);
+        assert_eq!(b.overflow.len(), before + 1, "its Vulnerary goes to the convoy");
+        assert_eq!(b.boss_drops.len(), 1);
+    }
 
     #[test]
     fn bigger_chapters_deploy_more_units_and_nobody_overlaps() {
@@ -3336,7 +3478,8 @@ mod tests {
         for seed in 1..20 {
             let b = c.battle(seed);
             let foes: Vec<&Unit> = b.units.iter().filter(|u| u.team == Team::Enemy).collect();
-            let carrying = foes.iter().zip(&plain).filter(|(u, p)| u.items.len() > p.items.len()).count();
+            // (Bosses always carry a healing item now: only regular troops carry loot.)
+            let carrying = foes.iter().zip(&plain).filter(|(u, p)| !u.is_boss && u.items.len() > p.items.len()).count();
             assert!((1..=2).contains(&carrying), "1-2 enemies carry loot, got {}", carrying);
             assert!(carrying < foes.len(), "not every enemy carries something");
         }
@@ -3724,6 +3867,18 @@ mod tests {
         // Old saves without the field still load.
         let legacy = json.replace(",\"suspended\":", ",\"_x\":");
         assert!(serde_json::from_str::<Campaign>(&legacy).is_ok());
+    }
+
+    #[test]
+    fn the_final_battle_pays_in_things_you_can_use() {
+        let last = CHAPTER_COUNT - 1;
+        let s = setup(last);
+        assert!(!s.chests.is_empty(), "the final map has chests");
+        assert!(s.chests.iter().any(|(_, r)| *r == Reward::Item(ItemId::PowerRing)), "the old gold chest is a Power Ring");
+        assert!(s.chests.iter().all(|(_, r)| !matches!(r, Reward::Gold(_))), "no unspendable gold in the final battle's chests");
+        assert!(matches!(side_quest(last).unwrap().1, Reward::Item(_)), "the final side quest gives a keepsake for New Game+");
+        assert!(side_reward_note(last).contains("New Game+"));
+        assert!(side_reward_note(last - 1).is_empty());
     }
 
     #[test]
@@ -5316,9 +5471,10 @@ pub fn side_quest(n: usize) -> Option<(SideQuest, Reward)> {
         SideQuest::Turns(par_turns(n).saturating_sub(2).max(4))
     };
     // The last chapter's seal would come too late to use; Chapter 12 (end of Act II,
-    // when units near level 10) gets it instead.
+    // when units near level 10) gets it instead. The final battle's reward arrives after
+    // the war is won, so it is a keepsake for New Game+ (the convoy carries over).
     let reward = match n % 5 {
-        _ if n + 1 == CHAPTER_COUNT => Reward::Gold(1000 + 200 * n as i32),
+        _ if n + 1 == CHAPTER_COUNT => Reward::Item(SeraphRobe),
         _ if n == 11 => Reward::Item(MasterSeal),
         0 => Reward::Item(Elixir),
         1 => Reward::Gold(1000 + 200 * n as i32),
@@ -5327,6 +5483,11 @@ pub fn side_quest(n: usize) -> Option<(SideQuest, Reward)> {
         _ => Reward::Item(if n < 10 { SteelLance } else { SilverLance }),
     };
     Some((quest, reward))
+}
+
+/// Note after a side quest's reward: the final battle's reward is for New Game+.
+pub fn side_reward_note(n: usize) -> &'static str {
+    if n + 1 == CHAPTER_COUNT { ", kept for New Game+" } else { "" }
 }
 
 /// How a won battle went.
@@ -5431,7 +5592,7 @@ pub fn objectives(n: Option<usize>, b: &Battle) -> Vec<ObjectiveLine> {
             Reward::Item(i) => i.name().to_string(),
             Reward::Repair => "weapon repair".into(),
         };
-        v.push(ObjectiveLine { kind: "Side", text: format!("{} (reward: {})", q.text(), reward), progress, state });
+        v.push(ObjectiveLine { kind: "Side", text: format!("{} (reward: {}{})", q.text(), reward, side_reward_note(n)), progress, state });
     }
     let par = par_turns(n);
     let state = if b.turn > par { GoalState::Failed } else { GoalState::Open };

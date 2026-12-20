@@ -142,6 +142,9 @@ pub struct Battle {
     pub gold: i32,
     /// Item rewards that didn't fit in a full bag; they go to the convoy after battle.
     pub overflow: Vec<super::items::Item>,
+    /// (boss name, item) left behind by fallen bosses, for the on-screen notice.
+    #[serde(default)]
+    pub boss_drops: Vec<(String, super::items::ItemId)>,
     pub seized: bool,
     /// Support bonds between the deployed allies (points grow during battle).
     pub supports: Vec<SupportState>,
@@ -178,6 +181,7 @@ impl Battle {
             villages: Vec::new(),
             gold: 0,
             overflow: Vec::new(),
+            boss_drops: Vec::new(),
             seized: false,
             supports: Vec::new(),
             chests: Vec::new(),
@@ -429,6 +433,11 @@ impl Battle {
         Some(XpEvent { unit, before, gained: amount, level_up })
     }
 
+    #[cfg(test)]
+    pub fn debug_kill(&mut self, id: usize) {
+        self.kill(id);
+    }
+
     fn kill(&mut self, id: usize) {
         self.units[id].alive = false;
         self.units[id].hp = 0;
@@ -441,6 +450,14 @@ impl Battle {
         }
         if self.units[id].team == Team::Player {
             self.fallen.push(id);
+        }
+        // A fallen boss leaves its unused healing item behind (to the convoy after battle).
+        if self.units[id].team == Team::Enemy && self.units[id].is_boss {
+            if let Some(i) = self.units[id].items.iter().position(|it| matches!(it.id.info().kind, super::items::ItemKind::Heal(_))) {
+                let it = self.units[id].items.remove(i);
+                self.boss_drops.push((self.units[id].name.clone(), it.id));
+                self.overflow.push(it);
+            }
         }
     }
 

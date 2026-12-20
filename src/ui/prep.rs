@@ -347,7 +347,8 @@ impl PrepScreen {
                 crate::logic::battle::Reward::Item(i) => i.name().to_string(),
                 crate::logic::battle::Reward::Repair => "Weapon repair".to_string(),
             };
-            for line in wrap(&format!("Side quest: {} ({}){}", q.text(), rw, if done { " - done" } else { "" }), tw, u * 0.75) {
+            let note = crate::logic::campaign::side_reward_note(c.chapter);
+            for line in wrap(&format!("Side quest: {} ({}{}){}", q.text(), rw, note, if done { " - done" } else { "" }), tw, u * 0.75) {
                 lines.push(L::Text(line, u * 0.75, if done { GOOD } else { rgb(190, 214, 255) }, u * 0.95));
             }
         }

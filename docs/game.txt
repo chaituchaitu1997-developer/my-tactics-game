@@ -16,11 +16,11 @@ Assets are Good.
 - Fighter, Brigand (called as bandit), Warrior
 
 
-
+- Cleric, Bishop
 
 
 Pending
-Bishop, Cleric, highlord, mage, sage, sorcerer, warlord
+highlord, mage, sage, sorcerer, warlord
 Is Kael Okay?
 
 

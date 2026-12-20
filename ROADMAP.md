@@ -91,14 +91,37 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 - [x] More units deploy in Ch 8, 9, 17, 19-24 (owner list, 18 Dec); legend slot never overlaps
 - [x] Re-tuned for the bigger deployments (18 Dec): per-chapter enemy level boost; Normal 7.8-8.1 and Hard 5.5-5.9 from Ch 6 (main and NG+)
 - [x] Small spots fixed: Hard NG+ Ch 14 (now 5/10), Hard Ch 18 (now 8/10)
+- [x] Enemy kits (18 Dec): bosses 2-3 weapons + a healing item (left for the convoy when they fall); some regular troops carry a second weapon / Vulnerary from Ch 4 (Normal/Hard), rising with the story; re-simulated, still on target
 - [x] Builds 16 Dec 23:30: web Real + Test and APK 17 (Real + Test) with the tuning, legend shop, Hilde fix and Army Fund move
-- [ ] Owner phone test of APK 17; enemy 'bag without items' report (waiting for a screenshot)
+- [ ] Owner phone test of APK 18
+- [x] Enemy 'bag without items' report: closed 18 Dec (owner could not reproduce it)
+- [x] New generic Bishop class sprites (18 Dec, all teams); in web builds 19 Dec 00:22 (not APK)
+- [x] Fix: Pegasus Knight / Falcon Knight generic units showed the code-drawn face instead of their class portrait (class name -> file name mismatch, `falconknight` vs `falcon_knight`). 19 Dec; in web builds 19 Dec 00:22 (not APK)
+- [x] Whole-game art check (19 Dec): test `every_unit_in_the_game_has_a_face_and_sprites` covers 6,256 units (every chapter x 3 modes x NG+, reinforcements, allies, joiners, legends, promoted forms) plus every story speaker. Found and fixed: Ch 21 boss spoke as "Hrolf" (no portrait shown); now "Captain Hrolf". Named lieutenants Sable and Ruk use their class faces (optional: own portraits)
+- [x] Korrath's dragon breath redrawn (19 Dec): a flame stream from the mouth that widens toward the target (bigger on a critical, embers, trails off after the hit) instead of the round magic-ball projectile from mid-body. Preview: `EMBERFALL_BREATH=<png>` (desktop). In web builds 19 Dec 00:22 (not APK)
+- [x] Sable + Ruk portraits installed (19 Dec), in web builds 19 Dec 00:22 (not APK)
+- [x] New young Aldous portrait to match the generic Bishop sprite (19 Dec, "Pixel Art Cleric with Golden Staff.png"); 3 story lines no longer call him old (Ch 8 narration, support talk, bio). In web builds 19 Dec 00:22 (not APK)
+- [x] 19 Dec wrap-up: web builds 00:22 have all 19 Dec work; APK 18 does not (next APK 19). Handover section 6 updated (start-here summary)
+- [ ] **Open task: female versions of class sprites** (listed 19 Dec). Only Cleric, Pegasus Knight and Falcon Knight sprites are female today; female characters in other classes show a male sprite. One female sheet per class, team-recoloured like the others; each female character uses her class's female version automatically (also after promotion). Code needed on arrival: a per-character female flag + `sprites::for_class` picking `class_<x>_f`; extra-weapon poses fall back to the main female sheet. Prompts to be written in the Bishop-sheet format.
+  - Noticeable (heroes, face visible):
+    - [ ] Lancer: Brenna, Maeve
+    - [ ] Halberdier: Brenna, Maeve (promoted)
+    - [ ] Archer: Tamsin
+    - [ ] Sniper: Tamsin (promoted)
+    - [ ] Mage: Ilse
+    - [ ] Sage: Ilse (promoted), Seren, Corva (enemy boss, Ch 11)
+    - [ ] Bishop: Liese, Wren (promoted)
+    - [ ] Hero: Rhea
+  - Optional:
+    - [ ] Mercenary: Sable (enemy, Ch 3 only)
+    - [ ] Paladin: Khadra (ally, Ch 14-15; helmet partly hides the face)
+  - No change needed: Sera, Captain Marta, Ysolde (Knight/General: closed helmets); Liese, Wren (Cleric), Skye, Nadira (Pegasus/Falcon) already female
 - [ ] Play the Seize chapters (4, 8, 15, 20) to the end by hand; the auto-player can't finish them
 - [ ] Casual mode: fallen units return after the battle (beside Easy / Normal / Hard)
 
 ## 2. Phone polish
 - [ ] Battery saving: redraw less often when nothing is moving (now always 60 fps)
-- [ ] Pause menu in battle: Resume / Settings / Save & Quit
+- [x] Pause menu in battle (20 Dec): the player-phase Menu already had Range / Objectives / Save / Load / Settings; 'Back to Title' renamed **Save & Quit**; new enemy-phase **Pause** (Resume / Settings; no quitting mid enemy phase, so its turn can't be replayed)
 - [ ] Bigger touch targets in the action menu; optional "confirm move" step
 - [ ] Limited undo, e.g. 3 per chapter (earlier declined; reconsider for mis-taps)
 
@@ -136,7 +159,8 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 - [x] Fire and Thunder tome schools; hire skill chance 20%; phone volume buttons work
 
 ## 7. More ideas (not started)
-- [ ] Danger zone toggle: shade every tile any enemy can reach
+- [x] Battle menu tidied (20 Dec, owner chose option A): only End Turn, Next Unit, Range (green light when on) and Menu on the right; Menu opens a centred 2-column panel (Objectives, Range, Save / Load, Settings, Map, Save & Quit, Close); zoom -/+ moved under the minimap. Checked on screen in the final battle
+- [x] Danger zone toggle (existed as Menu > Range); 20 Dec: the choice is remembered between battles (`Profile.enemy_range`)
 - [ ] Enemy intent markers (will attack / guarding)
 - [ ] Weather: snow (Act IV) and sandstorms (Glass Sea)
 - [ ] New goals: Escape to the map edge, Defend an NPC
@@ -156,10 +180,10 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 - [x] Exports: docs/maps_terrain (maps without units), docs/sprites (78 class sprites)
 
 ## Still open from today
-- [ ] Build the web version and APK with the night changes (waiting for the owner's go-ahead)
+- [x] Build the web version and APK with the night changes (done in later builds)
 - [ ] Test Save / Load on the phone: loading a slot, Load Game on the title screen, a mid-battle save
 - [x] Save times show local time (UTC on the web)
-- [ ] Chapter 24's chest (7,250 G) and side quest (5,600 G) pay out after the last battle; turn them into something useful
+- [x] Final battle rewards (20 Dec): the 7,250 G chest is a Power Ring (usable in that battle); the side quest gives a Seraph Robe 'kept for New Game+' (shown in camp, objectives and the result screen). Test `the_final_battle_pays_in_things_you_can_use`
 - [x] Title screen: the army only shows on the main menu (10 Dec)
 - [x] Battle start: camera may run past the edge so corner units clear the info panels
 - [ ] Watch for a crash on the very first launch after install (seen once on the emulator)
@@ -256,9 +280,9 @@ Art and assets:
 - [x] Legendary heroes Ren, Korrath, Hilde: art + stats + code done 16 Dec (extra slot, Transform, ballista, never lost; in both web builds 16 Dec, no APK yet)
 - [x] Legendary heroes follow-up 16 Dec (code only, not in any build yet): title-screen shop (Test: free Buy + Reset; Real: "Coming with Google Play"), only bought heroes appear, free trial Ch 1-3, at camp (Army/Shop/Convoy/Trade/Profiles), no promotion + level cap 30, weapon +1 Mt per 4 levels, "(never breaks)" / infinity sign, tap-again to un-pick (no None)
 - [ ] Legendary heroes: Google Play Billing for Buy, rewarded-ad one-chapter trial, transform animation
-- [ ] Normal a little tougher: 3-5 extra lower-level enemies per chapter (per-chapter table to plan with the owner first)
+- [x] Normal a little tougher: covered by the 18 Dec difficulty tuning (per-chapter foe tables)
 - [x] Sprite cut-off fixes (review 11 Dec), done 14 Dec: whole sets regenerated in ChatGPT and installed for General, Warrior, Halberdier, Cavalier, Paladin, Pegasus Knight, Falcon Knight, Thief, Rogue, Lancer, Soldier, Knight, Mercenary and Hero (plus Archer/Sniper refresh); Brigand has its own set (src/ui/sprites.rs); Warlord, Highlord and Fighter cut fixes; weapon-swap size jumps fixed for Cavalier, Paladin, Falcon Knight, General and Hero. All without cut frames, each matching its class portrait, promoted classes drawn as the same person. Details in docs/ART_TRACKER.md. The 14 Dec art is in the web build (14 Dec 23:32), not yet in an APK
-- [ ] Projectile art (noted 11 Dec): the arrow and the spell bolts flying across the fight close-up are still drawn in code (a line + triangle; stacked circles) and look out of place; the impacts (assets/fx) are fine. Needed: 1 arrow image + a 3-4 frame bolt loop each for fire, thunder, wind, light and dark; prompts to add to docs/PROMPTS_ICONS_FX_UI.md
+- [x] Projectile look improved in code (20 Dec; no art needed): outlined arrow with steel head, fletching and arc tilt; fire comet, crackling thunder orb, spinning wind blades, radiant light star, swirling dark orb. Preview `EMBERFALL_PROJECTILES=<png>`. Earlier note (11 Dec): the arrow and the spell bolts flying across the fight close-up are still drawn in code (a line + triangle; stacked circles) and look out of place; the impacts (assets/fx) are fine. Needed: 1 arrow image + a 3-4 frame bolt loop each for fire, thunder, wind, light and dark; prompts to add to docs/PROMPTS_ICONS_FX_UI.md
 - [ ] Optional: promoted hero portraits (heroes keep their base portrait after promotion)
 - [x] Final app icon (10 Dec)
 - [x] Title logo (10 Dec): assets/backgrounds/logo.png on the title screen (code-drawn title kept as fallback)

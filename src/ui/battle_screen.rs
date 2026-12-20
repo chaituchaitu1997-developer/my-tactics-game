@@ -199,6 +199,8 @@ pub struct BattleScreen {
     objectives_open: bool,
     /// Menu > Back to Title is asking "are you sure?".
     title_confirm: bool,
+    /// Enemy phase on hold (the Pause button): nothing moves until Resume.
+    paused: bool,
     /// Arena: the "Give up the bout?" panel is open.
     give_up_confirm: bool,
     /// Steal: (target, choice) = which of `steal_options` the thief goes for.
@@ -323,13 +325,14 @@ impl BattleScreen {
             combat_pair: None,
             inspect: None,
             inspect_range: None,
-            show_danger: false,
+            show_danger: super::settings::get().enemy_range,
             end_requested: false,
             tools_open: false,
             next_pick: None,
             saves: None,
             objectives_open: false,
             title_confirm: false,
+            paused: false,
             give_up_confirm: false,
             steal_pick: (usize::MAX, 0),
             arena: false,
@@ -487,7 +490,7 @@ impl BattleScreen {
         let ph = u * 7.4 + body.len() as f32 * u * 1.0;
         let panel = Rect::new((w - pw) / 2.0, (h - ph) / 2.0, pw, ph);
         window(panel, 0.98);
-        text("Back to the title screen?", panel.x + u * 1.2, panel.y + u * 1.9, u, ACCENT);
+        text("Save and quit to the title?", panel.x + u * 1.2, panel.y + u * 1.9, u, ACCENT);
         let mut y = panel.y + u * 3.3;
         for l in body {
             text(&l, panel.x + u * 1.2, y, u * 0.75, INK);
@@ -504,6 +507,99 @@ impl BattleScreen {
             return BattleExit::SuspendToTitle;
         }
         BattleExit::Stay
+    }
+
+    /// The battle Menu: a panel in the middle of the screen with the less-used options in
+    /// two columns (Objectives, Range, Save / Load, Settings, Map, Save & Quit). Close, or
+    /// a tap outside the panel, returns to the map.
+    fn menu_panel(&mut self, lay: &Layout, input: &mut Input) {
+        let (w, h) = (screen_width(), screen_height());
+        let u = ui_unit();
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.03, 0.1, 0.6));
+        // Options shown here (arena bouts can't be saved or left).
+        let mut opts: Vec<(&str, String)> = vec![("obj", "Objectives".into()), ("range", if self.show_danger { "Range: On".into() } else { "Range: Off".into() })];
+        if !self.arena {
+            opts.push(("saves", "Save / Load".into()));
+        }
+        opts.push(("settings", "Settings".into()));
+        if lay.scrollable() {
+            opts.push(("map", if self.show_minimap { "Map: On".into() } else { "Map: Off".into() }));
+        }
+        if !self.arena {
+            opts.push(("quit", "Save & Quit".into()));
+        }
+        let rows = opts.len().div_ceil(2);
+        let bh = (u * 2.1).floor();
+        let gap = u * 0.5;
+        let pw = (u * 22.0).min(w - u * 2.0);
+        let ph = u * 3.4 + rows as f32 * (bh + gap) + bh + u * 1.2;
+        let panel = Rect::new(((w - pw) / 2.0).floor(), ((h - ph) / 2.0).floor(), pw, ph);
+        window(panel, 0.98);
+        text("Menu", panel.x + u * 1.2, panel.y + u * 1.9, u, ACCENT);
+        let cw = ((pw - u * 2.4 - gap) / 2.0).floor();
+        for (k, (key, label)) in opts.iter().enumerate() {
+            let r = Rect::new(panel.x + u * 1.2 + (k % 2) as f32 * (cw + gap), panel.y + u * 3.0 + (k / 2) as f32 * (bh + gap), cw, bh);
+            if button(input, r, label, ButtonStyle::Normal, u * 0.9) {
+                match *key {
+                    "obj" => {
+                        self.tools_open = false;
+                        self.objectives_open = true;
+                    }
+                    "range" => {
+                        self.toggle_range();
+                        self.danger = None;
+                    }
+                    "saves" => self.open_saves(),
+                    "settings" => {
+                        self.tools_open = false;
+                        crate::ui::settings::open_panel();
+                    }
+                    "map" => self.show_minimap = !self.show_minimap,
+                    _ => {
+                        self.tools_open = false;
+                        self.title_confirm = true;
+                    }
+                }
+            }
+        }
+        let close = Rect::new(panel.x + (pw - cw) / 2.0, panel.y + panel.h - bh - u * 1.0, cw, bh);
+        if button(input, close, "Close", ButtonStyle::Primary, u * 0.9) {
+            self.tools_open = false;
+        }
+        if input.take().is_some_and(|p| !panel.contains(p)) {
+            self.tools_open = false;
+        }
+    }
+
+    /// Enemy phase on hold: Resume, or Settings (e.g. to skip enemy fight scenes).
+    /// Saving and quitting wait for your own phase, where the battle is saved; leaving
+    /// mid-phase would let the enemy's turn be replayed.
+    fn pause_panel(&mut self, input: &mut Input) {
+        let (w, h) = (screen_width(), screen_height());
+        let u = ui_unit();
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.02, 0.03, 0.1, 0.7));
+        let pw = (u * 24.0).min(w - u * 2.0);
+        let body = wrap("The enemy waits. Save & Quit is in the Menu on your own turn. Tip: tap the map during the enemy phase to speed it up.", pw - u * 2.4, u * 0.75);
+        let ph = u * 7.4 + body.len() as f32 * u * 1.0;
+        let panel = Rect::new((w - pw) / 2.0, (h - ph) / 2.0, pw, ph);
+        window(panel, 0.98);
+        text("Paused", panel.x + u * 1.2, panel.y + u * 1.9, u, ACCENT);
+        let mut y = panel.y + u * 3.3;
+        for l in body {
+            text(&l, panel.x + u * 1.2, y, u * 0.75, INK);
+            y += u * 1.0;
+        }
+        let bw = (pw - u * 3.4) / 2.0;
+        let bh = (u * 2.0).floor();
+        let by = panel.y + panel.h - bh - u * 1.0;
+        if button(input, Rect::new(panel.x + u * 1.2, by, bw, bh), "Settings", ButtonStyle::Normal, u * 0.9) {
+            crate::ui::settings::open_panel();
+        }
+        if button(input, Rect::new(panel.x + panel.w - u * 1.2 - bw, by, bw, bh), "Resume", ButtonStyle::Primary, u * 0.9) {
+            self.paused = false;
+        }
+        // The tap that resumes must not also speed the enemy up.
+        let _ = input.take();
     }
 
     /// Arena: "Give up the bout?" with Yes / No. Yes counts as a loss (the bet stays
@@ -689,14 +785,26 @@ impl BattleScreen {
         self.lay = Some(lay);
 
         let speed = if super::settings::get().fast { 1.8 } else { 1.0 };
-        let dt = if self.fast && self.b.phase == Phase::Enemy { raw_dt * 3.0 } else { raw_dt * speed };
-        self.update_fx(dt, &mut input);
+        // Paused (enemy phase only): time stands still for the fight, not for the music.
+        if self.paused && self.b.phase != Phase::Enemy {
+            self.paused = false;
+        }
+        let dt = if self.paused {
+            0.0
+        } else if self.fast && self.b.phase == Phase::Enemy {
+            raw_dt * 3.0
+        } else {
+            raw_dt * speed
+        };
+        if !self.paused {
+            self.update_fx(dt, &mut input);
+        }
         self.follow_fx(&lay);
         for f in &mut self.floats {
             f.t += dt;
         }
         self.floats.retain(|f| f.t < 1.0);
-        if self.fx.is_empty() {
+        if self.fx.is_empty() && !self.paused {
             self.advance_flow();
         }
         if self.show_danger && self.danger.is_none() && self.fx.is_empty() {
@@ -723,6 +831,14 @@ impl BattleScreen {
         }
         if self.title_confirm {
             return self.title_confirm_panel(&mut input);
+        }
+        if self.paused {
+            self.pause_panel(&mut input);
+            return BattleExit::Stay;
+        }
+        if self.tools_open {
+            self.menu_panel(&lay, &mut input);
+            return BattleExit::Stay;
         }
         let mut exit = BattleExit::Stay;
         if let Mode::Status { unit, back } = self.mode {
@@ -1214,10 +1330,19 @@ impl BattleScreen {
                 self.push_broken(u, item, false);
             }
         }
+        for (boss, item) in std::mem::take(&mut self.b.boss_drops) {
+            self.fx.push_back(Fx::Notice { text: format!("{} left behind {} {}: it goes to the convoy.", boss, a_or_an(item.name()), item.name()), color: GOOD });
+        }
         if let Some(x) = &r.xp {
             self.push_xp(x);
         }
         self.danger = None;
+    }
+
+    /// Range: On / Off, remembered for the next battles.
+    fn toggle_range(&mut self) {
+        self.show_danger = !self.show_danger;
+        super::settings::set(super::settings::Settings { enemy_range: self.show_danger, ..super::settings::get() });
     }
 
     fn compute_danger(&self) -> HashSet<Pos> {
@@ -1642,56 +1767,41 @@ impl BattleScreen {
                 self.inspect = Some(p);
                 self.mode = self.tap_idle(p);
             }
-            // Everything else folds into one Menu button, so the corner stays clear.
+            // Third row: a quick Range toggle beside Menu; everything else lives in the
+            // Menu panel, so the right side of the map stays clear.
             y += bh + u * 0.35;
-            let label = if self.tools_open { "Menu  -" } else { "Menu  +" };
-            if button(input, Rect::new(x, y, bw, bh), label, ButtonStyle::Normal, u * 0.9) {
-                self.tools_open = !self.tools_open;
+            let rw = ((bw - u * 0.35) * 0.5).floor();
+            let rr = Rect::new(x, y, rw, bh);
+            if button(input, rr, "Range", ButtonStyle::Normal, u * 0.9) {
+                self.toggle_range();
+                self.danger = None;
             }
-            if self.tools_open {
-                y += bh + u * 0.35;
-                let label = if self.show_danger { "Range: On" } else { "Range: Off" };
-                if button(input, Rect::new(x, y, bw, bh), label, ButtonStyle::Normal, u * 0.9) {
-                    self.show_danger = !self.show_danger;
-                    self.danger = None;
-                }
-                y += bh + u * 0.35;
-                if button(input, Rect::new(x, y, bw, bh), "Objectives", ButtonStyle::Normal, u * 0.9) {
-                    self.tools_open = false;
-                    self.objectives_open = true;
-                }
-                // Not offered in an arena bout: it is a single fight, settled on the spot.
-                if !self.arena {
-                    y += bh + u * 0.35;
-                    if button(input, Rect::new(x, y, bw, bh), "Save / Load", ButtonStyle::Normal, u * 0.9) {
-                        self.open_saves();
-                    }
-                }
-                y += bh + u * 0.35;
-                if button(input, Rect::new(x, y, bw, bh), "Settings", ButtonStyle::Normal, u * 0.9) {
-                    self.tools_open = false;
-                    crate::ui::settings::open_panel();
-                }
-                y += bh + u * 0.35;
-                // Not offered in an arena bout, which can't be resumed later.
-                if !self.arena && button(input, Rect::new(x, y, bw, bh), "Back to Title", ButtonStyle::Normal, u * 0.9) {
-                    self.tools_open = false;
-                    self.title_confirm = true;
-                }
-                if !self.arena {
-                    y += bh + u * 0.35;
-                }
-                self.zoom_buttons(lay, input, x + bw, y, bw);
-                if lay.scrollable() {
-                    y += (u * 1.9).floor() + u * 0.35;
-                    let label = if self.show_minimap { "Map: On" } else { "Map: Off" };
-                    if button(input, Rect::new(x, y, bw, bh), label, ButtonStyle::Normal, u * 0.9) {
-                        self.show_minimap = !self.show_minimap;
-                    }
-                }
+            // A small light on the top-right corner: green while the enemy range is shown.
+            let (lx, ly) = (rr.x + rr.w - u * 0.3, rr.y + u * 0.3);
+            draw_circle(lx, ly, u * 0.26, Color::new(0.05, 0.05, 0.1, 0.9));
+            draw_circle(lx, ly, u * 0.18, if self.show_danger { GOOD } else { Color::new(0.35, 0.37, 0.45, 1.0) });
+            if button(input, Rect::new(x + bw - rw, y, rw, bh), "Menu", ButtonStyle::Normal, u * 0.9) {
+                self.tools_open = true;
             }
+            // Zoom - / + under the minimap (or under the turn box on small maps).
+            let below = if lay.scrollable() && self.show_minimap {
+                let (mw, mh) = (self.b.map.width as f32, self.b.map.height as f32);
+                let cell = ((u * 8.5) / mw).min((u * 5.5) / mh).floor().max(2.0);
+                chip.y + chip.h + u * 0.4 + mh * cell + u * 0.8
+            } else {
+                chip.y + chip.h
+            };
+            let zw = (u * 5.6).floor();
+            self.zoom_buttons(lay, input, m + zw, below + u * 0.4, zw);
         } else {
             self.tools_open = false;
+            // Enemy phase: a Pause button (top-right), checked before any tap speeds it up.
+            if self.b.phase == Phase::Enemy && !matches!(self.mode, Mode::Over { .. }) {
+                let bw = (u * 7.6).floor();
+                if button(input, Rect::new(w - bw - m, m, bw, (u * 1.9).floor()), "Pause", ButtonStyle::Normal, u * 0.9) {
+                    self.paused = true;
+                }
+            }
         }
 
         // Selecting a unit: its windows and a Cancel button.
@@ -1984,7 +2094,7 @@ impl BattleScreen {
             Mode::Idle => {
                 let label = if self.show_danger { "Enemy Range: On" } else { "Enemy Range: Off" };
                 if button(input, col.next(), label, ButtonStyle::Normal, u) {
-                    self.show_danger = !self.show_danger;
+                    self.toggle_range();
                     self.danger = None;
                 }
                 if !self.arena && button(input, col.next(), "Save / Load", ButtonStyle::Normal, u) {
@@ -2959,8 +3069,12 @@ impl BattleScreen {
         let mut xs = [(left_id, home(left_id)), (right_id, home(right_id))];
         // A fighter already brought to 0 HP stays gone for the rest of the scene.
         let mut alphas = [left_id, right_id].map(|id| if self.vis_hp[id] <= 0 { 0.0f32 } else { 1.0 });
-        let mut projectile: Option<(f32, f32, WeaponKind)> = None;
-        if let Some((by, target, hit, _crit, _dmg, hp_after)) = strike {
+        // Flying shot: position, weapon kind, and heading (radians, for the arrow's arc).
+        let mut projectile: Option<(f32, f32, WeaponKind, f32)> = None;
+        // Dragon breath: (attacker, target, how far the flame has reached, how far its tail
+        // has left the mouth, critical) - a stream of fire from the mouth, not a ball.
+        let mut breath: Option<(usize, usize, f32, f32, bool)> = None;
+        if let Some((by, target, hit, crit, _dmg, hp_after)) = strike {
             let dir = if by == right_id { -1.0 } else { 1.0 };
             let kind = self.fight_weapon(by).map(|w| w.kind).unwrap_or(WeaponKind::Sword);
             // Bows, tomes, the ballista and dragon breath (range 2) fly across the gap.
@@ -2989,12 +3103,24 @@ impl BattleScreen {
                     }
                 }
             }
-            if ranged && k > impact * 0.35 && k < impact {
+            let breathing = kind == WeaponKind::Dragon && ranged;
+            if breathing {
+                // From the open-mouth frame of the attack until just after the hit.
+                let start = (impact + 0.25) / 3.0 - 0.03;
+                let end = impact + 0.14;
+                if k > start && k < end {
+                    breath = Some((by, target, ((k - start) / (impact - start)).min(1.0), ((k - impact) / (end - impact)).max(0.0), crit));
+                }
+            }
+            if ranged && !breathing && k > impact * 0.35 && k < impact {
                 let p = (k - impact * 0.35) / (impact * 0.65);
                 let from = home(by) + size * 0.5;
                 let to = home(target) + size * 0.5;
-                let lift = if kind == WeaponKind::Bow { (p * PI).sin() * size * 0.35 } else { 0.0 };
-                projectile = Some((from + (to - from) * p, base_y + size * 0.45 - lift, kind));
+                let arc = if kind == WeaponKind::Bow { size * 0.35 } else { 0.0 };
+                let lift = (p * PI).sin() * arc;
+                // Heading along the arc: up on the way out, down on the way in.
+                let heading = (-(p * PI).cos() * PI * arc).atan2(to - from);
+                projectile = Some((from + (to - from) * p, base_y + size * 0.45 - lift, kind, heading));
             }
             if hp_after == 0 && k > impact {
                 let i = if target == left_id { 0 } else { 1 };
@@ -3042,16 +3168,18 @@ impl BattleScreen {
         }
 
         // Projectiles and impact effects
-        if let Some((px, py, kind)) = projectile {
+        if let Some((by, target, head, tail, crit)) = breath {
+            let bx = xs.iter().find(|(id, _)| *id == by).map(|(_, x)| *x).unwrap_or(0.0) + shake.0;
+            let tx = xs.iter().find(|(id, _)| *id == target).map(|(_, x)| *x).unwrap_or(0.0) + size * 0.5;
+            let mouth = breath_mouth(bx, base_y + shake.1, size, by == right_id, crit);
+            draw_breath(mouth, vec2(tx, base_y + size * 0.45), head, tail, t, size, crit);
+        }
+        if let Some((px, py, kind, heading)) = projectile {
+            let dir = if heading.cos() >= 0.0 { 1.0 } else { -1.0 };
             match kind {
-                WeaponKind::Bow => {
-                    let dir = if px > w / 2.0 { 1.0 } else { -1.0 };
-                    draw_line(px - dir * u * 2.0, py, px, py, 3.0, rgb(120, 80, 40));
-                    draw_triangle(vec2(px + dir * u * 0.6, py), vec2(px, py - u * 0.3), vec2(px, py + u * 0.3), rgb(220, 224, 236));
-                }
+                WeaponKind::Bow => draw_arrow(px, py, heading, size),
                 WeaponKind::Siege => {
                     // A ballista bolt: longer, thicker, with a broad head and fins.
-                    let dir = if px > w / 2.0 { 1.0 } else { -1.0 };
                     draw_line(px - dir * u * 3.2, py, px, py, 6.0, rgb(110, 72, 36));
                     for k in [-1.0, 1.0] {
                         draw_triangle(vec2(px - dir * u * 3.2, py), vec2(px - dir * u * 2.6, py), vec2(px - dir * u * 3.4, py + k * u * 0.45), rgb(200, 190, 170));
@@ -3060,15 +3188,7 @@ impl BattleScreen {
                 }
                 _ => {
                     let el = strike.and_then(|s| self.fight_weapon(s.0)).map(|w| w.element).unwrap_or(Element::Fire);
-                    let (glow, core) = spell_colors(el);
-                    let dir = if px > w / 2.0 { 1.0 } else { -1.0 };
-                    for i in 1..7 {
-                        let tx = px - dir * i as f32 * u * 0.45;
-                        draw_circle(tx, py + (t * 30.0 + i as f32).sin() * u * 0.15, u * (0.5 - i as f32 * 0.06), Color::new(glow.r, glow.g, glow.b, 0.3 - i as f32 * 0.04));
-                    }
-                    let r = u * (0.6 + 0.4 * (t * 20.0).sin().abs());
-                    draw_circle(px, py, r * 1.6, glow);
-                    draw_circle(px, py, r, core);
+                    draw_spell_bolt(el, px, py, dir, t, size);
                 }
             }
         }
@@ -3322,7 +3442,8 @@ impl BattleScreen {
                     if let Some((_, reward)) = crate::logic::campaign::side_quest(self.chapter) {
                         let t = match reward {
                             Reward::Gold(g) => format!("Side quest reward: {} gold", g),
-                            Reward::Item(i) => format!("Side quest reward: {} (sent to the convoy)", i.name()),
+                            Reward::Item(i) if crate::logic::campaign::side_reward_note(self.chapter).is_empty() => format!("Side quest reward: {} (sent to the convoy)", i.name()),
+                            Reward::Item(i) => format!("Side quest reward: {} (in the convoy for New Game+)", i.name()),
                             Reward::Repair => "Side quest reward: weapons restored".to_string(),
                         };
                         y += u * 1.0;
@@ -3499,6 +3620,197 @@ fn input_last_tap() -> Option<Vec2> {
 }
 
 /// Glow and core colours of a spell, by element.
+/// Where Korrath's dragon breath leaves his mouth, for the fight sprite drawn in the
+/// `size` box at (`x`, `y`) (measured on the battle sheets: the normal attack's open-mouth
+/// frame, and the critical's big fireball).
+pub fn breath_mouth(x: f32, y: f32, size: f32, face_left: bool, crit: bool) -> Vec2 {
+    let k = size * 1.25 / 128.0;
+    let (ahead, up) = if crit { (112.0, 130.0) } else { (82.0, 81.0) };
+    let dir = if face_left { -1.0 } else { 1.0 };
+    vec2(x + size / 2.0 + dir * ahead * k, y + size * 0.97 - up * k)
+}
+
+/// A rolling stream of fire from `mouth` toward `to`: `head` (0..1) is how far it has
+/// reached, `tail` (0..1) how far its end has left the mouth (it trails off after the hit).
+/// It widens as it travels, flickers, and sheds embers; a critical is bigger and hotter.
+pub fn draw_breath(mouth: Vec2, to: Vec2, head: f32, tail: f32, t: f32, size: f32, crit: bool) {
+    let scale = if crit { 1.45 } else { 1.0 };
+    let fade = 1.0 - tail;
+    let span = to - mouth;
+    // Blobs close enough to overlap into one continuous flame.
+    let n = ((span.length() / (size * 0.035)).ceil() as usize).clamp(24, 120);
+    let hash = |i: usize, s: u32| ((i as u32).wrapping_mul(2_654_435_761).wrapping_add(s.wrapping_mul(40_503)) % 1000) as f32 / 1000.0;
+    let blobs: Vec<(Vec2, f32)> = (0..n)
+        .filter_map(|i| {
+            let f = i as f32 / (n - 1) as f32;
+            if f > head || f < tail {
+                return None;
+            }
+            // Turbulence: each blob churns up and down and swells at its own pace.
+            let wob = ((t * 22.0 + i as f32 * 0.9).sin() * 0.6 + (hash(i, 1) - 0.5)) * size * 0.07 * f;
+            let flick = 0.8 + 0.35 * (t * 31.0 + hash(i, 2) * 6.3).sin().abs();
+            // Thin at the mouth, billowing toward the target.
+            let r = size * (0.045 + 0.16 * f.sqrt()) * scale * flick;
+            Some((mouth + span * f + vec2(0.0, wob), r))
+        })
+        .collect();
+    // A rolling ball of fire leads the stream until it lands.
+    let front = (tail <= 0.0 && head > 0.05).then(|| {
+        let r = size * 0.2 * scale * (0.9 + 0.15 * (t * 25.0).sin());
+        (mouth + span * head, r)
+    });
+    let layers = [
+        (1.35, Color::new(0.7, 0.1, 0.03, 0.22)),
+        (1.0, Color::new(0.95, 0.3, 0.05, 0.55)),
+        (0.7, Color::new(1.0, 0.55, 0.1, 0.75)),
+        (0.42, Color::new(1.0, 0.82, 0.3, 0.85)),
+        (0.2, Color::new(1.0, 0.97, 0.8, 0.9)),
+    ];
+    for (m, c) in layers {
+        for (p, r) in blobs.iter().chain(front.iter()) {
+            draw_circle(p.x, p.y, r * m, Color::new(c.r, c.g, c.b, c.a * fade));
+        }
+    }
+    // Embers drifting up off the stream.
+    for j in 0..(if crit { 22 } else { 14 }) {
+        let f = tail + (head - tail) * ((j as f32 * 0.618 + t * 0.9).fract());
+        let life = (t * 2.3 + j as f32 * 0.37).fract();
+        let p = mouth + span * f + vec2((hash(j, 3) - 0.5) * size * 0.3, -life * size * 0.35 - size * 0.1 * f);
+        let s = (size * 0.022).max(2.0);
+        draw_rectangle(p.x, p.y, s, s, Color::new(1.0, 0.75, 0.25, 0.85 * fade * (1.0 - life)));
+    }
+}
+
+/// An arrow in flight at (`x`, `y`), pointing along `heading` (radians): an outlined
+/// wooden shaft, a steel head, red-and-white fletching and a faint speed streak.
+pub fn draw_arrow(x: f32, y: f32, heading: f32, size: f32) {
+    let d = vec2(heading.cos(), heading.sin());
+    let n = vec2(-d.y, d.x);
+    let tip = vec2(x, y) + d * size * 0.08;
+    let head_base = vec2(x, y);
+    let tail = head_base - d * size * 0.42;
+    let ink = Color::new(0.12, 0.08, 0.05, 0.95);
+    let w = (size * 0.022).max(2.0);
+    // Speed streak.
+    for i in 1..4 {
+        let o = tail - d * size * 0.07 * i as f32;
+        draw_line(o.x, o.y, (o - d * size * 0.12).x, (o - d * size * 0.12).y, 1.5, Color::new(1.0, 1.0, 1.0, 0.28 - i as f32 * 0.07));
+    }
+    // Shaft with a dark outline.
+    draw_line(tail.x, tail.y, head_base.x, head_base.y, w + 2.0, ink);
+    draw_line(tail.x, tail.y, head_base.x, head_base.y, w, rgb(166, 112, 60));
+    // Fletching: two feathers each side.
+    for (k, c) in [(1.0, rgb(236, 236, 228)), (-1.0, rgb(206, 58, 48))] {
+        let a = tail + d * size * 0.11;
+        let b = tail + n * k * size * 0.045 - d * size * 0.01;
+        draw_triangle(tail, a, b, ink);
+        draw_triangle(tail + d * size * 0.01, a - d * size * 0.01, b + n * -k * size * 0.006, c);
+    }
+    // Steel head, outlined.
+    let hw = size * 0.04;
+    draw_triangle(tip + d * 2.0, head_base + n * (hw + 1.5) - d * 1.5, head_base - n * (hw + 1.5) - d * 1.5, ink);
+    draw_triangle(tip, head_base + n * hw, head_base - n * hw, rgb(214, 220, 232));
+    draw_triangle(tip, head_base + n * hw, head_base, rgb(244, 246, 252));
+}
+
+/// A spell flying at (`x`, `y`) toward `dir` (+1 right, -1 left), drawn per element:
+/// a fire comet, a crackling thunder orb, spinning wind blades, a radiant star of light,
+/// or a swirling dark orb.
+pub fn draw_spell_bolt(el: Element, x: f32, y: f32, dir: f32, t: f32, size: f32) {
+    let c = vec2(x, y);
+    let back = vec2(-dir, 0.0);
+    // The fire comet has its long tail; the others are drawn a little larger to match.
+    let s = if matches!(el, Element::Fire | Element::None) { size } else { size * 1.3 };
+    match el {
+        Element::Thunder => {
+            // Trail of sparks.
+            for i in 1..7 {
+                let p = c + back * s * 0.07 * i as f32 + vec2(0.0, ((t * 40.0 + i as f32 * 2.1).sin()) * s * 0.03);
+                draw_rectangle(p.x, p.y, 3.0, 3.0, Color::new(1.0, 0.95, 0.5, 0.75 - i as f32 * 0.1));
+            }
+            draw_circle(c.x, c.y, s * 0.13, Color::new(1.0, 0.9, 0.2, 0.25));
+            draw_circle(c.x, c.y, s * 0.075, Color::new(1.0, 0.95, 0.45, 0.85));
+            draw_circle(c.x, c.y, s * 0.04, Color::new(1.0, 1.0, 0.92, 1.0));
+            // Jagged arcs crackling around it, changing every few frames.
+            let tick = (t * 14.0) as i32;
+            for k in 0..4 {
+                let mut ang = k as f32 * 1.57 + tick as f32 * 0.9;
+                let mut p0 = c + vec2(ang.cos(), ang.sin()) * s * 0.05;
+                for j in 0..3 {
+                    ang += if (tick + k + j) % 2 == 0 { 0.45 } else { -0.35 };
+                    let r = s * (0.08 + 0.05 * j as f32);
+                    let p1 = c + vec2(ang.cos(), ang.sin()) * r;
+                    draw_line(p0.x, p0.y, p1.x, p1.y, 2.5, Color::new(1.0, 0.98, 0.7, 0.9));
+                    p0 = p1;
+                }
+            }
+        }
+        Element::Wind => {
+            // Three crescent blades spinning around a pale core, with a soft swirl behind.
+            for i in 1..6 {
+                let p = c + back * s * 0.08 * i as f32;
+                draw_circle_lines(p.x, p.y, s * (0.05 + 0.012 * i as f32), 2.0, Color::new(0.75, 1.0, 0.8, 0.4 - i as f32 * 0.06));
+            }
+            draw_circle(c.x, c.y, s * 0.06, Color::new(0.85, 1.0, 0.9, 0.6));
+            for k in 0..3 {
+                let base = t * 14.0 + k as f32 * 2.094;
+                for j in 0..9 {
+                    let a = base + j as f32 * 0.16;
+                    let r = s * 0.12;
+                    let w = s * 0.03 * (1.0 - (j as f32 - 4.0).abs() / 5.0);
+                    let p = c + vec2(a.cos(), a.sin()) * r;
+                    draw_circle(p.x, p.y, w.max(1.0), Color::new(0.55, 1.0, 0.65, 0.9));
+                }
+            }
+        }
+        Element::Light => {
+            // A radiant star: rotating rays, a white-gold glow, and sparkles left behind.
+            for i in 1..6 {
+                let p = c + back * s * 0.09 * i as f32 + vec2(0.0, ((i * 37) % 7) as f32 / 7.0 * s * 0.06 - s * 0.03);
+                let r = (s * 0.02).max(2.0) * (1.0 - i as f32 * 0.12);
+                draw_line(p.x - r, p.y, p.x + r, p.y, 1.5, Color::new(1.0, 1.0, 0.85, 0.7 - i as f32 * 0.1));
+                draw_line(p.x, p.y - r, p.x, p.y + r, 1.5, Color::new(1.0, 1.0, 0.85, 0.7 - i as f32 * 0.1));
+            }
+            draw_circle(c.x, c.y, s * 0.15, Color::new(1.0, 0.95, 0.7, 0.22));
+            for k in 0..8 {
+                let a = t * 3.0 + k as f32 * 0.785;
+                let len = if k % 2 == 0 { s * 0.16 } else { s * 0.1 };
+                let e = c + vec2(a.cos(), a.sin()) * len;
+                draw_line(c.x, c.y, e.x, e.y, 2.5, Color::new(1.0, 0.96, 0.7, 0.85));
+            }
+            draw_circle(c.x, c.y, s * 0.06, Color::new(1.0, 0.98, 0.85, 1.0));
+        }
+        Element::Dark => {
+            // A swirling orb: smoke trailing behind, wisps circling a black-violet core.
+            for i in 1..7 {
+                let p = c + back * s * 0.07 * i as f32 + vec2(0.0, (t * 9.0 + i as f32).sin() * s * 0.025);
+                draw_circle(p.x, p.y, s * (0.07 - 0.007 * i as f32), Color::new(0.3, 0.08, 0.4, 0.45 - i as f32 * 0.06));
+            }
+            draw_circle(c.x, c.y, s * 0.12, Color::new(0.55, 0.2, 0.8, 0.35));
+            draw_circle(c.x, c.y, s * 0.08, Color::new(0.25, 0.05, 0.35, 0.95));
+            draw_circle(c.x, c.y, s * 0.04, Color::new(0.75, 0.45, 1.0, 0.9));
+            for k in 0..5 {
+                let a = -t * 7.0 + k as f32 * 1.257;
+                let p = c + vec2(a.cos(), a.sin() * 0.7) * s * 0.11;
+                draw_circle(p.x, p.y, s * 0.018, Color::new(0.8, 0.5, 1.0, 0.85));
+            }
+        }
+        // Fire (and any other tome): a comet of flame.
+        _ => {
+            let from = c + back * s * 0.45;
+            draw_breath_scaled(from, c, t, s * 0.5);
+            draw_circle(c.x, c.y, s * 0.11, Color::new(1.0, 0.45, 0.08, 0.75));
+            draw_circle(c.x, c.y, s * 0.07, Color::new(1.0, 0.78, 0.25, 0.95));
+            draw_circle(c.x, c.y, s * 0.035, Color::new(1.0, 0.97, 0.8, 1.0));
+        }
+    }
+}
+
+/// A short flame tail from `from` to `to` (the fire bolt's comet tail).
+fn draw_breath_scaled(from: Vec2, to: Vec2, t: f32, size: f32) {
+    draw_breath(from, to, 1.0, 0.0, t, size, false);
+}
+
 fn spell_colors(el: Element) -> (Color, Color) {
     match el {
         Element::Thunder => (Color::new(1.0, 0.9, 0.2, 0.35), rgb(255, 250, 170)),

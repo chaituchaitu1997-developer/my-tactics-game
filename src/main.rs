@@ -64,6 +64,16 @@ async fn main() {
         return;
     }
     #[cfg(not(target_os = "android"))]
+    if let Ok(path) = std::env::var("EMBERFALL_PROJECTILES") {
+        debug_script::render_projectiles(&path).await;
+        return;
+    }
+    #[cfg(not(target_os = "android"))]
+    if let Ok(path) = std::env::var("EMBERFALL_BREATH") {
+        debug_script::render_breath(&path).await;
+        return;
+    }
+    #[cfg(not(target_os = "android"))]
     if let Ok(path) = std::env::var("EMBERFALL_CLASS_MAP") {
         debug_script::render_class_map(&path).await;
         return;

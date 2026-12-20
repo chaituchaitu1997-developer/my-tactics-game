@@ -151,6 +151,7 @@ impl App {
             large_text: self.profile.large_text,
             vibration: self.profile.vibration,
             auto_end: self.profile.auto_end,
+            enemy_range: self.profile.enemy_range,
         });
     }
 
@@ -192,6 +193,12 @@ impl App {
         widgets::new_frame();
         // The Settings panel takes all input while it is open.
         widgets::Input::block(settings::panel_open());
+        // Range: On / Off is switched inside the battle; keep it for the next battles.
+        let range = settings::get().enemy_range;
+        if range != self.profile.enemy_range {
+            self.profile.enemy_range = range;
+            storage::save_profile(&self.profile);
+        }
         // Fight scenes is a setting like the others: the campaign follows it.
         if let Some(c) = self.campaign.as_mut() {
             c.battle_scenes = self.profile.fight_scenes;

@@ -14,11 +14,14 @@ pub struct Settings {
     pub vibration: bool,
     /// End the player phase as soon as every unit has acted.
     pub auto_end: bool,
+    /// Shade every tile an enemy can reach (the battle menu's Range: On / Off), kept
+    /// between battles.
+    pub enemy_range: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { fast: false, skip_enemy_scenes: false, large_text: false, vibration: true, auto_end: true }
+        Settings { fast: false, skip_enemy_scenes: false, large_text: false, vibration: true, auto_end: true, enemy_range: false }
     }
 }
 

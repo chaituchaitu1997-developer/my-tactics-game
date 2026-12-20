@@ -318,3 +318,96 @@ pub async fn render_class_map(path: &str) {
     draw();
     get_screen_data().export_png(path);
 }
+
+/// `EMBERFALL_BREATH=<file.png>`: Korrath's dragon breath at the fight close-up's real
+/// spacing, normal attack (top half) and critical (bottom half), saved as
+/// `<file>_1.png`.. for five moments of the strike, then exits.
+pub async fn render_breath(path: &str) {
+    use crate::logic::unit::{Team, WeaponKind};
+    use crate::ui::sprites::{self, Pose};
+    let w = screen_width();
+    let hh = screen_height() / 2.0;
+    let size = (hh * 0.36).floor();
+    let impact = 0.5 / 1.15;
+    let stem = path.trim_end_matches(".png");
+    for (n, k) in [0.22f32, 0.29, 0.36, 0.43, 0.5].iter().enumerate() {
+        let k = *k;
+        let draw = || {
+            clear_background(Color::from_rgba(70, 100, 70, 255));
+            for row in 0..2 {
+                let crit = row == 1;
+                let gy = row as f32 * hh + hh * 0.78;
+                let base_y = gy - size * 0.92;
+                let (lx, rx) = (w * 0.34 - size, w * 0.66);
+                let pose_p = (k / (impact + 0.25)).min(0.999);
+                let pose = if crit { Pose::Crit(pose_p) } else { Pose::Attack(pose_p) };
+                draw_line(0.0, gy, w, gy, 2.0, Color::from_rgba(40, 60, 40, 255));
+                sprites::draw("class_knight", Team::Enemy, WeaponKind::Lance, Pose::Idle, 0.0, lx, base_y, size, false, false, 1.0);
+                sprites::draw("hero_korrath_dragon", Team::Player, WeaponKind::Dragon, pose, 0.0, rx, base_y, size, true, false, 1.0);
+                let start = (impact + 0.25) / 3.0 - 0.03;
+                let end = impact + 0.14;
+                if k > start && k < end {
+                    let head = ((k - start) / (impact - start)).min(1.0);
+                    let tail = ((k - impact) / (end - impact)).max(0.0);
+                    let mouth = crate::ui::battle_screen::breath_mouth(rx, base_y, size, true, crit);
+                    crate::ui::battle_screen::draw_breath(mouth, vec2(lx + size * 0.5, base_y + size * 0.45), head, tail, 1.0 + k, size, crit);
+                }
+                let label = format!("{} k={:.2}", if crit { "crit" } else { "attack" }, k);
+                draw_text(&label, 10.0, row as f32 * hh + 24.0, 24.0, WHITE);
+            }
+        };
+        for _ in 0..3 {
+            draw();
+            next_frame().await;
+        }
+        draw();
+        get_screen_data().export_png(&format!("{}_{}.png", stem, n + 1));
+        next_frame().await;
+    }
+}
+
+/// `EMBERFALL_PROJECTILES=<file.png>`: every flying shot in the fight close-up (arrow,
+/// then fire, thunder, wind, light and dark bolts), each at three points of its flight.
+pub async fn render_projectiles(path: &str) {
+    use crate::logic::unit::{Element, Team, WeaponKind};
+    use crate::ui::sprites::{self, Pose};
+    use std::f32::consts::PI;
+    let w = screen_width();
+    let rows = 6;
+    let rh = screen_height() / rows as f32;
+    let size = (rh * 0.9).floor();
+    let draw = || {
+        clear_background(Color::from_rgba(96, 150, 200, 255));
+        for row in 0..rows {
+            let gy = row as f32 * rh + rh * 0.95;
+            let base_y = gy - size * 0.92;
+            let (lx, rx) = (w * 0.30 - size, w * 0.70);
+            draw_rectangle(0.0, gy, w, rh * 0.05, Color::from_rgba(80, 130, 60, 255));
+            let (key, weapon) = if row == 0 { ("class_archer", WeaponKind::Bow) } else { ("class_mage", WeaponKind::Magic) };
+            sprites::draw("class_knight", Team::Enemy, WeaponKind::Lance, Pose::Idle, 0.0, lx, base_y, size, false, false, 1.0);
+            sprites::draw(key, Team::Player, weapon, Pose::Idle, 0.0, rx, base_y, size, true, false, 1.0);
+            let from = rx + size * 0.5;
+            let to = lx + size * 0.5;
+            for (i, p) in [0.2f32, 0.5, 0.8].iter().enumerate() {
+                let x = from + (to - from) * p;
+                if row == 0 {
+                    let arc = size * 0.35;
+                    let y = base_y + size * 0.45 - (p * PI).sin() * arc;
+                    let heading = (-(p * PI).cos() * PI * arc).atan2(to - from);
+                    crate::ui::battle_screen::draw_arrow(x, y, heading, size);
+                } else {
+                    let el = [Element::Fire, Element::Thunder, Element::Wind, Element::Light, Element::Dark][row - 1];
+                    crate::ui::battle_screen::draw_spell_bolt(el, x, base_y + size * 0.45, -1.0, 1.0 + i as f32 * 0.37, size);
+                }
+            }
+            let label = ["arrow", "fire", "thunder", "wind", "light", "dark"][row];
+            draw_text(label, 8.0, row as f32 * rh + 20.0, 20.0, WHITE);
+        }
+    };
+    for _ in 0..3 {
+        draw();
+        next_frame().await;
+    }
+    draw();
+    get_screen_data().export_png(path);
+}

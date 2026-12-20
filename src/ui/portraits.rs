@@ -22,6 +22,8 @@ const ART: &[(&str, &[u8])] = art![
     "ren", "korrath", "hilde",
     // Villains
     "varga", "grell", "hask", "oskar", "vorn", "draven", "sken", "thorne", "vex", "corva", "kreth", "sandmaw", "malek", "morvaine", "grimhal", "captain_hrolf", "ushar", "ysolde", "vaelith",
+    // Named lieutenants who speak in the story
+    "sable", "ruk",
     // Ally leaders
     "captain_marta", "khadra",
     // Camp characters
@@ -82,10 +84,22 @@ thread_local! {
     static CLASS_TEX: RefCell<HashMap<(&'static str, u8), Texture2D>> = RefCell::new(HashMap::new());
 }
 
+/// File name for a class: "FalconKnight" -> "falcon_knight".
+fn class_key(class: crate::logic::unit::Class) -> String {
+    let mut k = String::new();
+    for (i, ch) in format!("{:?}", class).chars().enumerate() {
+        if ch.is_ascii_uppercase() && i > 0 {
+            k.push('_');
+        }
+        k.push(ch.to_ascii_lowercase());
+    }
+    k
+}
+
 /// The common face for a generic unit of `class` on `team`, if there is one.
 pub fn class_face(class: crate::logic::unit::Class, team: crate::logic::unit::Team) -> Option<Texture2D> {
     use crate::logic::unit::Team;
-    let key = format!("{:?}", class).to_ascii_lowercase();
+    let key = class_key(class);
     // Soldiers share the Lancer's face and Brigands the Fighter's unless they have their own.
     let fallback = match class {
         crate::logic::unit::Class::Soldier => Some("lancer"),
@@ -117,6 +131,102 @@ pub fn class_face(class: crate::logic::unit::Class, team: crate::logic::unit::Te
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every unit the game can put on a map (army, joiners, enemies in every mode,
+    /// reinforcements, allies, legends, and each player unit after promotion) gets real
+    /// art: its own portrait or its class face, and its own or its class's sprites.
+    #[test]
+    fn every_unit_in_the_game_has_a_face_and_sprites() {
+        use crate::logic::campaign::{chapter, legend_unit, Campaign, Difficulty, CHAPTER_COUNT, LEGENDS};
+        use crate::logic::unit::{Class, Team, Unit};
+        let face = |u: &Unit| {
+            let fallback = match u.class {
+                Class::Soldier => "lancer",
+                Class::Brigand => "fighter",
+                _ => "",
+            };
+            let key = u.name.to_ascii_lowercase().replace(' ', "_");
+            ART.iter().any(|(n, _)| *n == key) || CLASS_ART.iter().any(|(n, _)| *n == class_key(u.class) || *n == fallback)
+        };
+        let sprite = |u: &Unit| super::super::sprites::has(&u.name).is_some() || super::super::sprites::for_class(u.class).is_some();
+        let mut units: Vec<(String, Unit)> = Vec::new();
+        for n in 0..CHAPTER_COUNT {
+            for d in [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard] {
+                for ng in [0, 1] {
+                    let mut c = Campaign::test_start(n, false, d);
+                    c.ng_plus = ng;
+                    let b = c.battle(1);
+                    let s = crate::logic::campaign::setup(n);
+                    let all = b.units.iter().cloned().chain(s.reinforcements.into_iter().map(|(_, u)| u)).chain(s.allies);
+                    for u in all {
+                        units.push((format!("ch{} {:?} ng{}", n + 1, d, ng), u));
+                    }
+                }
+            }
+            for u in chapter(n).joins {
+                units.push((format!("ch{} join", n + 1), u));
+            }
+        }
+        for l in LEGENDS {
+            units.push(("legend".into(), legend_unit(l).unwrap()));
+        }
+        // Player units after promotion.
+        let promoted: Vec<(String, Unit)> = units
+            .iter()
+            .filter(|(_, u)| u.team == Team::Player)
+            .filter_map(|(w, u)| {
+                let mut p = u.clone();
+                p.promote().map(|_| (format!("{} promoted", w), p))
+            })
+            .collect();
+        units.extend(promoted);
+        let mut bad: Vec<String> = units
+            .iter()
+            .filter(|(_, u)| !face(u) || !sprite(u))
+            .map(|(_, u)| format!("{} ({:?}, {:?}) face:{} sprite:{}", u.name, u.class, u.team, face(u), sprite(u)))
+            .collect();
+        bad.sort();
+        bad.dedup();
+        let mut named: Vec<String> = units
+            .iter()
+            .filter(|(_, u)| u.team == Team::Player || u.is_boss)
+            .filter(|(_, u)| !ART.iter().any(|(n, _)| *n == u.name.to_ascii_lowercase().replace(' ', "_")))
+            .map(|(_, u)| format!("{} ({:?} {:?} boss:{})", u.name, u.class, u.team, u.is_boss))
+            .collect();
+        named.sort();
+        named.dedup();
+        println!("heroes/bosses on a class face: {:?}", named);
+        // Every story speaker gets a face: their own portrait, or the class face of the
+        // unit with that name in the chapter (e.g. lieutenants like Sable).
+        let mut mute = Vec::new();
+        for n in 0..CHAPTER_COUNT {
+            let ch = chapter(n);
+            let lines = ch.intro.iter().chain(ch.outro.iter()).chain(ch.talks.iter().flat_map(|(_, t)| t.iter()));
+            for l in lines {
+                if l.speaker.is_empty() || ART.iter().any(|(k, _)| *k == l.speaker.to_ascii_lowercase().replace(' ', "_")) {
+                    continue;
+                }
+                if !units.iter().any(|(w, u)| u.name == l.speaker && w.starts_with(&format!("ch{} ", n + 1)) && face(u)) {
+                    mute.push(format!("ch{} {}", n + 1, l.speaker));
+                }
+            }
+        }
+        mute.dedup();
+        assert!(mute.is_empty(), "speakers with no face: {:?}", mute);
+        println!("checked {} units", units.len());
+        assert!(bad.is_empty(), "units without art:\n{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn two_word_classes_find_their_common_face() {
+        use crate::logic::unit::Class;
+        assert_eq!(class_key(Class::FalconKnight), "falcon_knight");
+        assert_eq!(class_key(Class::PegasusKnight), "pegasus_knight");
+        for (n, _) in CLASS_ART {
+            let found = Class::all().iter().any(|c| class_key(*c) == *n);
+            assert!(found, "class face {} matches no class", n);
+        }
+    }
 
     #[test]
     fn every_portrait_is_a_valid_png_for_a_real_character() {
