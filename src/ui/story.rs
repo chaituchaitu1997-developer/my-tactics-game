@@ -74,7 +74,7 @@ impl StoryScreen {
         let area = Rect::new(0.0, 0.0, w, h);
         dialogue_box(area, u, line.speaker, line.text, look, self.t);
         if input.take().is_some() {
-            let full = (line.text.len() as f32) / 90.0;
+            let full = (super::i18n::tr(line.text).chars().count() as f32) / 90.0;
             if self.t < full {
                 self.t = 100.0; // reveal
             } else {

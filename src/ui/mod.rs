@@ -2,6 +2,7 @@ pub mod ads;
 pub mod audio;
 pub mod font;
 pub mod haptics;
+pub mod i18n;
 pub mod settings;
 pub mod battle_screen;
 pub mod gfx;
@@ -149,6 +150,7 @@ impl App {
 
     /// Pushes the profile's preferences to the drawing/battle code.
     fn apply_settings(&self) {
+        i18n::set(i18n::Lang::from_code(&self.profile.language));
         settings::set(settings::Settings {
             fast: self.profile.fast_moves,
             skip_enemy_scenes: self.profile.skip_enemy_scenes,
@@ -500,7 +502,7 @@ impl App {
         let fresh = settings::take_fresh();
         let mut input = if fresh { widgets::Input::empty() } else { widgets::Input::poll_any() };
         draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.0, 0.05, 0.6));
-        let rows = 9;
+        let rows = 10;
         let pw = (u * 20.0).min(w - u * 2.0);
         let gap = (u * 0.3).floor();
         let title_h = u * 2.6;
@@ -514,6 +516,7 @@ impl App {
         let mut y = r.y + title_h;
         let on_off = |b: bool| if b { "On" } else { "Off" };
         let mut rows_list: Vec<(&str, String)> = vec![
+            ("lang", format!("Language: {}", i18n::Lang::from_code(&self.profile.language).native_name())),
             ("music", format!("Music: {}", on_off(self.profile.music))),
             ("sfx", format!("Sound Effects: {}", on_off(self.profile.sfx))),
             ("speed", format!("Game Speed: {}", if self.profile.fast_moves { "Fast" } else { "Normal" })),
@@ -531,6 +534,7 @@ impl App {
             if button_sized(&mut input, Rect::new(bx, y, bw, bh), label, ButtonStyle::Normal, ts) {
                 changed = true;
                 match *key {
+                    "lang" => self.profile.language = i18n::Lang::from_code(&self.profile.language).next().code().to_string(),
                     "music" => self.profile.music = !self.profile.music,
                     "sfx" => self.profile.sfx = !self.profile.sfx,
                     "speed" => self.profile.fast_moves = !self.profile.fast_moves,
@@ -972,8 +976,9 @@ impl App {
         // button, so the menu reads evenly (settings toggles never change it).
         let ts = fit_size(&["New Game", "New Game+", "Normal Mode", "Permadeath OFF", "Achievements", "Settings", "How to Play", "Load Game"], half, u);
         if let Some(saved) = &self.saved {
+            // Pieces are translated here: the full line's gaps sit side by side.
             let ng = if saved.ng_plus > 0 { format!(" (NG+{})", saved.ng_plus) } else { String::new() };
-            let mid = if saved.suspended.is_some() { " (in battle)" } else { "" };
+            let mid = if saved.suspended.is_some() { i18n::tr(" (in battle)").into_owned() } else { String::new() };
             let label = format!("Continue - Chapter {}{}{}", saved.chapter + 1, mid, ng);
             if button_sized(&mut input, Rect::new(bx, y, full, bh), &label, ButtonStyle::Primary, ts) {
                 let mut c = saved.clone();
@@ -1026,12 +1031,14 @@ impl App {
             Difficulty::Hard => "Hard: tougher, deadlier foes.",
         };
         let pd = if self.permadeath { " Fallen allies are lost forever." } else { " Fallen allies return." };
-        let hint = format!("{}{}", note, pd);
+        // Two sentences joined: each is translated on its own.
+        let join = |n: &str, p: &str| format!("{}{}", i18n::tr(n), i18n::tr(p));
+        let hint = join(note, pd);
         // One box size for every setting (the longest description decides), so switching
         // Easy / Normal / Hard or Permadeath never makes the box jump.
         let hw = ["Easy: weaker foes.", "Normal: the intended challenge.", "Hard: tougher, deadlier foes."]
             .iter()
-            .flat_map(|n| [" Fallen allies are lost forever.", " Fallen allies return."].map(|p| text_w(&format!("{}{}", n, p), u * 0.65)))
+            .flat_map(|n| [" Fallen allies are lost forever.", " Fallen allies return."].map(|p| text_w(&join(n, p), u * 0.65)))
             .fold(0.0f32, f32::max)
             + u * 1.6;
         draw_rectangle(cx - hw / 2.0, y + u * 0.05, hw, u * 1.0, Color::new(0.05, 0.03, 0.1, 0.7));

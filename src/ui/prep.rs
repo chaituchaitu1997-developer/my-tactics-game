@@ -237,7 +237,7 @@ impl PrepScreen {
             draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.0, 0.0, 0.5));
             dialogue_box(Rect::new(0.0, 0.0, w, h), u, line.speaker, line.text, look, *t);
             if input.take().is_some() {
-                if *t < line.text.len() as f32 / 90.0 {
+                if *t < super::i18n::tr(line.text).chars().count() as f32 / 90.0 {
                     *t = 100.0;
                 } else {
                     *idx += 1;
@@ -756,7 +756,7 @@ impl PrepScreen {
                 break;
             }
             let new = !c.talks_seen.iter().any(|s| s == t.id);
-            let label = format!("{}{}  -  {} & {}", if new { "NEW  " } else { "" }, t.title, t.a, t.b);
+            let label = format!("{}{}  -  {} & {}", if new { super::i18n::tr("NEW  ") } else { "".into() }, super::i18n::tr(t.title), t.a, t.b);
             if button(input, r, &label, if new { ButtonStyle::Primary } else { ButtonStyle::Normal }, u * 0.85) {
                 chosen = Some(k);
             }
@@ -972,7 +972,7 @@ impl PrepScreen {
             let r = Rect::new(area.x + col as f32 * (bw + u * 0.5), area.y + u * 2.4 + row as f32 * (bh + u * 0.25), bw, bh);
             let style = if i == self.unit { ButtonStyle::Primary } else { ButtonStyle::Normal };
             let bench = !deployed.contains(&i) && !unit.is_legend();
-            let tag = if unit.is_legend() { " Legend" } else { "" };
+            let tag = if unit.is_legend() { super::i18n::tr(" Legend").into_owned() } else { String::new() };
             if button(input, r, &format!("{} Lv{}{}", unit.name, unit.level, tag), style, u * 0.8) {
                 self.unit = i;
                 self.item = None;
@@ -1007,7 +1007,7 @@ impl PrepScreen {
         for (i, it) in items.iter().enumerate() {
             let r = Rect::new(x, y, w, ih);
             let style = if self.item == Some(i) { ButtonStyle::Primary } else { ButtonStyle::Normal };
-            let usable = if c.army[self.unit].can_use(it.id) { "" } else { " (can't use)" };
+            let usable = if c.army[self.unit].can_use(it.id) { "".into() } else { super::i18n::tr(" (can't use)") };
             let label = format!("{}{}{}", if eq == Some(i) { "* " } else { "" }, it.label(), usable);
             if button(input, r, &label, style, u * 0.8) {
                 self.item = if self.item == Some(i) { None } else { Some(i) };

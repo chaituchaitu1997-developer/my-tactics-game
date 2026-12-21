@@ -35,6 +35,10 @@ pub const ACHIEVEMENTS: [Achievement; 16] = [
     a("ngplus", "Once More, With Feeling", "Finish a New Game+ campaign."),
 ];
 
+fn english() -> String {
+    "en".to_string()
+}
+
 fn yes() -> bool {
     true
 }
@@ -91,11 +95,14 @@ pub struct Profile {
     /// Tips (tutorial steps and camp tips) already shown; none is ever shown twice.
     #[serde(default)]
     pub tips_seen: Vec<String>,
+    /// Game language code ("en", "es"); see ui::i18n.
+    #[serde(default = "english")]
+    pub language: String,
 }
 
 impl Default for Profile {
     fn default() -> Self {
-        Profile { music: true, sfx: true, unlocked: Vec::new(), arena_wins: 0, chests: 0, steals: 0, skirmish_wins: 0, promotions: 0, max_forge: 0, completed: None, fast_moves: false, skip_enemy_scenes: false, large_text: false, vibration: true, auto_end: true, enemy_range: false, fight_scenes: true, tutorial_done: false, tips_seen: Vec::new(), legends_owned: Vec::new(), remove_ads: false }
+        Profile { music: true, sfx: true, unlocked: Vec::new(), arena_wins: 0, chests: 0, steals: 0, skirmish_wins: 0, promotions: 0, max_forge: 0, completed: None, fast_moves: false, skip_enemy_scenes: false, large_text: false, vibration: true, auto_end: true, enemy_range: false, fight_scenes: true, tutorial_done: false, tips_seen: Vec::new(), legends_owned: Vec::new(), remove_ads: false, language: english() }
     }
 }
 

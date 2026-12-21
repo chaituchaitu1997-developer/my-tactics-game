@@ -102,7 +102,7 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 - [x] Sable + Ruk portraits installed (19 Dec), in web builds 19 Dec 00:22 (not APK)
 - [x] New young Aldous portrait to match the generic Bishop sprite (19 Dec, "Pixel Art Cleric with Golden Staff.png"); 3 story lines no longer call him old (Ch 8 narration, support talk, bio). In web builds 19 Dec 00:22 (not APK)
 - [x] 19 Dec wrap-up: web builds 00:22 have all 19 Dec work; APK 18 does not (next APK 19). Handover section 6 updated (start-here summary)
-- [ ] **Open task: female versions of class sprites** (listed 19 Dec). Only Cleric, Pegasus Knight and Falcon Knight sprites are female today; female characters in other classes show a male sprite. One female sheet per class, team-recoloured like the others; each female character uses her class's female version automatically (also after promotion). Code DONE 20 Dec: `sprites::FEMALE` name list + `sprites::for_unit` picks `class_<x>_f` when it exists (else the common sheet); a new female sheet only needs its folder + one `sprite_set!` line. Prompts: `docs/PROMPTS_FEMALE_CLASSES.md` (female twin of the male sheet, reference `docs/refs/male_<class>_ref.png`). Status 20 Dec end of day: 8 female sets in (Lancer, Halberdier, Archer, Sniper, Mage, Sage, Mercenary, Hero); left: Hero axe stance (prompt 8c), one sheet the owner wants regenerated (ask which), Knight/General/Paladin undecided. Not in any build yet.
+- [ ] **Open task: female versions of class sprites** (listed 19 Dec). Only Cleric, Pegasus Knight and Falcon Knight sprites are female today; female characters in other classes show a male sprite. One female sheet per class, team-recoloured like the others; each female character uses her class's female version automatically (also after promotion). Code DONE 20 Dec: `sprites::FEMALE` name list + `sprites::for_unit` picks `class_<x>_f` when it exists (else the common sheet); a new female sheet only needs its folder + one `sprite_set!` line. Prompts: `docs/PROMPTS_FEMALE_CLASSES.md` (female twin of the male sheet, reference `docs/refs/male_<class>_ref.png`). Status 20 Dec end of day: 8 female sets in (Lancer, Halberdier, Archer, Sniper, Mage, Sage, Mercenary, Hero); left: Hero axe stance (prompt 8c), one sheet the owner wants regenerated (ask which), Knight/General/Paladin undecided. In the web builds of 20 Dec 14:51 (not APK).
   - Noticeable (heroes, face visible):
     - [x] Lancer: Brenna, Maeve (20 Dec, `class_lancer_f`)
     - [x] Halberdier (20 Dec, full set: main + sword attacks + sword stance): Brenna, Maeve (promoted)
@@ -146,7 +146,13 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 - [ ] Optional: crash reports and analytics (opt-in)
 
 ## 6. Reach
-- [ ] Translations (all text is in a few source files)
+- [ ] Translations
+  - [x] Step 1 (20 Dec): Language setting (top of Settings), font with accented letters (á é í ó ú ñ ü ç, capitals, ¡ ¿), Spanish for menus, camp, battle, arena, saves, ads and achievements (`assets/lang/es.txt`). In web + APK 19 (21 Dec)
+  - [x] Step 2 (20 Dec): Spanish for story, camp talks, supports, bios, endings, last words, chapter titles and goals, class / item / skill names and descriptions (test `the_whole_story_is_in_spanish` checks every line). In web + APK 19 (21 Dec)
+  - [x] Step 3 (20-21 Dec): Portuguese (Brazil), French, German, Italian, the whole game each (`assets/lang/pt|fr|de|it.txt`). Font gained ß, œ, Œ. Test `the_whole_story_is_in_every_language` checks every story line in every language. In web + APK 19 (21 Dec)
+  - [ ] Native-speaker check of all five translations before release (machine-quality drafts by Claude)
+  - [ ] Long-text check on small phones: German and French run longest (title, Settings checked on desktop; shop / status / forecast not yet)
+  - [ ] Other alphabets (Russian, Japanese, Chinese) need a second font. Owner said NO Hindi (21 Dec)
 - [ ] Accessibility: colourblind team markers (shapes as well as colours), text speed
 
 ## Added 28 Nov 2026 (evening)

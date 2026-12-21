@@ -1721,7 +1721,7 @@ impl BattleScreen {
                 crate::logic::campaign::GoalState::Open => "",
             };
             let short = l.text.split(" (reward").next().unwrap_or(&l.text).to_string();
-            (format!("Side: {}: {}{}", short, l.progress, mark), l.state)
+            (format!("Side: {}: {}{}", short, l.progress, super::i18n::tr(mark)), l.state)
         });
         let widest = line3.as_ref().map_or(0.0, |(t, _)| text_w(t, u * 0.62));
         let cw = (text_w(&line2, u * 0.75).max(text_w("Turn 00  Player Phase", u * 0.85)).max(widest) + u * 2.6).min(w * 0.55);
@@ -2007,7 +2007,7 @@ impl BattleScreen {
                         if let Some(i) = self.steal_item(*unit, *t) {
                             let tu = &self.b.units[*t];
                             let held = tu.weapon_index() == Some(i);
-                            let name = format!("{}{}", tu.items[i].name(), if held { " (in hand)" } else { "" });
+                            let name = format!("{}{}", tu.items[i].name(), if held { super::i18n::tr(" (in hand)") } else { "".into() });
                             text_centered(&name, inner.x + inner.w / 2.0, y + u * 1.5, u * 1.0, GOOD);
                             text_centered(&format!("from {}", tu.name), inner.x + inner.w / 2.0, y + u * 2.6, u * 0.75, DIM);
                             let ch = self.b.steal_chance(*unit, *t, i);
@@ -3621,15 +3621,16 @@ pub fn dialogue_box(area: Rect, u: f32, speaker: &str, body: &str, look: Option<
     let size = u * 1.0;
     let lines = wrap(body, r.w - u * 2.8, size);
     // Typewriter reveal.
-    let total: usize = lines.iter().map(|l| l.len()).sum();
+    // `wrap` has already translated the lines; the part shown is drawn as is.
+    let total: usize = lines.iter().map(|l| l.chars().count()).sum();
     let mut shown = ((t * 90.0) as usize).min(total);
     for line in lines {
         if shown == 0 {
             break;
         }
-        let n = line.len().min(shown);
+        let n = line.chars().count().min(shown);
         let part: String = line.chars().take(n).collect();
-        text(&part, tx, y, size, INK);
+        text_raw(&part, tx, y, size, INK);
         shown -= n;
         y += size * 1.3;
     }

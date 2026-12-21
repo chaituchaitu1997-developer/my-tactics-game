@@ -489,6 +489,7 @@ The game saves on its own, and on Android it resumes a battle exactly where you 
 
 | Setting | Options |
 | --- | --- |
+| Language | English, Español, Português (Brazil), Français, Deutsch, Italiano. Switches at once and is remembered. The whole game is translated: menus, battle, story, camp talks, supports, endings and class / item / skill names (character and place names stay as they are) |
 | Music / Sound Effects | On, Off |
 | Game Speed | Normal, Fast (about 1.8x) |
 | Enemy Fight Scenes | On, Off (skip close-ups on the enemy's turn) |

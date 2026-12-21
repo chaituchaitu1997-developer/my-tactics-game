@@ -374,10 +374,16 @@ pub fn frame(r: Rect) {
 }
 
 pub fn text(s: &str, x: f32, y: f32, size: f32, c: Color) {
+    text_raw(&super::i18n::tr(s), x, y, size, c);
+}
+
+/// `text` without the language lookup (for text already translated, like the story's
+/// part-revealed lines).
+pub fn text_raw(s: &str, x: f32, y: f32, size: f32, c: Color) {
     // One-pixel drop shadow for readability on top of the map.
     let k = super::font::scale(size);
-    super::font::draw(s, x + k, y + k, size, Color::new(0.0, 0.0, 0.0, 0.65 * c.a));
-    super::font::draw(s, x, y, size, c);
+    super::font::draw_raw(s, x + k, y + k, size, Color::new(0.0, 0.0, 0.0, 0.65 * c.a));
+    super::font::draw_raw(s, x, y, size, c);
 }
 
 /// Text with a thick dark outline, readable on any background.
@@ -567,7 +573,9 @@ impl ButtonColumn {
 }
 
 /// Greedy word wrap to `max_w` pixels.
+/// The text is translated first, so lines break where the player's language needs them.
 pub fn wrap(s: &str, max_w: f32, size: f32) -> Vec<String> {
+    let s = super::i18n::tr(s);
     let mut lines = Vec::new();
     let mut cur = String::new();
     for word in s.split_whitespace() {
