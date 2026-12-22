@@ -78,6 +78,17 @@ const CLASS_ART: &[(&str, &[u8])] = &[
     ("rogue", include_bytes!("../../assets/portraits/class/rogue.png")),
     ("warlord", include_bytes!("../../assets/portraits/class/warlord.png")),
     ("sorcerer", include_bytes!("../../assets/portraits/class/sorcerer.png")),
+    // Female faces for generic soldiers drawn with a female class sprite (22 Dec).
+    ("lancer_f", include_bytes!("../../assets/portraits/class/lancer_f.png")),
+    ("halberdier_f", include_bytes!("../../assets/portraits/class/halberdier_f.png")),
+    ("archer_f", include_bytes!("../../assets/portraits/class/archer_f.png")),
+    ("sniper_f", include_bytes!("../../assets/portraits/class/sniper_f.png")),
+    ("mage_f", include_bytes!("../../assets/portraits/class/mage_f.png")),
+    ("sage_f", include_bytes!("../../assets/portraits/class/sage_f.png")),
+    ("bishop_f", include_bytes!("../../assets/portraits/class/bishop_f.png")),
+    ("hero_f", include_bytes!("../../assets/portraits/class/hero_f.png")),
+    ("mercenary_f", include_bytes!("../../assets/portraits/class/mercenary_f.png")),
+    ("paladin_f", include_bytes!("../../assets/portraits/class/paladin_f.png")),
 ];
 
 thread_local! {
@@ -96,10 +107,13 @@ fn class_key(class: crate::logic::unit::Class) -> String {
     k
 }
 
-/// The common face for a generic unit of `class` on `team`, if there is one.
-pub fn class_face(class: crate::logic::unit::Class, team: crate::logic::unit::Team) -> Option<Texture2D> {
+/// The common face for a generic unit of `class` on `team`, if there is one. `female`
+/// (a soldier drawn with the class's female sprite) prefers `<class>_f.png` when it exists.
+pub fn class_face(class: crate::logic::unit::Class, team: crate::logic::unit::Team, female: bool) -> Option<Texture2D> {
     use crate::logic::unit::Team;
-    let key = class_key(class);
+    let male = class_key(class);
+    let female_key = format!("{}_f", male);
+    let key = if female && CLASS_ART.iter().any(|(n, _)| *n == female_key) { female_key } else { male };
     // Soldiers share the Lancer's face and Brigands the Fighter's unless they have their own.
     let fallback = match class {
         crate::logic::unit::Class::Soldier => Some("lancer"),
@@ -135,6 +149,18 @@ mod tests {
     /// Every unit the game can put on a map (army, joiners, enemies in every mode,
     /// reinforcements, allies, legends, and each player unit after promotion) gets real
     /// art: its own portrait or its class face, and its own or its class's sprites.
+    #[test]
+    fn every_female_class_sprite_has_a_female_face() {
+        use crate::logic::unit::Class;
+        for c in Class::all().iter().copied() {
+            // Clerics and fliers are female in the base art already.
+            if crate::ui::sprites::female_for_class(c).is_some() && !matches!(c, Class::Cleric | Class::PegasusKnight | Class::FalconKnight) {
+                let key = format!("{}_f", class_key(c));
+                assert!(CLASS_ART.iter().any(|(n, _)| *n == key), "no face {}", key);
+            }
+        }
+    }
+
     #[test]
     fn every_unit_in_the_game_has_a_face_and_sprites() {
         use crate::logic::campaign::{chapter, legend_unit, Campaign, Difficulty, CHAPTER_COUNT, LEGENDS};
@@ -223,7 +249,8 @@ mod tests {
         assert_eq!(class_key(Class::FalconKnight), "falcon_knight");
         assert_eq!(class_key(Class::PegasusKnight), "pegasus_knight");
         for (n, _) in CLASS_ART {
-            let found = Class::all().iter().any(|c| class_key(*c) == *n);
+            let base = n.strip_suffix("_f").unwrap_or(n);
+            let found = Class::all().iter().any(|c| class_key(*c) == base);
             assert!(found, "class face {} matches no class", n);
         }
     }

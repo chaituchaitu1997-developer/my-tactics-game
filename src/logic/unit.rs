@@ -379,6 +379,18 @@ pub enum AiMode {
     Stationary,
 }
 
+/// A well-mixed number from a unit's name, starting tile and level (never 0).
+fn look_seed(name: &str, pos: Pos, level: i32) -> u32 {
+    let mut h: u32 = 2166136261;
+    for b in name.bytes().chain(pos.x.to_le_bytes()).chain(pos.y.to_le_bytes()).chain(level.to_le_bytes()) {
+        h = (h ^ b as u32).wrapping_mul(16777619);
+    }
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2c1b3c6d);
+    h ^= h >> 12;
+    h.max(1)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Unit {
     pub name: String,
@@ -423,6 +435,11 @@ pub struct Unit {
     /// can't fire after moving).
     #[serde(default)]
     pub phase_start: Option<Pos>,
+    /// Fixed at creation from name, starting tile and level: picks the look of generic
+    /// soldiers (e.g. male or female) so it never changes between turns or loads.
+    /// 0 in saves from before 22 Dec (drawn as before).
+    #[serde(default)]
+    pub look: u32,
     pub talk: bool,
     /// Has acted this phase.
     pub done: bool,
@@ -510,6 +527,7 @@ impl Unit {
             dragon_turns: 0,
             transformed: false,
             phase_start: None,
+            look: look_seed(name, pos, level),
         }
     }
 
@@ -988,6 +1006,18 @@ pub mod tests {
         assert!(u.class.can_wield(WeaponKind::Lance));
         assert_eq!(u.effective_level(), 11);
         assert!(u.promote().is_none(), "can't promote twice");
+    }
+
+    #[test]
+    fn soldiers_with_one_name_get_their_own_fixed_look() {
+        let a = Unit::generic("Brigand", Class::Brigand, Team::Enemy, 3, &[], Pos::new(4, 5));
+        let b = Unit::generic("Brigand", Class::Brigand, Team::Enemy, 3, &[], Pos::new(5, 5));
+        assert_ne!(a.look, b.look);
+        let again = Unit::generic("Brigand", Class::Brigand, Team::Enemy, 3, &[], Pos::new(4, 5));
+        assert_eq!(a.look, again.look);
+        // Roughly a third of a large group is drawn female (look % 3 == 1).
+        let women = (0..300).filter(|i| Unit::generic("Soldier", Class::Lancer, Team::Enemy, 5, &[], Pos::new(i % 20, i / 20)).look % 3 == 1).count();
+        assert!((70..130).contains(&women), "{}", women);
     }
 
     #[test]

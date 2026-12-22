@@ -401,10 +401,15 @@ thread_local! {
     static BANK: RefCell<Bank> = RefCell::new(Bank::default());
 }
 
-/// Synthesises and loads every sound. Call once at startup.
+/// Synthesises and loads every sound, showing the loading screen as it goes. Call once
+/// at startup.
 pub async fn init(music_on: bool, sfx_on: bool) {
+    const TRACKS: [Track; 9] = [Track::Title, Track::Story, Track::Player, Track::Enemy, Track::Boss, Track::Victory, Track::Sands, Track::Frost, Track::Cinders];
+    const EFFECTS: [Sfx; 12] = [Sfx::Select, Sfx::Back, Sfx::Hit, Sfx::Crit, Sfx::Miss, Sfx::Heal, Sfx::LevelUp, Sfx::Death, Sfx::Chest, Sfx::Door, Sfx::Steal, Sfx::Achievement];
+    let total = (TRACKS.len() + MUSIC_INTROS.len() + EFFECTS.len()) as f32;
+    let mut done = 0.0;
     let mut tracks = HashMap::new();
-    for t in [Track::Title, Track::Story, Track::Player, Track::Enemy, Track::Boss, Track::Victory, Track::Sands, Track::Frost, Track::Cinders] {
+    for t in TRACKS {
         let loaded = match MUSIC_FILES.iter().find(|(k, _)| *k == t) {
             Some((_, bytes)) => load_sound_from_bytes(bytes).await,
             None => load_sound_from_bytes(&render(&track(t))).await,
@@ -412,22 +417,31 @@ pub async fn init(music_on: bool, sfx_on: bool) {
         if let Ok(s) = loaded {
             tracks.insert(t, s);
         }
+        done += 1.0;
+        super::loading::frame(done / total).await;
     }
     let mut intros = HashMap::new();
     for (t, bytes, len) in MUSIC_INTROS {
         if let Ok(s) = load_sound_from_bytes(bytes).await {
             intros.insert(*t, (s, *len));
         }
+        done += 1.0;
+        super::loading::frame(done / total).await;
     }
     let from_file = MUSIC_FILES.iter().map(|(t, _)| *t).collect();
     let mut sfx = HashMap::new();
-    for e in [Sfx::Select, Sfx::Back, Sfx::Hit, Sfx::Crit, Sfx::Miss, Sfx::Heal, Sfx::LevelUp, Sfx::Death, Sfx::Chest, Sfx::Door, Sfx::Steal, Sfx::Achievement] {
+    for e in EFFECTS {
         let loaded = match SFX_FILES.iter().find(|(k, _)| *k == e) {
             Some((_, bytes)) => load_sound_from_bytes(bytes).await,
             None => load_sound_from_bytes(&effect(e)).await,
         };
         if let Ok(s) = loaded {
             sfx.insert(e, s);
+        }
+        done += 1.0;
+        // Effects load fast: a frame every few keeps the bar moving without slowing it.
+        if (done as usize).is_multiple_of(4) {
+            super::loading::frame(done / total).await;
         }
     }
     BANK.with(|b| {

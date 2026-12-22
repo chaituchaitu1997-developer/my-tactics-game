@@ -102,7 +102,7 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 - [x] Sable + Ruk portraits installed (19 Dec), in web builds 19 Dec 00:22 (not APK)
 - [x] New young Aldous portrait to match the generic Bishop sprite (19 Dec, "Pixel Art Cleric with Golden Staff.png"); 3 story lines no longer call him old (Ch 8 narration, support talk, bio). In web builds 19 Dec 00:22 (not APK)
 - [x] 19 Dec wrap-up: web builds 00:22 have all 19 Dec work; APK 18 does not (next APK 19). Handover section 6 updated (start-here summary)
-- [ ] **Open task: female versions of class sprites** (listed 19 Dec). Only Cleric, Pegasus Knight and Falcon Knight sprites are female today; female characters in other classes show a male sprite. One female sheet per class, team-recoloured like the others; each female character uses her class's female version automatically (also after promotion). Code DONE 20 Dec: `sprites::FEMALE` name list + `sprites::for_unit` picks `class_<x>_f` when it exists (else the common sheet); a new female sheet only needs its folder + one `sprite_set!` line. Prompts: `docs/PROMPTS_FEMALE_CLASSES.md` (female twin of the male sheet, reference `docs/refs/male_<class>_ref.png`). Status 20 Dec end of day: 8 female sets in (Lancer, Halberdier, Archer, Sniper, Mage, Sage, Mercenary, Hero); left: Hero axe stance (prompt 8c), one sheet the owner wants regenerated (ask which), Knight/General/Paladin undecided. In the web builds of 20 Dec 14:51 (not APK).
+- [x] **Female versions of class sprites** (listed 19 Dec; CLOSED 22 Dec: 10 female sets incl. Paladin + Bishop, all in APK 20; owner: Knight/General skipped, closed helmets). Only Cleric, Pegasus Knight and Falcon Knight sprites are female today; female characters in other classes show a male sprite. One female sheet per class, team-recoloured like the others; each female character uses her class's female version automatically (also after promotion). Code DONE 20 Dec: `sprites::FEMALE` name list + `sprites::for_unit` picks `class_<x>_f` when it exists (else the common sheet); a new female sheet only needs its folder + one `sprite_set!` line. Prompts: `docs/PROMPTS_FEMALE_CLASSES.md` (female twin of the male sheet, reference `docs/refs/male_<class>_ref.png`). Status 20 Dec end of day: 8 female sets in (Lancer, Halberdier, Archer, Sniper, Mage, Sage, Mercenary, Hero); left: Knight/General/Paladin undecided (22 Dec: Paladin done, Knight/General skipped). In the web builds of 20 Dec 14:51 and APK 19. 21 Dec: the whole female Hero set replaced by the owner's new sheets, incl. her own axe stance (web 21 Dec 21:51, not APK). 21 Dec night: Hero axe stance re-cut in wider 176-px frames (the axe head was cut off); Female Bishop added (`class_bishop_f`, the owner's old 10 Dec sheet) for promoted Liese / Wren. Not in any build yet.
   - Noticeable (heroes, face visible):
     - [x] Lancer: Brenna, Maeve (20 Dec, `class_lancer_f`)
     - [x] Halberdier (20 Dec, full set: main + sword attacks + sword stance): Brenna, Maeve (promoted)
@@ -110,20 +110,22 @@ Priority order. Nothing here is started yet; pick items and they move into the s
     - [x] Sniper: Tamsin (promoted) (20 Dec, `class_sniper_f`)
     - [x] Mage: Ilse (20 Dec, `class_mage_f`; also Seren, Corva)
     - [x] Sage: Ilse (promoted), Seren, Corva (enemy boss, Ch 11) (20 Dec, `class_sage_f`)
-    - [ ] Bishop: Liese, Wren (promoted)
-    - [x] Hero: Rhea (20 Dec, `class_hero_f` main sheet + axe attacks; axe stance still to make, male one borrowed)
+    - [x] Bishop: Liese, Wren (promoted) - 21 Dec, `class_bishop_f`
+    - [x] Hero: Rhea (20 Dec; whole set replaced 21 Dec: main sheet, axe attacks and her own axe stance)
   - Optional:
     - [x] Mercenary: Sable (enemy, Ch 3 only) (20 Dec, `class_mercenary_f`)
-    - [ ] Paladin: Khadra (ally, Ch 14-15; helmet partly hides the face)
+    - [x] Paladin: Khadra (ally, Ch 14-15) - 22 Dec, `class_paladin_f` (lance set only; Khadra uses lances)
   - No change needed: Sera, Captain Marta, Ysolde (Knight/General: closed helmets); Liese, Wren (Cleric), Skye, Nadira (Pegasus/Falcon) already female
+  - [x] Generic soldiers (owner 22 Dec: "yes" to random male/female): about 1 in 3 generic units of a class with a female sheet is drawn female. New `Unit.look` (hash of name + start tile + level, saved, `#[serde(default)]`; old saves = 0 = male); `UnitLook::of` uses `sprites::female_for_class` when the name is not a named character. Female class faces installed 22 Dec (`assets/portraits/class/<class>_f.png`, 10 classes), shown for women drawn with a female class sprite
 - [ ] Play the Seize chapters (4, 8, 15, 20) to the end by hand; the auto-player can't finish them
 - [ ] Casual mode: fallen units return after the battle (beside Easy / Normal / Hard)
 
 ## 2. Phone polish
-- [ ] Battery saving: redraw less often when nothing is moving (now always 60 fps)
+- [x] Loading screen (22 Dec): title painting + logo, gold progress bar and "Loading..." (all 8 languages) while music and sounds load; replaces the plain "composing music" text (`ui/loading.rs`; desktop check `EMBERFALL_LOADING_SHOT=<png>`). Not in any build yet
+- [x] Battery saving (22 Dec): after 2 s with no touch while nothing animates (no combat, moves, enemy phase, effects; not the ending), frames are stretched to 30 fps; any touch or animation restores 60 at once (`clock::pace`, `App::calm`, `BattleScreen::calm`). Android + desktop; not web. Not in any build yet
 - [x] Pause menu in battle (20 Dec): the player-phase Menu already had Range / Objectives / Save / Load / Settings; 'Back to Title' renamed **Save & Quit**; new enemy-phase **Pause** (Resume / Settings; no quitting mid enemy phase, so its turn can't be replayed)
-- [ ] Bigger touch targets in the action menu; optional "confirm move" step
-- [ ] Limited undo, e.g. 3 per chapter (earlier declined; reconsider for mis-taps)
+- [x] Bigger touch targets in the action menu; optional "confirm move" step (22 Dec: action-menu rows 2.4 units tall, shrink only if the list would not fit; Settings > Confirm Move, Off by default: first tap marks the tile and shows the path, second tap moves)
+- [x] Limited undo (22 Dec, owner asked): "Undo (N left)" under Range / Menu after a unit acts; 3 per battle (`Battle.undos_used`, `UNDOS_PER_BATTLE`), last action only, own phase only, dice restored (no re-rolls), not in the arena
 
 ## 3. Art and feel
 - [x] App icon (10 Dec): Kael with sword and flames ("Pixel Hero with Flaming Sword.png") - res/mipmap-*/ic_launcher.png, assets/icon-512.png (Play Store), assets/icon-1024.png (source)
@@ -141,7 +143,8 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 ## 5. Google Play release
 - [ ] App Bundle (.aab) build: Play doesn't accept APKs; needs a conversion step
 - [ ] Release signing key (keep it safe forever; the debug key can't publish)
-- [ ] Play Console account ($25 once), store listing, screenshots, feature graphic
+- [ ] Play Console account ($25 once), store listing
+  - [x] 21 Dec: screenshots (8, clean + captioned), feature graphic 1024x500, website banner, 55 s trailer (Act I only) in `~/Downloads/Emberfall marketing/`. Trailer needs a YouTube upload for the Play listing
 - [ ] Privacy policy (the game collects no data)
 - [ ] Optional: crash reports and analytics (opt-in)
 
@@ -150,10 +153,11 @@ Priority order. Nothing here is started yet; pick items and they move into the s
   - [x] Step 1 (20 Dec): Language setting (top of Settings), font with accented letters (á é í ó ú ñ ü ç, capitals, ¡ ¿), Spanish for menus, camp, battle, arena, saves, ads and achievements (`assets/lang/es.txt`). In web + APK 19 (21 Dec)
   - [x] Step 2 (20 Dec): Spanish for story, camp talks, supports, bios, endings, last words, chapter titles and goals, class / item / skill names and descriptions (test `the_whole_story_is_in_spanish` checks every line). In web + APK 19 (21 Dec)
   - [x] Step 3 (20-21 Dec): Portuguese (Brazil), French, German, Italian, the whole game each (`assets/lang/pt|fr|de|it.txt`). Font gained ß, œ, Œ. Test `the_whole_story_is_in_every_language` checks every story line in every language. In web + APK 19 (21 Dec)
-  - [ ] Native-speaker check of all five translations before release (machine-quality drafts by Claude)
-  - [ ] Long-text check on small phones: German and French run longest (title, Settings checked on desktop; shop / status / forecast not yet)
-  - [ ] Other alphabets (Russian, Japanese, Chinese) need a second font. Owner said NO Hindi (21 Dec)
-- [ ] Accessibility: colourblind team markers (shapes as well as colours), text speed
+  - [x] 21 Dec: Language row opens a list of all languages (own names, current one framed in gold) instead of cycling on each tap (owner: cycling was hard to understand). In web 21 Dec 21:51, not APK
+  - [-] Native-speaker check of all eight translations before release (machine-quality drafts by Claude) - owner 22 Dec: not required
+  - [x] Long-text check (desktop, 22 Dec; a phone look is still welcome): German and French run longest. Battle part done too: unit-pick hint (shrinks to fit), Status tab "Skills & Class" (shrink fix: new `widgets::shrink_to` measures again, the pixel font steps), bio clear of the frame, battle forecast + heal preview pieces now shrink to their columns (forecast checked in code only: script taps in battle were unreliable). 22 Dec desktop check of camp, Shop, Army, Forge, Arena, Recruit in de/fr/ru: fixed the half-English scout report (translator now prefers a pattern whose gaps all translate), untranslated Permadeath line, shop Atk/Hit/Crit comparison, equipped item names ("* Oathblade"), arena text overflow (dialogue text now shrinks to fit), Russian gold sign (З looked like 3; now G), Russian HP (ОЗ read as 03; now HP), Russian д glyph (read as a). Battle forecast + status in battle not yet checked
+  - [x] 21-22 Dec: Russian, Japanese, Chinese (Simplified), the whole game each (`assets/lang/ru|ja|zh.txt`, names in their own script). Cyrillic hand-drawn in the pixel font (+ « »); Japanese/Chinese from baked Fusion Pixel Font atlases (`assets/fonts/`, OFL), drawn at 3/4 size; CJK line breaks between characters; language list in two columns. Native-speaker check still wanted. Not in any build yet. Owner said NO Hindi (21 Dec)
+- [x] Accessibility (22 Dec): Settings > Team Shapes (circle ours / diamond enemy / square ally: badge, feet marker, minimap) and Settings > Text Speed (Slow / Normal / Fast / Instant); Settings panel in two columns
 
 ## Added 28 Nov 2026 (evening)
 - [x] Village visits heal 10 HP; village smiths (Ch 8+, four chapters) restore all weapons
@@ -176,6 +180,7 @@ Priority order. Nothing here is started yet; pick items and they move into the s
 - [ ] Iron Man mode (one save, no restarts)
 - [ ] Replay any chapter after finishing the game
 - [ ] Haptic tick when dragging over tiles
+- [ ] 3D version (owner 22 Dec: later, several months after release; 2D for now). Discussed path: keep the Rust rules (WASM if Three.js), first a one-chapter test of 2D sprites on a 3D map (tilted camera, lighting), full Blender models only if that convinces; art is the big cost
 
 ## Added 28 Nov 2026 (night)
 - [x] Save / Load: 3 manual slots from camp, battle (Menu) and the title screen (Load Game)
@@ -287,7 +292,7 @@ Art and assets:
 - [x] Legendary heroes follow-up 16 Dec (code only, not in any build yet): title-screen shop (Test: free Buy + Reset; Real: "Coming with Google Play"), only bought heroes appear, free trial Ch 1-3, at camp (Army/Shop/Convoy/Trade/Profiles), no promotion + level cap 30, weapon +1 Mt per 4 levels, "(never breaks)" / infinity sign, tap-again to un-pick (no None)
 - [x] Mock ads + purchases (20 Dec, Test builds; in web builds 20 Dec 13:41): one switch point `src/ui/ads.rs` (`request_ad` / `take_reward`, `buy` / `take_purchases`; backend Mock in every build since 20 Dec (owner: demo ads in Real too until the Play Console account; then swap to `Backend::Play`)). Rewarded spots: chapter clear (gold again), camp gift (500 + 50 x army level), arena defeat (bet back), shop (20% off next buy), legend trial (Chapters 4 to 6 only, owner's choice 20 Dec; `LEGEND_AD_CHAPTERS`). Limits kept in the save (`Campaign.ads_used`, `shop_discount`); Remove Ads (`Profile.remove_ads`) pays without the ad; store sheet for heroes + Remove Ads. Checked on screen in Test and Real builds; 180 tests
 - [ ] Real ads + Billing: add `Backend::Play` in `ads.rs` (JNI to Java in `android/`: AdMob rewarded per placement, Play Billing `launchBillingFlow`, restore owned products at start-up), UMP consent, Play Console products `legend_ren`, `legend_korrath`, `legend_hilde`, `remove_ads`; needs the Play Console account
-- [ ] Legendary heroes: transform animation
+- [x] Legendary heroes: transform animation (22 Dec: code-drawn `Fx::Transform` on the map: embers gather, flash + light pillar, dragon form appears, fire shockwave; preview `EMBERFALL_TRANSFORM=<png>`)
 - [x] Normal a little tougher: covered by the 18 Dec difficulty tuning (per-chapter foe tables)
 - [x] Sprite cut-off fixes (review 11 Dec), done 14 Dec: whole sets regenerated in ChatGPT and installed for General, Warrior, Halberdier, Cavalier, Paladin, Pegasus Knight, Falcon Knight, Thief, Rogue, Lancer, Soldier, Knight, Mercenary and Hero (plus Archer/Sniper refresh); Brigand has its own set (src/ui/sprites.rs); Warlord, Highlord and Fighter cut fixes; weapon-swap size jumps fixed for Cavalier, Paladin, Falcon Knight, General and Hero. All without cut frames, each matching its class portrait, promoted classes drawn as the same person. Details in docs/ART_TRACKER.md. The 14 Dec art is in the web build (14 Dec 23:32), not yet in an APK
 - [x] Projectile look improved in code (20 Dec; no art needed): outlined arrow with steel head, fletching and arc tilt; fire comet, crackling thunder orb, spinning wind blades, radiant light star, swirling dark orb. Preview `EMBERFALL_PROJECTILES=<png>`. Earlier note (11 Dec): the arrow and the spell bolts flying across the fight close-up are still drawn in code (a line + triangle; stacked circles) and look out of place; the impacts (assets/fx) are fine. Needed: 1 arrow image + a 3-4 frame bolt loop each for fire, thunder, wind, light and dark; prompts to add to docs/PROMPTS_ICONS_FX_UI.md
@@ -295,21 +300,21 @@ Art and assets:
 - [x] Final app icon (10 Dec)
 - [x] Title logo (10 Dec): assets/backgrounds/logo.png on the title screen (code-drawn title kept as fallback)
 - [x] Google Play feature graphic (10 Dec): store/feature_graphic_1024x500_logo.png (with logo) and store/feature_graphic_1024x500.png (without)
-- [ ] Google Play store screenshots (Claude can capture them from the game)
+- [x] Google Play store screenshots (21 Dec): 8 clean + 8 captioned, plus trailer and banner, in `~/Downloads/Emberfall marketing/`
 - [x] Music and sound effects (10 Dec): all 9 tracks and all 12 sound effects are produced audio; budget 5 MB for all audio): prompts in docs/PROMPTS_AUDIO.md, prepare with scripts/prepare-music.py (9 tracks + 12 sounds the game plays today, plus optional extras)
 
 Check on screen (built, not yet seen working):
-- [ ] Map effects: heal, level-up, defeat, arrival
+- [ ] Map effects: heal, level-up, defeat, arrival (in the game since Dec; only the phone check is left)
 - [ ] Fight effects: lance, axe and arrow hits; thunder, wind, light and dark spells
-- [ ] Visited villages; icy (Snow) and oasis (Desert) water
-- [ ] Critical-strike animations (Kael, Highlord and each class sheet)
+- [ ] Visited villages; icy (Snow) and oasis (Desert) water (all tiles in the game; only the phone check is left)
+- [x] Critical-strike animations (Kael, Highlord and each class sheet): all 40 sets have a crit sheet, used in battle (checked 22 Dec)
 - [ ] Steal UI, slayer "Effective x3!" preview, booster use in battle, level-up timing
 
 Release:
 - [x] Music and sound effects: replaced with produced audio (10 Dec), 3.4 MB in total
 - [x] APK rebuild (11 Dec): version code 13, 64 MB (was 129 MB): the release APK now holds only the two ARM phone builds; every build carries a full copy of the art, so the x86 emulator builds are added only by `scripts/build-apk.sh --emulator` (x86_64)
 - [ ] Phone test of APK 13: none of the new art has run on a phone yet (performance, memory, load time)
-- [ ] Smaller APK, if wanted (not started, owner to decide): 256-colour images (tested: images 26 MB -> 13 MB, needs a visual check), or loading art from one shared APK folder instead of each build (~18 MB APK)
-- [ ] Confirm the image tool's licence allows commercial use; keep a note of which tool made each image
+- [x] Smaller APK (owner yes 22 Dec): every image now 256 colours with pngquant (`scripts/shrink-images.sh`; 696 images 22.7 -> 7.9 MB, assets/ 39 -> 23 MB; side-by-side and in-battle checks look identical). Expected APK ~47 MB instead of 77 (each of the two phone types carries its own copy of the art). Originals backed up in `~/Downloads/Emberfall assets original (before 256-colour, 22 Dec)/`. Run the script after installing new art. Not built yet (APK 21)
+- [x] Confirm the image tool's licence allows commercial use; keep a note of which tool made each image (owner confirmed 22 Dec)
 - [ ] Decide late-game weapon wear (Chapter 24 runs longer with the new uses: silver back to 20, or more repair villages)
 

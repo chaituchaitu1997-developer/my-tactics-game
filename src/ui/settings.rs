@@ -17,11 +17,18 @@ pub struct Settings {
     /// Shade every tile an enemy can reach (the battle menu's Range: On / Off), kept
     /// between battles.
     pub enemy_range: bool,
+    /// How fast story and battle text types out: 0 Slow, 1 Normal, 2 Fast, 3 Instant.
+    pub text_speed: u8,
+    /// Team markers drawn with shapes as well as colours (colour-blind friendly): a circle
+    /// for your army, a diamond for enemies, a square for allies.
+    pub team_shapes: bool,
+    /// Tapping a blue tile only marks it; a second tap on it moves the unit.
+    pub confirm_move: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { fast: false, skip_enemy_scenes: false, large_text: false, vibration: true, auto_end: true, enemy_range: false }
+        Settings { fast: false, skip_enemy_scenes: false, large_text: false, vibration: true, auto_end: true, enemy_range: false, text_speed: 1, team_shapes: false, confirm_move: false }
     }
 }
 
@@ -65,5 +72,25 @@ pub fn ui_scale() -> f32 {
         1.18
     } else {
         1.0
+    }
+}
+
+/// Letters per second for the typewriter text (Settings > Text Speed).
+pub fn text_cps() -> f32 {
+    match get().text_speed {
+        0 => 45.0,
+        2 => 180.0,
+        3 => 100_000.0,
+        _ => 90.0,
+    }
+}
+
+/// The Text Speed setting's name.
+pub fn text_speed_name(k: u8) -> &'static str {
+    match k {
+        0 => "Slow",
+        2 => "Fast",
+        3 => "Instant",
+        _ => "Normal",
     }
 }

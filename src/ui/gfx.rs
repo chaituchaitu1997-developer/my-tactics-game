@@ -1164,6 +1164,13 @@ pub struct UnitLook {
     pub hero: Option<&'static str>,
 }
 
+impl UnitLook {
+    /// Drawn with a female class sheet (a woman of the story or a female generic soldier).
+    pub fn female(&self) -> bool {
+        self.hero.is_some_and(|h| h.starts_with("class_") && h.ends_with("_f"))
+    }
+}
+
 const LONG_HAIR: [&str; 14] = ["Tamsin", "Liese", "Ilse", "Wren", "Maeve", "Rhea", "Seren", "Skye", "Toma", "Ysolde", "Vex", "Nadira", "Khadra", "Sandmaw"];
 const BEARDS: [&str; 11] = ["Malek", "Varga", "Grell", "Thorne", "Aldous", "Toma", "Hrolf", "Hask", "Oskar", "Kreth", "Halvard"];
 
@@ -1187,6 +1194,8 @@ impl UnitLook {
         };
         // Named heroes match their portraits (assets/portraits); generic soldiers vary by name.
         // Hair: 0 brown, 1 black, 2 blonde, 3 red, 4 silver, 5 navy, 6 green, 7 ice blue, 8 ash, 9 blue.
+        // Named characters are listed below; everyone else is a generic soldier.
+        let mut generic = false;
         let (hair, skin) = match u.name.as_str() {
             "Kael" => (0, 1),
             "Brenna" => (3, 0),
@@ -1232,12 +1241,17 @@ impl UnitLook {
             "Ysolde" => (4, 0),
             "Morvaine" => (1, 0),
             "Vaelith" => (4, 0),
-            _ => ((h % 6) as u8, ((h >> 4) % 4) as u8),
+            _ => {
+                generic = true;
+                ((h % 6) as u8, ((h >> 4) % 4) as u8)
+            }
         };
         let pale = u.name.starts_with("Pale") || u.name == "Vaelith" || u.name == "Ysolde";
         // Generic soldiers sharing a hero's name (none today) would not borrow the sheet:
         // only player-side heroes use hand-made art.
         let hero = if u.team != Team::Enemy { super::sprites::has(&u.name) } else { None }.or_else(|| super::sprites::for_unit(u.class, &u.name));
+        // About one generic soldier in three is a woman, where the class has a female sheet.
+        let hero = if generic && u.look % 3 == 1 { super::sprites::female_for_class(u.class).or(hero) } else { hero };
         // Korrath in dragon form.
         let hero = if u.dragon_turns > 0 && u.class.is_legend() { Some("hero_korrath_dragon") } else { hero };
         UnitLook { class: u.class, team: u.team, weapon, boss: u.is_boss, pale, hair, skin, style, hero }
@@ -1902,7 +1916,7 @@ pub fn draw_unit_posed(look: UnitLook, x: f32, y: f32, size: f32, done: bool, al
         // promoted class's common sheet (if there is one) or the painted look.
         let key = if look.class.is_promoted() && !key.starts_with("class_") && !key.starts_with("hero_") { super::sprites::for_class(look.class) } else { Some(key) };
         if let Some(key) = key {
-            super::sprites::draw(key, look.team, look.weapon, pose, get_time() as f32, x, y, size, face_left, done, alpha);
+            super::sprites::draw(key, look.team, look.weapon, pose, super::clock::now() as f32, x, y, size, face_left, done, alpha);
             return;
         }
     }
@@ -2050,7 +2064,7 @@ pub fn draw_portrait_of(name: &str, look: Option<UnitLook>, x: f32, y: f32, size
         draw_rectangle(x, y + size * 0.55, size, size * 0.45, rgb(44, 48, 80));
         blit(&tex, x + size * 0.03, y + size * 0.03, size * 0.94, size * 0.94, false, 1.0);
         draw_rectangle_lines(x, y, size, size, 3.0, main);
-    } else if let Some(tex) = look.and_then(|l| super::portraits::class_face(l.class, l.team)) {
+    } else if let Some(tex) = look.and_then(|l| super::portraits::class_face(l.class, l.team, l.female())) {
         // Generic unit: its class's common face in team colours.
         draw_rectangle(x, y, size, size, rgb(54, 60, 96));
         draw_rectangle(x, y + size * 0.55, size, size * 0.45, rgb(44, 48, 80));

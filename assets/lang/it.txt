@@ -58,6 +58,7 @@ Lv 1: HP {} Str {} Skl {} Spd {} Lck {} Def {} Res {} => Liv 1: PV {} For {} Abi
 
 # ---------------------------------------------------------------- Settings
 Settings => Opzioni
+Language => Lingua
 Language: {} => Lingua: {}
 Music: {} => Musica: {}
 Sound Effects: {} => Effetti sonori: {}
@@ -1450,3 +1451,12 @@ Medium => Medio
 Large => Grande
 Sellsword => Spada a pagamento
 Bowman => Arciere
+Loading... => Caricamento...
+Text Speed: {} => Velocità testo: {}
+Slow => Lenta
+Instant => Istantanea
+Confirm Move: {} => Conferma movimento: {}
+Team Shapes: {} => Forme delle squadre: {}
+Tap the marked tile again to move. => Tocca di nuovo la casella segnata per muoverti.
+Undo ({} left) => Annulla (ne restano {})
+Action undone => Azione annullata

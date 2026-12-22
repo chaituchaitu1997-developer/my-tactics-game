@@ -201,7 +201,7 @@ impl SaveMenu {
             out = SaveResult::Close;
         }
         if let Some((_, t)) = &mut self.msg {
-            *t -= get_frame_time();
+            *t -= super::clock::dt();
             if *t <= 0.0 {
                 self.msg = None;
             }

@@ -1,16 +1,16 @@
 # Difficulty test results
 
-Last run: 28 Nov 2026. Each chapter was played 20 times per difficulty (1,440 battles) by the automatic test player, which plays your army with the enemy AI: it charges, never retreats and ignores supports, so real losses should be lower. The army is levelled to about 2 x chapter + 1 with every story recruit present.
+Last run: 28 Nov 2026 for Easy and Normal; **Hard re-run 22 Dec 2026** after the Hard pass (Hard columns below). Hard now averages 5.5 clean wins of 10 (won with at most 3 units lost; target 5-6). Since 28 Nov the test player and army changed, so Hard numbers are not directly comparable with the Easy/Normal columns. Each chapter was played 20 times per difficulty (1,440 battles) by the automatic test player, which plays your army with the enemy AI: it charges, never retreats and ignores supports, so real losses should be lower. The army is levelled to about 2 x chapter + 1 with every story recruit present.
 
 ## Summary
 
 | | Easy | Normal | Hard |
 | --- | --- | --- | --- |
-| Battles won (of 480) | 478 | 463 | 445 |
-| Defeats | 0 | 8 | 25 |
-| Unfinished after 40 turns | 2 | 9 | 10 |
-| Average units lost per battle | 3.5 | 4.5 | 4.9 |
-| Hardest chapter | 19 of 20 wins | 15 of 20 (Ch 1) | 8 of 20 (Ch 5) |
+| Battles won (of 480) | 478 | 463 | 409 |
+| Defeats | 0 | 8 | 48 |
+| Unfinished after 40 turns | 2 | 9 | 23 |
+| Average units lost per battle | 3.5 | 4.5 | 3.1 |
+| Hardest chapter | 19 of 20 wins | 15 of 20 (Ch 1) | 10 of 20 (Ch 2) |
 | Whole game can be completed | Yes | Yes | Yes |
 
 Every chapter was won on every difficulty, and a lost battle can be retried, so the whole game can be finished on Easy, Normal and Hard.
@@ -27,32 +27,32 @@ W / L / – = wins / defeats / unfinished (out of 20). Lost = average units fall
 
 | Ch | Chapter | Easy W / L / – | Easy lost, turns | Normal W / L / – | Normal lost, turns | Hard W / L / – | Hard lost, turns |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | The Ashford Crossing | 20 / 0 / 0 | 0.9, 6.2 | 15 / 2 / 3 | 2.3, 15.6 | 14 / 2 / 4 | 2.2, 11.9 |
-| 2 | Ember Woods | 20 / 0 / 0 | 0.7, 5.9 | 16 / 1 / 3 | 3.2, 7.9 | 12 / 6 / 2 | 3.2, 8.5 |
-| 3 | Hollowmere Must Stand | 20 / 0 / 0 | 1.1, 7.0 | 20 / 0 / 0 | 2.2, 7.0 | 20 / 0 / 0 | 2.8, 7.0 |
-| 4 | Saltmarsh Keep | 20 / 0 / 0 | 0.2, 5.2 | 18 / 2 / 0 | 2.3, 7.3 | 13 / 7 / 0 | 3.7, 8.3 |
-| 5 | The Drowned Road | 20 / 0 / 0 | 0.9, 6.9 | 17 / 3 / 0 | 3.2, 10.4 | 8 / 8 / 4 | 4.9, 12.4 |
-| 6 | Ashford Burns | 20 / 0 / 0 | 1.0, 6.4 | 20 / 0 / 0 | 2.4, 6.9 | 19 / 1 / 0 | 1.8, 6.8 |
-| 7 | Ironpeak Pass | 20 / 0 / 0 | 0.0, 4.0 | 20 / 0 / 0 | 0.1, 3.9 | 19 / 1 / 0 | 0.6, 5.0 |
-| 8 | The Frozen Vigil | 20 / 0 / 0 | 1.9, 7.7 | 18 / 0 / 2 | 2.2, 8.1 | 20 / 0 / 0 | 2.3, 8.2 |
-| 9 | Dawnholds Banner | 20 / 0 / 0 | 2.2, 6.6 | 20 / 0 / 0 | 2.2, 7.3 | 20 / 0 / 0 | 3.2, 7.9 |
-| 10 | The Ashen Wall | 20 / 0 / 0 | 4.2, 9.3 | 20 / 0 / 0 | 4.9, 9.8 | 20 / 0 / 0 | 5.3, 10.4 |
-| 11 | Harvest of Crows | 20 / 0 / 0 | 1.7, 5.2 | 20 / 0 / 0 | 2.4, 5.7 | 20 / 0 / 0 | 3.7, 5.9 |
-| 12 | The Burning Bridge | 20 / 0 / 0 | 3.7, 8.0 | 20 / 0 / 0 | 4.8, 8.0 | 20 / 0 / 0 | 5.6, 8.0 |
-| 13 | Siege of Dawnhold | 20 / 0 / 0 | 6.7, 12.1 | 20 / 0 / 0 | 8.9, 12.1 | 20 / 0 / 0 | 9.1, 13.4 |
-| 14 | The Glass Sea | 20 / 0 / 0 | 5.0, 8.9 | 20 / 0 / 0 | 6.1, 9.6 | 20 / 0 / 0 | 5.3, 9.4 |
-| 15 | Oasis of Knives | 19 / 0 / 1 | 2.5, 6.3 | 20 / 0 / 0 | 3.2, 6.4 | 20 / 0 / 0 | 3.2, 6.4 |
-| 16 | The Ashen Gate | 20 / 0 / 0 | 5.3, 9.9 | 20 / 0 / 0 | 6.4, 10.4 | 20 / 0 / 0 | 7.1, 10.6 |
-| 17 | Throne of Ash | 20 / 0 / 0 | 2.8, 3.2 | 20 / 0 / 0 | 4.4, 5.8 | 20 / 0 / 0 | 4.8, 6.7 |
-| 18 | Cinder Exodus | 20 / 0 / 0 | 5.2, 7.7 | 20 / 0 / 0 | 5.7, 7.4 | 20 / 0 / 0 | 5.9, 7.7 |
-| 19 | The Frostmarch | 20 / 0 / 0 | 4.8, 9.0 | 20 / 0 / 0 | 5.6, 9.0 | 20 / 0 / 0 | 6.5, 9.0 |
-| 20 | Vault of Embers | 20 / 0 / 0 | 4.4, 8.5 | 20 / 0 / 0 | 4.7, 8.1 | 20 / 0 / 0 | 5.0, 8.5 |
-| 21 | The Shattered Coast | 20 / 0 / 0 | 8.9, 15.4 | 20 / 0 / 0 | 9.2, 15.5 | 20 / 0 / 0 | 9.7, 14.8 |
-| 22 | The Last Lighthouse | 20 / 0 / 0 | 3.0, 5.4 | 20 / 0 / 0 | 4.3, 5.5 | 20 / 0 / 0 | 4.8, 6.2 |
-| 23 | The Hollow Bastion | 20 / 0 / 0 | 6.9, 9.1 | 20 / 0 / 0 | 7.1, 9.1 | 20 / 0 / 0 | 7.2, 8.9 |
-| 24 | Heart of Winter | 19 / 0 / 1 | 8.8, 15.3 | 19 / 0 / 1 | 9.4, 17.6 | 20 / 0 / 0 | 9.6, 17.5 |
+| 1 | The Ashford Crossing | 20 / 0 / 0 | 0.9, 6.2 | 15 / 2 / 3 | 2.3, 15.6 | 11 / 0 / 9 | 1.5, 11.3 |
+| 2 | Ember Woods | 20 / 0 / 0 | 0.7, 5.9 | 16 / 1 / 3 | 3.2, 7.9 | 10 / 7 / 3 | 2.2, 9.1 |
+| 3 | Hollowmere Must Stand | 20 / 0 / 0 | 1.1, 7.0 | 20 / 0 / 0 | 2.2, 7.0 | 20 / 0 / 0 | 3.2, 7.0 |
+| 4 | Saltmarsh Keep | 20 / 0 / 0 | 0.2, 5.2 | 18 / 2 / 0 | 2.3, 7.3 | 13 / 7 / 0 | 1.4, 8.5 |
+| 5 | The Drowned Road | 20 / 0 / 0 | 0.9, 6.9 | 17 / 3 / 0 | 3.2, 10.4 | 19 / 0 / 1 | 3.5, 12.6 |
+| 6 | Ashford Burns | 20 / 0 / 0 | 1.0, 6.4 | 20 / 0 / 0 | 2.4, 6.9 | 17 / 3 / 0 | 3.0, 7.0 |
+| 7 | Ironpeak Pass | 20 / 0 / 0 | 0.0, 4.0 | 20 / 0 / 0 | 0.1, 3.9 | 13 / 6 / 1 | 2.5, 9.6 |
+| 8 | The Frozen Vigil | 20 / 0 / 0 | 1.9, 7.7 | 18 / 0 / 2 | 2.2, 8.1 | 11 / 5 / 4 | 1.6, 11.2 |
+| 9 | Dawnholds Banner | 20 / 0 / 0 | 2.2, 6.6 | 20 / 0 / 0 | 2.2, 7.3 | 18 / 2 / 0 | 3.5, 15.4 |
+| 10 | The Ashen Wall | 20 / 0 / 0 | 4.2, 9.3 | 20 / 0 / 0 | 4.9, 9.8 | 19 / 0 / 1 | 3.6, 13.3 |
+| 11 | Harvest of Crows | 20 / 0 / 0 | 1.7, 5.2 | 20 / 0 / 0 | 2.4, 5.7 | 17 / 1 / 2 | 3.5, 12.3 |
+| 12 | The Burning Bridge | 20 / 0 / 0 | 3.7, 8.0 | 20 / 0 / 0 | 4.8, 8.0 | 20 / 0 / 0 | 2.8, 8.0 |
+| 13 | Siege of Dawnhold | 20 / 0 / 0 | 6.7, 12.1 | 20 / 0 / 0 | 8.9, 12.1 | 19 / 1 / 0 | 4.1, 13.6 |
+| 14 | The Glass Sea | 20 / 0 / 0 | 5.0, 8.9 | 20 / 0 / 0 | 6.1, 9.6 | 18 / 2 / 0 | 3.5, 11.7 |
+| 15 | Oasis of Knives | 19 / 0 / 1 | 2.5, 6.3 | 20 / 0 / 0 | 3.2, 6.4 | 14 / 6 / 0 | 2.7, 9.9 |
+| 16 | The Ashen Gate | 20 / 0 / 0 | 5.3, 9.9 | 20 / 0 / 0 | 6.4, 10.4 | 19 / 0 / 1 | 3.9, 11.2 |
+| 17 | Throne of Ash | 20 / 0 / 0 | 2.8, 3.2 | 20 / 0 / 0 | 4.4, 5.8 | 19 / 1 / 0 | 3.5, 8.8 |
+| 18 | Cinder Exodus | 20 / 0 / 0 | 5.2, 7.7 | 20 / 0 / 0 | 5.7, 7.4 | 18 / 2 / 0 | 3.0, 8.0 |
+| 19 | The Frostmarch | 20 / 0 / 0 | 4.8, 9.0 | 20 / 0 / 0 | 5.6, 9.0 | 20 / 0 / 0 | 3.2, 9.0 |
+| 20 | Vault of Embers | 20 / 0 / 0 | 4.4, 8.5 | 20 / 0 / 0 | 4.7, 8.1 | 16 / 4 / 0 | 2.9, 10.2 |
+| 21 | The Shattered Coast | 20 / 0 / 0 | 8.9, 15.4 | 20 / 0 / 0 | 9.2, 15.5 | 20 / 0 / 0 | 3.2, 12.6 |
+| 22 | The Last Lighthouse | 20 / 0 / 0 | 3.0, 5.4 | 20 / 0 / 0 | 4.3, 5.5 | 19 / 0 / 1 | 3.5, 10.3 |
+| 23 | The Hollow Bastion | 20 / 0 / 0 | 6.9, 9.1 | 20 / 0 / 0 | 7.1, 9.1 | 19 / 1 / 0 | 3.7, 11.1 |
+| 24 | Heart of Winter | 19 / 0 / 1 | 8.8, 15.3 | 19 / 0 / 1 | 9.4, 17.6 | 20 / 0 / 0 | 4.4, 12.1 |
 
-Small reversals (for example Chapter 14 losing 6.1 units on Normal and 5.3 on Hard) are within the random spread of 20 battles; win counts follow Easy >= Normal >= Hard in 21 of 24 chapters and differ by at most one win elsewhere.
+Easy and Normal (28 Nov) follow Easy >= Normal in win counts. The Hard column (22 Dec) comes from a later test player and army, so compare it with the targets, not with the other two columns. Single 20-battle runs swing by about 1.5 clean wins per chapter.
 
 Re-run: 
 running 1 test

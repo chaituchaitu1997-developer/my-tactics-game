@@ -2,7 +2,9 @@ pub mod ads;
 pub mod audio;
 pub mod font;
 pub mod haptics;
+pub mod clock;
 pub mod i18n;
+pub mod loading;
 pub mod settings;
 pub mod battle_screen;
 pub mod gfx;
@@ -60,6 +62,8 @@ pub struct App {
     saved: Option<Campaign>,
     /// A one-off line on the title screen (the arena game over).
     title_notice: Option<String>,
+    /// Settings shows the language list instead of its rows (opened by the Language row).
+    lang_picker: bool,
     profile: Profile,
     permadeath: bool,
     difficulty: Difficulty,
@@ -121,6 +125,7 @@ impl App {
             campaign: None,
             saved,
             title_notice: None,
+            lang_picker: false,
             profile,
             permadeath: true,
             difficulty: Difficulty::Normal,
@@ -158,6 +163,9 @@ impl App {
             vibration: self.profile.vibration,
             auto_end: self.profile.auto_end,
             enemy_range: self.profile.enemy_range,
+            text_speed: self.profile.text_speed,
+            team_shapes: self.profile.team_shapes,
+            confirm_move: self.profile.confirm_move,
         });
     }
 
@@ -193,8 +201,18 @@ impl App {
         }
     }
 
+    /// Whether the screen is at rest (see `clock::pace`): menus, story and a battle that is
+    /// waiting for the player. The ending's scrolling text always runs at full speed.
+    pub fn calm(&self) -> bool {
+        match &self.screen {
+            Screen::Battle(b) => b.calm(),
+            Screen::Ending => false,
+            Screen::Title | Screen::Story(..) | Screen::Prep(_) => true,
+        }
+    }
+
     pub fn frame(&mut self) {
-        let dt = get_frame_time();
+        let dt = clock::dt();
         self.time += dt;
         widgets::new_frame();
         // Purchases finished on the store sheet; then the store's view of Remove Ads
@@ -501,46 +519,66 @@ impl App {
         // flicker - or toggle whatever row it lands on. Skip input on the opening frame.
         let fresh = settings::take_fresh();
         let mut input = if fresh { widgets::Input::empty() } else { widgets::Input::poll_any() };
+        if fresh {
+            self.lang_picker = false;
+        }
         draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.0, 0.05, 0.6));
-        let rows = 10;
-        let pw = (u * 20.0).min(w - u * 2.0);
+        if self.lang_picker {
+            self.language_list(&mut input);
+            return;
+        }
+        // Two columns of options, Close across the bottom.
+        let on_off = |b: bool| if b { "On" } else { "Off" };
+        let rows_list: Vec<(&str, String)> = vec![
+            ("lang", format!("Language: {}", i18n::Lang::from_code(&self.profile.language).native_name())),
+            ("music", format!("Music: {}", on_off(self.profile.music))),
+            ("sfx", format!("Sound Effects: {}", on_off(self.profile.sfx))),
+            ("speed", format!("Game Speed: {}", if self.profile.fast_moves { "Fast" } else { "Normal" })),
+            ("tspeed", format!("Text Speed: {}", settings::text_speed_name(self.profile.text_speed))),
+            ("scenes", format!("Fight Scenes: {}", on_off(self.profile.fight_scenes))),
+            ("enemy", format!("Enemy Fight Scenes: {}", on_off(!self.profile.skip_enemy_scenes))),
+            ("auto", format!("Auto End Turn: {}", on_off(self.profile.auto_end))),
+            ("confirm", format!("Confirm Move: {}", on_off(self.profile.confirm_move))),
+            ("shapes", format!("Team Shapes: {}", on_off(self.profile.team_shapes))),
+            ("text", format!("Large Text: {}", on_off(self.profile.large_text))),
+            ("vibe", format!("Vibration: {}", on_off(self.profile.vibration))),
+        ];
+        let per_col = rows_list.len().div_ceil(2);
+        let rows = per_col + 1;
+        let pw = (u * 30.0).min(w - u * 2.0);
         let gap = (u * 0.3).floor();
         let title_h = u * 2.6;
-        let bh = ((h - u * 2.0 - title_h - u * 1.0) / rows as f32 - gap).min(u * 2.0).floor();
+        let bh = ((h - u * 2.0 - title_h - u * 1.0) / rows as f32 - gap).min(u * 2.2).floor();
         let ph = title_h + rows as f32 * (bh + gap) + u * 0.8;
         let r = Rect::new((w - pw) / 2.0, (h - ph) / 2.0, pw, ph);
         window(r, 0.97);
         text_centered("Settings", r.x + r.w / 2.0, r.y + u * 1.8, u * 1.2, ACCENT);
         let bx = r.x + u * 0.8;
-        let bw = r.w - u * 1.6;
-        let mut y = r.y + title_h;
-        let on_off = |b: bool| if b { "On" } else { "Off" };
-        let mut rows_list: Vec<(&str, String)> = vec![
-            ("lang", format!("Language: {}", i18n::Lang::from_code(&self.profile.language).native_name())),
-            ("music", format!("Music: {}", on_off(self.profile.music))),
-            ("sfx", format!("Sound Effects: {}", on_off(self.profile.sfx))),
-            ("speed", format!("Game Speed: {}", if self.profile.fast_moves { "Fast" } else { "Normal" })),
-        ];
-        rows_list.push(("scenes", format!("Fight Scenes: {}", on_off(self.profile.fight_scenes))));
-        rows_list.extend([
-            ("enemy", format!("Enemy Fight Scenes: {}", on_off(!self.profile.skip_enemy_scenes))),
-            ("text", format!("Large Text: {}", on_off(self.profile.large_text))),
-            ("vibe", format!("Vibration: {}", on_off(self.profile.vibration))),
-            ("auto", format!("Auto End Turn: {}", on_off(self.profile.auto_end))),
-        ]);
+        let full_w = r.w - u * 1.6;
+        let col_gap = u * 0.6;
+        let bw = ((full_w - col_gap) / 2.0).floor();
         let ts = fit_size(&rows_list.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>(), bw, u);
         let mut changed = false;
-        for (key, label) in &rows_list {
-            if button_sized(&mut input, Rect::new(bx, y, bw, bh), label, ButtonStyle::Normal, ts) {
+        for (n, (key, label)) in rows_list.iter().enumerate() {
+            let (col, row) = (n / per_col, n % per_col);
+            let b = Rect::new(bx + col as f32 * (bw + col_gap), r.y + title_h + row as f32 * (bh + gap), bw, bh);
+            if button_sized(&mut input, b, label, ButtonStyle::Normal, ts) {
                 changed = true;
                 match *key {
-                    "lang" => self.profile.language = i18n::Lang::from_code(&self.profile.language).next().code().to_string(),
+                    "lang" => {
+                        // Opens the list; nothing changes until a language is picked.
+                        changed = false;
+                        self.lang_picker = true;
+                    }
                     "music" => self.profile.music = !self.profile.music,
                     "sfx" => self.profile.sfx = !self.profile.sfx,
                     "speed" => self.profile.fast_moves = !self.profile.fast_moves,
+                    "tspeed" => self.profile.text_speed = (self.profile.text_speed + 1) % 4,
                     "enemy" => self.profile.skip_enemy_scenes = !self.profile.skip_enemy_scenes,
                     "text" => self.profile.large_text = !self.profile.large_text,
                     "auto" => self.profile.auto_end = !self.profile.auto_end,
+                    "confirm" => self.profile.confirm_move = !self.profile.confirm_move,
+                    "shapes" => self.profile.team_shapes = !self.profile.team_shapes,
                     "vibe" => {
                         self.profile.vibration = !self.profile.vibration;
                         if self.profile.vibration {
@@ -560,19 +598,73 @@ impl App {
                     }
                 }
             }
-            y += bh + gap;
         }
+        let y = r.y + title_h + per_col as f32 * (bh + gap);
+        let cw = bw.min(u * 12.0);
         if changed {
             audio::set_enabled(self.profile.music, self.profile.sfx);
             self.apply_settings();
             storage::save_profile(&self.profile);
         }
-        if button_sized(&mut input, Rect::new(bx, y, bw, bh), "Close", ButtonStyle::Primary, ts) {
+        if button_sized(&mut input, Rect::new(r.x + (r.w - cw) / 2.0, y, cw, bh), "Close", ButtonStyle::Primary, ts) {
             settings::close_panel();
         }
         // A tap outside the panel closes it too.
         if input.take().is_some_and(|p| !r.contains(p)) {
             settings::close_panel();
+        }
+    }
+
+    /// The language list inside Settings: every language by its own name, the current one
+    /// framed in gold. Picking one switches at once and goes back to the Settings rows.
+    fn language_list(&mut self, input: &mut widgets::Input) {
+        let (w, h) = (screen_width(), screen_height());
+        let u = ui_unit();
+        let langs = i18n::ALL;
+        // Two columns, Back across the bottom.
+        let per_col = langs.len().div_ceil(2);
+        let rows = per_col + 1;
+        let pw = (u * 24.0).min(w - u * 2.0);
+        let gap = (u * 0.4).floor();
+        let title_h = u * 2.6;
+        let bh = ((h - u * 2.0 - title_h - u * 1.0) / rows as f32 - gap).min(u * 2.2).floor();
+        let ph = title_h + rows as f32 * (bh + gap) + u * 0.8;
+        let r = Rect::new((w - pw) / 2.0, (h - ph) / 2.0, pw, ph);
+        window(r, 0.97);
+        text_centered("Language", r.x + r.w / 2.0, r.y + u * 1.8, u * 1.2, ACCENT);
+        let bx = r.x + u * 0.8;
+        let full_w = r.w - u * 1.6;
+        let col_gap = u * 0.8;
+        let bw = ((full_w - col_gap) / 2.0).floor();
+        let names: Vec<&str> = langs.iter().map(|l| l.native_name()).collect();
+        let ts = fit_size(&names, bw, u);
+        let now = i18n::Lang::from_code(&self.profile.language);
+        for (n, lang) in langs.into_iter().enumerate() {
+            let (col, row) = (n / per_col, n % per_col);
+            let b = Rect::new(bx + col as f32 * (bw + col_gap), r.y + title_h + row as f32 * (bh + gap), bw, bh);
+            let picked = button_sized(input, b, lang.native_name(), ButtonStyle::Normal, ts);
+            if lang == now {
+                // The current language: a thick gold frame and an arrow on each side.
+                let gold = Color::new(1.0, 0.82, 0.3, 1.0);
+                draw_rectangle_lines(b.x - 6.0, b.y - 6.0, b.w + 12.0, b.h + 12.0, 6.0, gold);
+                let (cy, s) = (b.y + b.h / 2.0, b.h * 0.28);
+                let (l, rr) = (b.x + u * 0.7, b.x + b.w - u * 0.7);
+                draw_triangle(vec2(l - s * 0.5, cy - s), vec2(l - s * 0.5, cy + s), vec2(l + s * 0.6, cy), gold);
+                draw_triangle(vec2(rr + s * 0.5, cy - s), vec2(rr + s * 0.5, cy + s), vec2(rr - s * 0.6, cy), gold);
+            }
+            if picked {
+                self.profile.language = lang.code().to_string();
+                self.apply_settings();
+                storage::save_profile(&self.profile);
+                self.lang_picker = false;
+            }
+        }
+        let y = r.y + title_h + per_col as f32 * (bh + gap);
+        if button_sized(input, Rect::new(bx, y, full_w, bh), "Back", ButtonStyle::Primary, ts) {
+            self.lang_picker = false;
+        }
+        if input.take().is_some_and(|p| !r.contains(p)) {
+            self.lang_picker = false;
         }
     }
 
@@ -979,7 +1071,8 @@ impl App {
             // Pieces are translated here: the full line's gaps sit side by side.
             let ng = if saved.ng_plus > 0 { format!(" (NG+{})", saved.ng_plus) } else { String::new() };
             let mid = if saved.suspended.is_some() { i18n::tr(" (in battle)").into_owned() } else { String::new() };
-            let label = format!("Continue - Chapter {}{}{}", saved.chapter + 1, mid, ng);
+            let head = i18n::tr(&format!("Continue - Chapter {}", saved.chapter + 1)).into_owned();
+            let label = format!("{}{}{}", head, mid, ng);
             if button_sized(&mut input, Rect::new(bx, y, full, bh), &label, ButtonStyle::Primary, ts) {
                 let mut c = saved.clone();
                 c.begin_chapter();
@@ -1072,7 +1165,9 @@ impl App {
             if button_sized(&mut input, Rect::new(bx + half + gap, y, half, bh), "Test: Chapter Select", ButtonStyle::Danger, ls) {
                 self.view = TitleView::ChapterSelect;
             }
-            text("TEST BUILD", u * 0.6, u * 1.2, u * 0.8, rgb(255, 120, 90));
+            if !clock::trailer() {
+                text("TEST BUILD", u * 0.6, u * 1.2, u * 0.8, rgb(255, 120, 90));
+            }
         } else if button_sized(&mut input, Rect::new(bx, y, full, bh), "Legendary Heroes", ButtonStyle::Primary, ts) {
             self.view = TitleView::Legends;
         }

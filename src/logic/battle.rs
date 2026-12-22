@@ -164,7 +164,13 @@ pub struct Battle {
     /// falls, the campaign is over.
     #[serde(default)]
     pub arena_leader: Option<String>,
+    /// Undos spent in this battle (the battle screen allows `UNDOS_PER_BATTLE`).
+    #[serde(default)]
+    pub undos_used: u8,
 }
+
+/// How many actions the player may take back in one battle.
+pub const UNDOS_PER_BATTLE: u8 = 3;
 
 impl Battle {
     pub fn new(map: Map, units: Vec<Unit>, seed: u64, permadeath: bool) -> Battle {
@@ -191,6 +197,7 @@ impl Battle {
             arena: false,
             arena_easy: false,
             arena_leader: None,
+            undos_used: 0,
         }
     }
 
@@ -992,6 +999,24 @@ impl Battle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_battle_copy_taken_before_an_action_brings_back_the_same_dice() {
+        // Undo restores a copy of the battle, dice included: the same attack after an
+        // undo gives the same result, so undo can't be used to re-roll a miss.
+        let b = Battle::new(Map::from_rows(&["....", "...."]), Vec::new(), 7, true);
+        let mut a = b.clone();
+        let mut c = b.clone();
+        let rolls_a: Vec<i32> = (0..5).map(|_| a.rng.percent()).collect();
+        let rolls_c: Vec<i32> = (0..5).map(|_| c.rng.percent()).collect();
+        assert_eq!(rolls_a, rolls_c);
+        assert_eq!(b.undos_used, 0);
+        let old: serde_json::Value = serde_json::to_value(&b).unwrap();
+        let mut old = old.as_object().unwrap().clone();
+        old.remove("undos_used");
+        let back: Battle = serde_json::from_value(serde_json::Value::Object(old)).unwrap();
+        assert_eq!(back.undos_used, 0, "saves from before Undo still load");
+    }
     use crate::logic::campaign;
     use crate::logic::unit::{Class, Stats};
 

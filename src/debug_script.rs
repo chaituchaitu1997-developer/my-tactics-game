@@ -4,7 +4,10 @@
 //!   <frame> shot <name>      save <EMBERFALL_SHOT_DIR>/<name>.png
 //!   <frame> tap <fx> <fy>    tap at a fraction of the screen
 //!   <frame> tile <x> <y>     tap the centre of a map tile
+//!   <frame> rec <name> <n>   save the next <n> frames as <name>_00000.png.. (with
+//!                            EMBERFALL_FIXED_FPS=30 they play back smoothly at 30 fps)
 //!   <frame> win              defeat every enemy in the current battle
+//!   <frame> endturn          end the next player phase (safe to send during the enemy's)
 //!   <frame> quit
 
 use macroquad::prelude::*;
@@ -13,6 +16,8 @@ use crate::ui::widgets::{inject_tap, Layout};
 
 /// Set by the `win` command; the battle screen consumes it.
 pub static WIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// `endturn`: ends the next player phase (waits for it if the enemy is moving).
+pub static END_TURN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// `lose`: every player unit falls (tests defeat screens).
 pub static LOSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -20,6 +25,8 @@ pub struct Script {
     steps: Vec<(u64, String)>,
     frame: u64,
     dir: String,
+    /// Recording: file prefix, first frame, frames left.
+    rec: Option<(String, u64, u64)>,
 }
 
 impl Script {
@@ -34,7 +41,7 @@ impl Script {
                 Some((f.parse().ok()?, rest.to_string()))
             })
             .collect();
-        Some(Script { steps, frame: 0, dir })
+        Some(Script { steps, frame: 0, dir, rec: None })
     }
 
     /// Runs before the frame's update. Returns false to quit.
@@ -52,6 +59,8 @@ impl Script {
                     let r = l.tile_rect(x.parse().unwrap(), y.parse().unwrap());
                     inject_tap(r.center());
                 }
+                ["rec", name, n] => self.rec = Some((name.to_string(), self.frame, n.parse().unwrap_or(0))),
+                ["endturn"] => END_TURN.store(true, std::sync::atomic::Ordering::Relaxed),
                 ["win"] => WIN.store(true, std::sync::atomic::Ordering::Relaxed),
                 ["lose"] => LOSE.store(true, std::sync::atomic::Ordering::Relaxed),
                 ["quit"] => return false,
@@ -62,8 +71,15 @@ impl Script {
     }
 
     /// Runs after drawing, before presenting.
-    pub fn after(&self) {
+    pub fn after(&mut self) {
         crate::ui::widgets::clear_injected();
+        if let Some((name, start, left)) = self.rec.as_mut() {
+            get_screen_data().export_png(&format!("{}/{}_{:05}.png", self.dir, name, self.frame - *start));
+            *left = left.saturating_sub(1);
+            if *left == 0 {
+                self.rec = None;
+            }
+        }
         for (f, cmd) in &self.steps {
             if *f == self.frame {
                 if let Some(name) = cmd.strip_prefix("shot ") {
@@ -312,6 +328,34 @@ pub async fn render_class_map(path: &str) {
                     }
                 }
             }
+        }
+    };
+    for _ in 0..3 {
+        draw();
+        next_frame().await;
+    }
+    draw();
+    get_screen_data().export_png(path);
+}
+
+/// `EMBERFALL_TRANSFORM=<file.png>`: Korrath's Transform effect on a map tile at six
+/// moments (human form before the flash, dragon after), side by side, then exits.
+pub async fn render_transform(path: &str) {
+    use crate::logic::unit::{Team, WeaponKind};
+    use crate::ui::sprites::{self, Pose};
+    let moments = [0.1f32, 0.3, 0.42, 0.5, 0.7, 0.9];
+    let cell = screen_width() / moments.len() as f32;
+    let tile = (cell * 0.4).floor();
+    let draw = || {
+        clear_background(Color::from_rgba(70, 60, 55, 255));
+        for (n, p) in moments.iter().enumerate() {
+            let r = Rect::new(n as f32 * cell + (cell - tile) / 2.0, screen_height() * 0.55, tile, tile);
+            draw_rectangle_lines(r.x, r.y, r.w, r.h, 1.0, Color::from_rgba(120, 110, 100, 255));
+            let key = if *p < crate::ui::battle_screen::TRANSFORM_SWAP { "hero_korrath" } else { "hero_korrath_dragon" };
+            let inset = r.w * 0.06;
+            sprites::draw(key, Team::Player, WeaponKind::Dragon, Pose::Idle, 0.0, r.x + inset, r.y + inset * 1.5, r.w - inset * 2.0, false, false, 1.0);
+            crate::ui::battle_screen::draw_transform(r, *p, 1.0 + *p);
+            draw_text(format!("p={:.2}", p), r.x, screen_height() * 0.95, 24.0, WHITE);
         }
     };
     for _ in 0..3 {

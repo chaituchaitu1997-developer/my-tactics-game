@@ -401,6 +401,16 @@ pub fn text_w(s: &str, size: f32) -> f32 {
     super::font::width(s, size)
 }
 
+/// The largest size up to `size` at which `s` (translated) is at most `max_w` wide.
+/// Steps down and measures again, as the pixel font does not scale smoothly.
+pub fn shrink_to(s: &str, max_w: f32, size: f32) -> f32 {
+    let mut k = size;
+    while k > 4.0 && text_w(s, k) > max_w {
+        k *= 0.94;
+    }
+    k
+}
+
 pub fn text_centered(s: &str, cx: f32, y: f32, size: f32, c: Color) {
     text(s, cx - text_w(s, size) / 2.0, y, size, c);
 }
@@ -579,18 +589,50 @@ pub fn wrap(s: &str, max_w: f32, size: f32) -> Vec<String> {
     let mut lines = Vec::new();
     let mut cur = String::new();
     for word in s.split_whitespace() {
-        let candidate = if cur.is_empty() { word.to_string() } else { format!("{} {}", cur, word) };
-        if text_w(&candidate, size) > max_w && !cur.is_empty() {
-            lines.push(std::mem::take(&mut cur));
-            cur = word.to_string();
-        } else {
-            cur = candidate;
+        // Japanese and Chinese have no spaces: a line may break between any two
+        // characters (punctuation stays with its neighbour).
+        for (n, piece) in break_units(word).into_iter().enumerate() {
+            let sep = if cur.is_empty() || n > 0 { "" } else { " " };
+            let candidate = format!("{}{}{}", cur, sep, piece);
+            if text_w(&candidate, size) > max_w && !cur.is_empty() {
+                lines.push(std::mem::take(&mut cur));
+                cur = piece;
+            } else {
+                cur = candidate;
+            }
         }
     }
     if !cur.is_empty() {
         lines.push(cur);
     }
     lines
+}
+
+/// True for Japanese / Chinese characters and their punctuation.
+fn is_cjk(c: char) -> bool {
+    matches!(c as u32, 0x2E80..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF)
+}
+
+/// Splits a space-free word where a line may break: before every CJK character, except
+/// that closing marks (。、！) stay with the character before and opening ones (「（) with
+/// the one after. A Latin word is one piece.
+fn break_units(word: &str) -> Vec<String> {
+    const CLOSING: &str = "。、，．！？：；」』）】〕〉》ー…々ぁぃぅぇぉっゃゅょァィゥェォッャュョ”’";
+    const OPENING: &str = "「『（【〔〈《“‘";
+    let mut out: Vec<String> = Vec::new();
+    let mut glue_next = false;
+    let mut prev_cjk = false;
+    for c in word.chars() {
+        let cjk = is_cjk(c) || CLOSING.contains(c) || OPENING.contains(c);
+        let starts_piece = !out.is_empty() && !glue_next && !CLOSING.contains(c) && (cjk || prev_cjk);
+        if out.is_empty() || starts_piece {
+            out.push(String::new());
+        }
+        out.last_mut().unwrap().push(c);
+        glue_next = OPENING.contains(c);
+        prev_cjk = cjk;
+    }
+    out
 }
 
 /// Base UI unit (font size) for full-screen menus.
@@ -603,5 +645,18 @@ pub fn a_or_an(word: &str) -> &'static str {
     match word.chars().next().map(|c| c.to_ascii_lowercase()) {
         Some('a' | 'e' | 'i' | 'o' | 'u') => "an",
         _ => "a",
+    }
+}
+
+#[cfg(test)]
+mod cjk_tests {
+    use super::*;
+
+    #[test]
+    fn japanese_breaks_between_characters_but_keeps_punctuation() {
+        assert_eq!(break_units("Kael"), vec!["Kael"]);
+        assert_eq!(break_units("剣を、取れ。"), vec!["剣", "を、", "取", "れ。"]);
+        assert_eq!(break_units("「はい」"), vec!["「は", "い」"]);
+        assert_eq!(break_units("HP回復"), vec!["HP", "回", "復"]);
     }
 }

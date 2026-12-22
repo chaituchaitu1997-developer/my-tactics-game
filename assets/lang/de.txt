@@ -58,6 +58,7 @@ Lv 1: HP {} Str {} Skl {} Spd {} Lck {} Def {} Res {} => St 1: KP {} Str {} Ges 
 
 # ---------------------------------------------------------------- Settings
 Settings => Einstellungen
+Language => Sprache
 Language: {} => Sprache: {}
 Music: {} => Musik: {}
 Sound Effects: {} => Soundeffekte: {}
@@ -1450,3 +1451,12 @@ Medium => Mittel
 Large => Groß
 Sellsword => Söldner
 Bowman => Schütze
+Loading... => Wird geladen...
+Text Speed: {} => Texttempo: {}
+Slow => Langsam
+Instant => Sofort
+Confirm Move: {} => Zug bestätigen: {}
+Team Shapes: {} => Team-Formen: {}
+Tap the marked tile again to move. => Tippe erneut auf das markierte Feld, um zu ziehen.
+Undo ({} left) => Rückgängig (noch {})
+Action undone => Aktion rückgängig gemacht

@@ -39,15 +39,8 @@ pub extern "C" fn quad_main() {
 async fn main() {
     // We read touches directly; don't also synthesize mouse clicks from them.
     simulate_mouse_with_touch(false);
-    // Show something while the soundtrack is synthesised (a few seconds on the web).
-    for _ in 0..2 {
-        clear_background(Color::from_rgba(16, 16, 30, 255));
-        let msg = "Emberfall - composing music...";
-        let size = (screen_height() / 18.0).max(20.0);
-        let w = ui::font::width(msg, size);
-        ui::font::draw(msg, (screen_width() - w) / 2.0, screen_height() / 2.0, size, Color::from_rgba(236, 194, 76, 255));
-        next_frame().await;
-    }
+    // The loading screen at once (plain first frame, then the title painting).
+    ui::loading::frame(0.0).await;
     #[cfg(not(target_os = "android"))]
     if let Ok(path) = std::env::var("EMBERFALL_SPRITES") {
         debug_script::render_sprite_sheet(&path).await;
@@ -69,6 +62,11 @@ async fn main() {
         return;
     }
     #[cfg(not(target_os = "android"))]
+    if let Ok(path) = std::env::var("EMBERFALL_TRANSFORM") {
+        debug_script::render_transform(&path).await;
+        return;
+    }
+    #[cfg(not(target_os = "android"))]
     if let Ok(path) = std::env::var("EMBERFALL_BREATH") {
         debug_script::render_breath(&path).await;
         return;
@@ -84,8 +82,16 @@ async fn main() {
         return;
     }
     let profile = ui::storage::load_profile();
+    // The loading screen speaks the player's language.
+    ui::i18n::set(ui::i18n::Lang::from_code(&profile.language));
+    ui::loading::frame(0.0).await;
     let (music, sfx) = ui::App::music_enabled(&profile);
     ui::audio::init(music, sfx).await;
+    ui::clock::init();
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    if ui::clock::trailer() {
+        ui::ads::set_backend(ui::ads::Backend::Off);
+    }
     let mut app = ui::App::new(profile);
     #[cfg(not(target_os = "android"))]
     let mut script = debug_script::Script::from_env();
@@ -96,10 +102,13 @@ async fn main() {
                 break;
             }
         }
+        ui::clock::tick();
         app.frame();
         ui::audio::update();
+        #[cfg(not(target_arch = "wasm32"))]
+        ui::clock::pace(app.calm());
         #[cfg(not(target_os = "android"))]
-        if let Some(s) = script.as_ref() {
+        if let Some(s) = script.as_mut() {
             s.after();
         }
         next_frame().await;

@@ -94,6 +94,48 @@ size and scale.
    a faint VIOLET glow (never blue) around one hand.
 ```
 
+## Sheet 4: female faces for generic soldiers (10) - added 22 Dec 2026
+
+About one generic soldier in three of these classes is drawn with the female class sprite, and shows this face instead of the male one. The game picks it up as `assets/portraits/class/<class>_f.png` (e.g. `lancer_f.png`); until a face exists the male one is shown.
+
+**Attach (new chat):**
+1. `assets/portraits/brenna.png` - style reference (painting, framing).
+2. `docs/refs/class_faces_male_ref.png` - the 10 male faces, numbered in the same order as below: same gear, but women.
+
+```
+[style header]
+
+Draw the female counterparts of the 10 numbered male faces in the second attached image,
+in the SAME ORDER and the SAME layout (2 rows of 5). Each woman wears the SAME helmet,
+armour, cloth and gear as the man with her number - only the person changes. Women
+soldiers: adult, plain and capable, not glamorous; varied ages, face shapes and hair
+colours (brown, black, auburn, blonde, grey). Hair tied back or short so it fits under
+helmets. They must NOT look like the hero in the first image or like each other.
+
+1. LANCER: open-faced round steel helmet, a braid showing at the neck, steel shoulder
+   guards, blue tabard, lance shaft over the shoulder.
+2. HALBERDIER: steel helmet with the visor raised and a blue plume, face visible,
+   heavy layered pauldrons.
+3. ARCHER: short dark hair, blue hood down on the shoulders, quiver of arrows over
+   the shoulder, strap across the chest.
+4. SNIPER: blue hood UP, a few strands of hair showing, steel shoulder guard on one side,
+   sharp focused eyes.
+5. MAGE: young spellcaster, hair in a low bun, blue hooded robe with the hood down,
+   round gold clasp.
+6. SAGE: older scholar, grey hair pinned up, a few wrinkles, high-collared blue robe
+   with gold trim and gold clasp.
+7. BISHOP: tall blue mitre with a gold cross, white and gold stole, calm face, hair
+   hidden or short.
+8. HERO: veteran swordswoman, small scar on the cheek, short messy hair, steel cuirass,
+   blue cape with a round silver clasp.
+9. MERCENARY: hardened sell-sword, auburn hair tied back, leather jerkin over a blue
+   tunic, one steel shoulder pad.
+10. PALADIN: plumed steel helmet with an open face and gold trim, white plume, gold-
+   trimmed plate, blue cape.
+```
+
+**Check:** same order as the reference (1-5 top row, 6-10 bottom row); clothes solid blue; gear matches the male face with the same number; no one looks like Brenna, Tamsin, Ilse, Rhea, Liese, Sable or Khadra.
+
 ---
 
 ## Check before sending
@@ -107,4 +149,4 @@ size and scale.
 
 ## Order
 
-Sheet 1 first: Brigands, Soldiers, Fighters and Archers are the most common enemies.
+Sheet 4 (female faces) is the only one still open (22 Dec). For the first three: Sheet 1 first: Brigands, Soldiers, Fighters and Archers are the most common enemies.

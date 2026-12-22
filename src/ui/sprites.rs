@@ -77,6 +77,8 @@ const SETS: &[SpriteSet] = &[
     sprite_set!("class_sage_f", true),
     sprite_set!("class_mercenary_f", true),
     sprite_set!("class_hero_f", true),
+    sprite_set!("class_bishop_f", true),
+    sprite_set!("class_paladin_f", true),
     sprite_set!("class_soldier", true),
     sprite_set!("class_brigand", true),
     sprite_set!("class_fighter", true),
@@ -161,6 +163,7 @@ type WeaponStance = (&'static str, crate::logic::unit::WeaponKind, &'static [u8]
 const WEAPON_STANCES: &[WeaponStance] = &[
     weapon_stance!("class_highlord", Lance, "lance"),
     weapon_stance!("class_hero", Axe, "axe"),
+    weapon_stance!("class_hero_f", Axe, "axe"),
     weapon_stance!("class_general", Axe, "axe"),
     weapon_stance!("class_paladin", Sword, "sword"),
     weapon_stance!("class_paladin", Axe, "axe"),
@@ -196,6 +199,12 @@ pub fn for_unit(class: crate::logic::unit::Class, name: &str) -> Option<&'static
         }
     }
     Some(base)
+}
+
+/// The female sheet of a class, if one exists (for generic soldiers).
+pub fn female_for_class(class: crate::logic::unit::Class) -> Option<&'static str> {
+    let female = format!("{}_f", for_class(class)?);
+    SETS.iter().find(|s| s.0 == female).map(|s| s.0)
 }
 
 pub fn for_class(class: crate::logic::unit::Class) -> Option<&'static str> {
@@ -962,6 +971,14 @@ mod female_tests {
         assert_eq!(for_unit(Class::Sage, "Seren"), Some("class_sage_f"));
         assert_eq!(for_unit(Class::Mercenary, "Sable"), Some("class_mercenary_f"));
         assert_eq!(for_unit(Class::Hero, "Rhea"), Some("class_hero_f"));
+        assert_eq!(for_unit(Class::Bishop, "Liese"), Some("class_bishop_f"));
+        assert_eq!(for_unit(Class::Bishop, "Aldous"), Some("class_bishop"));
+        assert_eq!(for_unit(Class::Paladin, "Khadra"), Some("class_paladin_f"));
+        assert_eq!(for_unit(Class::Paladin, "Sand Rider"), Some("class_paladin"));
+        assert_eq!(female_for_class(Class::Lancer), Some("class_lancer_f"));
+        assert_eq!(female_for_class(Class::Knight), None);
+        // The female Hero has her own axe stance (21 Dec), not the male one borrowed.
+        assert!(WEAPON_STANCES.iter().any(|w| w.0 == "class_hero_f" && w.1 == crate::logic::unit::WeaponKind::Axe));
         // No female General sheet: Ysolde keeps the common one.
         assert_eq!(for_unit(Class::General, "Ysolde"), Some("class_general"));
         // Every female sheet is a tinted class set next to its male one.

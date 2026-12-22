@@ -98,11 +98,24 @@ pub struct Profile {
     /// Game language code ("en", "es"); see ui::i18n.
     #[serde(default = "english")]
     pub language: String,
+    /// Text Speed: 0 Slow, 1 Normal, 2 Fast, 3 Instant.
+    #[serde(default = "normal_speed")]
+    pub text_speed: u8,
+    /// Team markers with shapes as well as colours.
+    #[serde(default)]
+    pub team_shapes: bool,
+    /// Move only on a second tap of the same tile.
+    #[serde(default)]
+    pub confirm_move: bool,
+}
+
+fn normal_speed() -> u8 {
+    1
 }
 
 impl Default for Profile {
     fn default() -> Self {
-        Profile { music: true, sfx: true, unlocked: Vec::new(), arena_wins: 0, chests: 0, steals: 0, skirmish_wins: 0, promotions: 0, max_forge: 0, completed: None, fast_moves: false, skip_enemy_scenes: false, large_text: false, vibration: true, auto_end: true, enemy_range: false, fight_scenes: true, tutorial_done: false, tips_seen: Vec::new(), legends_owned: Vec::new(), remove_ads: false, language: english() }
+        Profile { music: true, sfx: true, unlocked: Vec::new(), arena_wins: 0, chests: 0, steals: 0, skirmish_wins: 0, promotions: 0, max_forge: 0, completed: None, fast_moves: false, skip_enemy_scenes: false, large_text: false, vibration: true, auto_end: true, enemy_range: false, fight_scenes: true, tutorial_done: false, tips_seen: Vec::new(), legends_owned: Vec::new(), remove_ads: false, language: english(), text_speed: 1, team_shapes: false, confirm_move: false }
     }
 }
 
@@ -229,6 +242,14 @@ mod tests {
         p.promotions = 1;
         let got = p.check(&c);
         assert_eq!(got.len(), 5, "{got:?}");
+    }
+
+    #[test]
+    fn an_old_profile_gets_the_new_settings_at_their_defaults() {
+        // A profile saved before Text Speed / Team Shapes / Confirm Move existed.
+        let p: Profile = serde_json::from_str(r#"{"music":true,"sfx":false}"#).unwrap();
+        assert_eq!((p.text_speed, p.team_shapes, p.confirm_move), (1, false, false));
+        assert!(!p.sfx);
     }
 
     #[test]

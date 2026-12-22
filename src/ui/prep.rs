@@ -159,7 +159,7 @@ impl PrepScreen {
             }
         }
         self.legends = c.sync_legends(&self.legends_owned);
-        let dt = get_frame_time().min(0.05);
+        let dt = super::clock::dt().min(0.05);
         self.time += dt;
         if let Some((_, t)) = &mut self.msg {
             *t -= dt;
@@ -237,7 +237,7 @@ impl PrepScreen {
             draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.0, 0.0, 0.5));
             dialogue_box(Rect::new(0.0, 0.0, w, h), u, line.speaker, line.text, look, *t);
             if input.take().is_some() {
-                if *t < super::i18n::tr(line.text).chars().count() as f32 / 90.0 {
+                if *t < super::i18n::tr(line.text).chars().count() as f32 / super::settings::text_cps() {
                     *t = 100.0;
                 } else {
                     *idx += 1;
@@ -395,8 +395,10 @@ impl PrepScreen {
         lines.push(L::Text(format!("Deploy {} of {} units", slots.min(c.army.len()), c.army.len()), u * 0.8, DIM, u * 1.05));
         lines.push(L::Gold(u * 1.1));
         let mode = if c.permadeath { "Permadeath: ON" } else { "Permadeath: OFF" };
-        let ng = if c.ng_plus > 0 { format!("   New Game+{}", c.ng_plus) } else { String::new() };
-        lines.push(L::Text(format!("{}   {}{}", mode, c.difficulty.name(), ng), u * 0.8, if c.permadeath { BAD } else { DIM }, u * 1.0));
+        let ng = if c.ng_plus > 0 { format!("   {}{}", super::i18n::tr("New Game+"), c.ng_plus) } else { String::new() };
+        // Pieces translated here: the whole line has no translation of its own.
+        let line = format!("{}   {}{}", super::i18n::tr(mode), super::i18n::tr(c.difficulty.name()), ng);
+        lines.push(L::Text(line, u * 0.8, if c.permadeath { BAD } else { DIM }, u * 1.0));
         let step = |l: &L| match l {
             L::Text(_, _, _, st) | L::Rule(st) | L::Gold(st) => *st,
         };
@@ -567,7 +569,11 @@ impl PrepScreen {
             None => format!("Selected {} / {}", dep.len(), cap),
         };
         text_right(&counter, r.x + r.w - u * 1.2, r.y + u * 1.9, u * 1.1, if dep.len() == cap { GOOD } else { INK });
-        text("Tap a character to add or remove them. Gold-framed units are required by the story.", r.x + u * 1.2, r.y + u * 3.0, u * 0.7, DIM);
+        let hint = "Tap a character to add or remove them. Gold-framed units are required by the story.";
+        // Longer languages (German...) shrink to fit the panel.
+        let room = r.w - u * 2.4;
+        let size = super::widgets::shrink_to(hint, room, u * 0.7);
+        text(hint, r.x + u * 1.2, r.y + u * 3.0, size, DIM);
         // Grid of cards
         let n = c.army.len();
         let cols = if w > h * 1.4 { 6 } else { 4 };
@@ -1008,7 +1014,7 @@ impl PrepScreen {
             let r = Rect::new(x, y, w, ih);
             let style = if self.item == Some(i) { ButtonStyle::Primary } else { ButtonStyle::Normal };
             let usable = if c.army[self.unit].can_use(it.id) { "".into() } else { super::i18n::tr(" (can't use)") };
-            let label = format!("{}{}{}", if eq == Some(i) { "* " } else { "" }, it.label(), usable);
+            let label = format!("{}{}{}", if eq == Some(i) { "* " } else { "" }, super::i18n::tr(&it.label()), usable);
             if button(input, r, &label, style, u * 0.8) {
                 self.item = if self.item == Some(i) { None } else { Some(i) };
             }
@@ -1842,6 +1848,7 @@ impl PrepScreen {
                     trial.items.insert(0, crate::logic::items::Item::new(*id));
                     let (a1, h1, _, c1) = crate::logic::combat::sheet(&trial);
                     for (name, before, after) in [("Atk", a0, a1), ("Hit", h0, h1), ("Crit", c0, c1)] {
+                        let name = super::i18n::tr(name);
                         let d = after.unwrap_or(0) - before.unwrap_or(0);
                         let (s, col) = match d {
                             0 => (format!("{} =", name), DIM),
@@ -1915,7 +1922,7 @@ fn unit_sheet(un: &Unit, x: f32, mut y: f32, w: f32, u: f32, time: f32) -> f32 {
     let ps = u * 4.0;
     let bob = (time * 2.0) as i32 % 2 == 0;
     // Own portrait, or the class's common face for hired / generic units.
-    if super::portraits::get(&un.name).is_some() || super::portraits::class_face(un.class, un.team).is_some() {
+    if super::portraits::get(&un.name).is_some() || super::portraits::class_face(un.class, un.team, false).is_some() {
         gfx::draw_portrait_of(&un.name, Some(UnitLook::of(un)), x, y - u * 0.9, ps);
     } else {
         gfx::draw_unit(UnitLook::of(un), x, y - u * 0.8, ps, false, 1.0, bob);

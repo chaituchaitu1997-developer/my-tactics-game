@@ -138,7 +138,8 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
     STATE.with(|s| f(&mut s.borrow_mut()))
 }
 
-#[cfg(test)]
+/// Tests, and desktop trailer recording (`EMBERFALL_TRAILER=1` turns ads off).
+#[cfg(any(test, not(any(target_arch = "wasm32", target_os = "android"))))]
 pub fn set_backend(b: Backend) {
     with(|s| {
         s.backend = b;

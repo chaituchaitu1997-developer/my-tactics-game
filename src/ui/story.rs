@@ -36,7 +36,7 @@ impl StoryScreen {
 
     /// Returns true when the scene is over.
     pub fn frame(&mut self) -> bool {
-        let dt = get_frame_time().min(0.05);
+        let dt = super::clock::dt().min(0.05);
         self.t += dt;
         self.time += dt;
         let (w, h) = (screen_width(), screen_height());
@@ -74,7 +74,7 @@ impl StoryScreen {
         let area = Rect::new(0.0, 0.0, w, h);
         dialogue_box(area, u, line.speaker, line.text, look, self.t);
         if input.take().is_some() {
-            let full = (super::i18n::tr(line.text).chars().count() as f32) / 90.0;
+            let full = (super::i18n::tr(line.text).chars().count() as f32) / super::settings::text_cps();
             if self.t < full {
                 self.t = 100.0; // reveal
             } else {

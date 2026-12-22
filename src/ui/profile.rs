@@ -170,7 +170,9 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
     // battle boxes, shrinking (and at worst cutting with "...") rather than overlapping.
     let bio = character_bio(un);
     let room_top = battle_end + u * 1.3;
-    let room = (mid.y + mid.h - u * 0.6) - room_top;
+    // The last line ends clear of the frame (long French / Russian bios touched it).
+    let text_bottom = mid.y + mid.h - u * 1.1;
+    let room = text_bottom - room_top;
     let mut size = u * 0.74;
     let mut lines = wrap(&bio, mid.w - u * 2.4, size);
     while size > u * 0.56 && lines.len() as f32 * size * 1.28 > room {
@@ -185,7 +187,7 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
             l.push_str(" ...");
         }
     }
-    let mut ty = mid.y + mid.h - u * 0.9 - (lines.len() as f32 - 1.0) * lh;
+    let mut ty = text_bottom - size - (lines.len() as f32 - 1.0) * lh;
     draw_line(mid.x + u * 1.2, ty - size * 1.55, mid.x + mid.w - u * 1.2, ty - size * 1.55, 1.0, rgb(90, 110, 170));
     for l in lines {
         text(&l, mid.x + u * 1.2, ty, size, rgb(200, 218, 255));
@@ -209,7 +211,7 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
             gradient(r, top, bot);
             draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, if on { rgb(230, 210, 140) } else { rgb(120, 126, 170) });
         }
-        let size = (u * 0.8).min(u * 0.8 * (r.w - u * 0.6) / text_w(label, u * 0.8).max(1.0));
+        let size = super::widgets::shrink_to(label, r.w - u * 0.8, u * 0.8);
         text_centered(label, r.x + r.w / 2.0, r.y + r.h * 0.66, size, if on { INK } else { DIM });
         if input.tapped_in(r) {
             PROFILE_TAB.store(k as u8, Ordering::Relaxed);
@@ -236,7 +238,7 @@ pub fn draw(un: &Unit, bonds: &[String], input: &mut Input, time: f32, paging: b
                 Some(it) => {
                     let c = if Some(slot) == eq { ACCENT } else if un.can_use(it.id) { INK } else { DIM };
                     let mark = if Some(slot) == eq { "* " } else { "" };
-                    let label = format!("{}{}", mark, it.name());
+                    let label = format!("{}{}", mark, super::i18n::tr(&it.name()));
                     let icon = (ih * 0.9).min(u * 1.25);
                     gfx::draw_item_icon(it.id, x0 - u * 0.2, base - icon * 0.8, icon);
                     // Right columns: rank needed, then uses; the name shrinks to fit before them.

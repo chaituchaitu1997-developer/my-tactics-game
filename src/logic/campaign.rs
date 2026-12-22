@@ -1517,6 +1517,8 @@ pub enum Tuning {
     Easy,
     Normal,
     Hard,
+    /// Normal New Game+: plays like Hard did before the 22 Dec Hard pass (own tables).
+    NormalPlus,
     HardPlus,
 }
 
@@ -1526,11 +1528,13 @@ pub enum Tuning {
 pub fn foe_adjust(t: Tuning, chapter: usize) -> i32 {
     const EASY: [i32; 24] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     const NORMAL: [i32; 24] = [0, 0, -1, -2, 1, 6, 10, 4, 10, 2, 8, 8, -5, 10, 10, 8, 10, 10, 10, 10, 3, 10, 10, 0];
-    const HARD: [i32; 24] = [2, 1, -1, -2, 3, 6, 1, -2, 9, -8, 5, 0, -10, 10, 9, 6, 7, 5, 9, 10, -4, 10, 10, -5];
+    const HARD_BEFORE_22_DEC: [i32; 24] = [2, 1, -1, -2, 3, 6, 1, -2, 9, -8, 5, 0, -10, 10, 9, 6, 7, 5, 9, 10, -4, 10, 10, -5];
+    const HARD: [i32; 24] = [4, 4, 0, -2, 8, 6, 0, -2, 10, -6, 5, 0, -11, 9, 9, 6, 8, 5, 9, 9, -4, 8, 8, -3];
     let table = match t {
         Tuning::Easy => &EASY,
         Tuning::Normal => &NORMAL,
         Tuning::Hard | Tuning::HardPlus => &HARD,
+        Tuning::NormalPlus => &HARD_BEFORE_22_DEC,
     };
     table.get(chapter).copied().unwrap_or(0)
 }
@@ -1539,7 +1543,7 @@ pub fn foe_adjust(t: Tuning, chapter: usize) -> i32 {
 pub fn extra_foe_level_drop(t: Tuning) -> i32 {
     match t {
         Tuning::Easy | Tuning::Normal => 2,
-        Tuning::Hard | Tuning::HardPlus => 0,
+        Tuning::Hard | Tuning::NormalPlus | Tuning::HardPlus => 0,
     }
 }
 
@@ -1552,14 +1556,14 @@ pub fn enemy_level_bonus(t: Tuning, chapter: usize) -> i32 {
     // The final battle's foes are already the strongest: a smaller boost there.
     let last = chapter + 1 >= CHAPTER_COUNT;
     // The two biggest late maps (Chapters 13 and 23) already field the most foes.
-    let ease = if matches!(chapter + 1, 13 | 23) && matches!(t, Tuning::Hard | Tuning::HardPlus) { 2 } else { 0 };
+    let ease = if matches!(chapter + 1, 13 | 23) && matches!(t, Tuning::Hard | Tuning::NormalPlus | Tuning::HardPlus) { 2 } else { 0 };
     let bonus = match t {
         Tuning::Easy => 0,
         Tuning::Normal if last => 3,
-        Tuning::Hard if last => 3,
+        Tuning::Hard | Tuning::NormalPlus if last => 3,
         Tuning::HardPlus if last => 4,
         Tuning::Normal => if late { 7 } else { 1 },
-        Tuning::Hard => if late { 8 } else { 2 },
+        Tuning::Hard | Tuning::NormalPlus => if late { 8 } else { 2 },
         Tuning::HardPlus => if late { 8 } else { 3 },
     };
     (bonus - ease + chapter_level_boost(t, chapter)).max(0)
@@ -1569,11 +1573,15 @@ pub fn enemy_level_bonus(t: Tuning, chapter: usize) -> i32 {
 /// not enough against the deployed army; tuned with the careful-player simulation.
 pub fn chapter_level_boost(t: Tuning, chapter: usize) -> i32 {
     const LV_NORMAL: [i32; 24] = [0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 3, 0, 0, 2, 0, 1, 5, 0, 5, 1, 0];
-    const LV_HARD: [i32; 24] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0];
+    const LV_HARD: [i32; 24] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 0, 0, 1, 0, 3, 0, 3, 2, 0];
+    // New Game+ (Normal and Hard) keeps the levels it was tuned with (the 22 Dec Hard
+    // pass changed LV_HARD).
+    const LV_HARD_PLUS: [i32; 24] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0];
     let table = match t {
         Tuning::Easy => return 0,
         Tuning::Normal => &LV_NORMAL,
-        Tuning::Hard | Tuning::HardPlus => &LV_HARD,
+        Tuning::Hard => &LV_HARD,
+        Tuning::NormalPlus | Tuning::HardPlus => &LV_HARD_PLUS,
     };
     table.get(chapter).copied().unwrap_or(0)
 }
@@ -2033,7 +2041,8 @@ impl Campaign {
         // careful-player simulation: positive adds foes, negative leaves some out.
         const NG_EASY: [i32; 24] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         const NG_NORMAL: [i32; 24] = [0, 0, 0, 0, 0, 2, 0, 10, 5, 10, 5, 2, 2, -5, 5, 0, 2, 2, -2, -2, 1, -6, -8, -1];
-        const NG_HARD: [i32; 24] = [6, 5, 5, 2, 4, -5, 4, 5, -5, 10, 4, 10, 2, -7, 6, 7, 10, 0, -7, -6, 1, 3, -10, 0];
+        // NG+ Hard is tuned on top of HARD: when HARD changes, this changes the other way.
+        const NG_HARD: [i32; 24] = [4, 2, 4, 2, -1, -5, 5, 5, -6, 8, 4, 10, 3, -6, 6, 7, 9, 0, -7, -5, 1, 5, -8, -2];
         let table = match self.difficulty {
             Difficulty::Easy => &NG_EASY,
             Difficulty::Normal => &NG_NORMAL,
@@ -2047,7 +2056,8 @@ impl Campaign {
         match (self.difficulty, self.ng_plus > 0) {
             (Difficulty::Easy, false) => Tuning::Easy,
             (Difficulty::Easy, true) | (Difficulty::Normal, false) => Tuning::Normal,
-            (Difficulty::Normal, true) | (Difficulty::Hard, false) => Tuning::Hard,
+            (Difficulty::Normal, true) => Tuning::NormalPlus,
+            (Difficulty::Hard, false) => Tuning::Hard,
             (Difficulty::Hard, true) => Tuning::HardPlus,
         }
     }

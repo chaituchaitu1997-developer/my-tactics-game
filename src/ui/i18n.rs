@@ -25,10 +25,14 @@ pub enum Lang {
     French,
     German,
     Italian,
+    Russian,
+    Japanese,
+    /// Simplified Chinese.
+    Chinese,
 }
 
 /// Every language, in the order the Settings button cycles through them.
-pub const ALL: [Lang; 6] = [Lang::English, Lang::Spanish, Lang::Portuguese, Lang::French, Lang::German, Lang::Italian];
+pub const ALL: [Lang; 9] = [Lang::English, Lang::Spanish, Lang::Portuguese, Lang::French, Lang::German, Lang::Italian, Lang::Russian, Lang::Japanese, Lang::Chinese];
 
 impl Lang {
     /// Short code kept in the profile ("en", "es").
@@ -40,6 +44,9 @@ impl Lang {
             Lang::French => "fr",
             Lang::German => "de",
             Lang::Italian => "it",
+            Lang::Russian => "ru",
+            Lang::Japanese => "ja",
+            Lang::Chinese => "zh",
         }
     }
 
@@ -52,17 +59,14 @@ impl Lang {
             Lang::French => "Français",
             Lang::German => "Deutsch",
             Lang::Italian => "Italiano",
+            Lang::Russian => "Русский",
+            Lang::Japanese => "日本語",
+            Lang::Chinese => "简体中文",
         }
     }
 
     pub fn from_code(code: &str) -> Lang {
         ALL.into_iter().find(|l| l.code() == code).unwrap_or(Lang::English)
-    }
-
-    /// The next language in the Settings cycle.
-    pub fn next(self) -> Lang {
-        let i = ALL.iter().position(|l| *l == self).unwrap_or(0);
-        ALL[(i + 1) % ALL.len()]
     }
 
     fn source(self) -> Option<&'static str> {
@@ -73,6 +77,9 @@ impl Lang {
             Lang::French => Some(include_str!("../../assets/lang/fr.txt")),
             Lang::German => Some(include_str!("../../assets/lang/de.txt")),
             Lang::Italian => Some(include_str!("../../assets/lang/it.txt")),
+            Lang::Russian => Some(include_str!("../../assets/lang/ru.txt")),
+            Lang::Japanese => Some(include_str!("../../assets/lang/ja.txt")),
+            Lang::Chinese => Some(include_str!("../../assets/lang/zh.txt")),
         }
     }
 }
@@ -130,6 +137,9 @@ impl Table {
         if depth > 2 {
             return None;
         }
+        // The first pattern that fits is used, unless a later one fits with every gap
+        // translated ("Scouts report {}." also fits a two-gap scout report, badly).
+        let mut first: Option<String> = None;
         for (parts, out) in &self.patterns {
             // A gap may hold several words ("Iron Sword 30/45"): of all the ways to split the
             // text, keep the one where the most gaps have a translation of their own.
@@ -139,11 +149,31 @@ impl Table {
                 (known, std::cmp::Reverse(*i))
             });
             if let Some((_, caps)) = best {
-                let caps: Vec<String> = caps.iter().map(|c| self.translate(c, depth + 1).unwrap_or_else(|| c.to_string())).collect();
-                return Some(fill(out, &caps));
+                let whole = caps.iter().all(|c| matches!(*c, "a" | "an") || self.translate(c, depth + 1).is_some());
+                if !whole && first.is_some() {
+                    continue;
+                }
+                // English "a" / "an" (filled in before an item or class name) has no place in
+                // other languages: drop it, and the space it leaves.
+                let article = caps.iter().any(|c| matches!(*c, "a" | "an"));
+                let caps: Vec<String> = caps
+                    .iter()
+                    .map(|c| if matches!(*c, "a" | "an") { String::new() } else { self.translate(c, depth + 1).unwrap_or_else(|| c.to_string()) })
+                    .collect();
+                let mut t = fill(out, &caps);
+                if article {
+                    while t.contains("  ") {
+                        t = t.replace("  ", " ");
+                    }
+                    t = t.replace(": ,", ":").replace(" !", "!").trim().to_string();
+                }
+                if whole {
+                    return Some(t);
+                }
+                first = Some(t);
             }
         }
-        None
+        first
     }
 }
 
@@ -283,6 +313,21 @@ mod tests {
     }
 
     #[test]
+    fn english_articles_are_dropped() {
+        let t = Table::parse("Iron Lance => Lanza de hierro\nBought {} {} for {}. => Comprado: {} {} para {}.\n");
+        assert_eq!(t.translate("Bought an Iron Lance for Kael.", 0).as_deref(), Some("Comprado: Lanza de hierro para Kael."));
+        let t = Table::parse("Iron Lance => 鉄の槍\nBought {} {} for {}. => {3}のために{1}{2}を買った。\n");
+        assert_eq!(t.translate("Bought an Iron Lance for Kael.", 0).as_deref(), Some("Kaelのために鉄の槍を買った。"));
+    }
+
+    #[test]
+    fn a_pattern_with_every_gap_known_wins_over_an_earlier_one() {
+        // "Scouts report {}." also fits, but its one gap holds untranslatable text.
+        let t = Table::parse("Scouts report {}. => Späher melden {}.\nScouts report {}.{} => Späher melden {}.{}\nknights => Ritter\n{} {} ahead => {} {} voraus\nThe shop's {} would help. => Im Laden würde {} helfen.\nHammer => Hammer\n");
+        assert_eq!(t.translate("Scouts report 3 knights ahead. The shop's Hammer would help.", 0).as_deref(), Some("Späher melden 3 Ritter voraus. Im Laden würde Hammer helfen."));
+    }
+
+    #[test]
     fn names_with_spaces_fill_one_gap() {
         let t = Table::parse("Iron Sword => Espada de hierro\n{} {}/{} => {} {}/{}\n");
         assert_eq!(t.translate("Iron Sword 30/45", 0).as_deref(), Some("Espada de hierro 30/45"));
@@ -350,3 +395,4 @@ mod tests {
         }
     }
 }
+

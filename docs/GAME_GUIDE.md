@@ -12,7 +12,7 @@ Emberfall Tactics is a retro, turn-based tactical RPG with 24 story chapters, bu
 | Platforms | Android 5.0+ (APK, 18 MB), web browser, Mac / Windows / Linux |
 | Length | 24 chapters in 4 acts, plus optional arena bouts (1 vs 1 and 2 vs 2) |
 | Characters | 23 heroes, 2 allied leaders, 19 bosses, hireable mercenaries |
-| Art | Hand-made pixel art: hero and villain portraits, a common face per class for generic units, sprites for every base class and most promoted ones (Kael, Highlord, Hero, Halberdier, Warrior, Sniper, General, Paladin), with separate animations for each weapon a class can use, in team colours (blue, red, green), map tiles for all six regions and castles, item icons, battle effects and the interface; still drawn in code: the other promoted classes, the fight backgrounds and the music |
+| Art | Hand-made pixel art: hero and villain portraits, a common face per class for generic units, sprites for every base class and most promoted ones (Kael, Highlord, Hero, Halberdier, Warrior, Sniper, General, Paladin), with separate animations for each weapon a class can use, in team colours (blue, red, green), women of the story drawn with female versions of their class (Lancer, Halberdier, Archer, Sniper, Mage, Sage, Bishop, Hero, Mercenary, Paladin; Clerics and fliers are female already), and about one generic soldier in three of those classes drawn as a woman with her own class face (each soldier keeps the same look all battle and after loading), map tiles for all six regions and castles, item icons, battle effects and the interface; still drawn in code: the other promoted classes, the fight backgrounds and the music |
 
 Every chapter follows the same loop: a **story scene**, then **camp** (prepare the army), then the **battle**, then a short ending scene. Progress saves automatically before each battle and at the start of every turn.
 
@@ -133,7 +133,7 @@ Closing an ad early gives nothing. **Remove Ads** (a purchase) gives these rewar
 | Hero | Class | Weapon | Skill |
 | --- | --- | --- | --- |
 | Ren Ashpalm | Monk | Gauntlets: Mt 4, Hit 90, Crt 10, Rng 1 | Flowing Strikes: no weapon triangle; strikes twice when 2+ Spd faster (others need 4) |
-| Korrath Emberscale | Shapeshifter | Dragon Heart: claws Mt 6, Hit 85, Rng 1 | Dragonblood: **Transform** command, once per battle, uses his action. For 3 turns: +5 Str, +6 Def, +3 Res and fire breath (Mt 9, Hit 80, Rng 1-2) |
+| Korrath Emberscale | Shapeshifter | Dragon Heart: claws Mt 6, Hit 85, Rng 1 | Dragonblood: **Transform** command, once per battle, uses his action (an effect plays on his tile: embers gather, a flash and pillar of light, he becomes the dragon, a fire shockwave). For 3 turns: +5 Str, +6 Def, +3 Res and fire breath (Mt 9, Hit 80, Rng 1-2) |
 | Hilde Gearwright | Siege Engineer | Ballista: Mt 9, Hit 75, Rng 3-6 | Bombard: double damage to Knights and Generals. Moves OR fires each turn; never shoots twice; can't counter at range 1-2 |
 
 Rules: they are a little stronger than story units (Lv 1 stats Ren 22/7/8/10/6/5/5, Korrath 25/8/6/6/5/7/4, Hilde 22/8/9/4/6/6/3; HP/Str/Skl/Spd/Lck/Def/Res). They join at one level below the army's average and catch up the same way if they fall behind. They **never promote**; instead they level up to **30** (everyone else stops at 20 per class). At camp they appear after the army, tagged **Legend**, in Army & Items, Shop, Convoy, Trade and Profiles: buy them Vulneraries, Elixirs and stat boosters, give or store items. Their own weapon **grows with them: +1 Mt every 4 levels** (Lv 28: +7, e.g. Gauntlets Mt 11 before rank bonus) and shows **(never breaks)** (an infinity sign on the Status screen) and can't be discarded, stored, sold or traded; they can't use other weapons. They are **never lost**: with permadeath on they retreat and return. They have no story lines.
@@ -485,23 +485,30 @@ The ending shows an epilogue line for every surviving hero, mentioning their A-r
 
 ## Settings, saving and platforms
 
-The game saves on its own, and on Android it resumes a battle exactly where you left it.
+The game saves on its own, and on Android it resumes a battle exactly where you left it. The Settings panel shows its options in two columns with Close at the bottom.
 
 | Setting | Options |
 | --- | --- |
-| Language | English, Español, Português (Brazil), Français, Deutsch, Italiano. Switches at once and is remembered. The whole game is translated: menus, battle, story, camp talks, supports, endings and class / item / skill names (character and place names stay as they are) |
+| Language | Tap it to open a list: English, Español, Português (Brazil), Français, Deutsch, Italiano, Русский (Russian), 日本語 (Japanese), 简体中文 (Simplified Chinese), each in its own language, in two columns, the current one framed in gold. Picking one switches at once and is remembered. The whole game is translated: menus, battle, story, camp talks, supports, endings and class / item / skill names (in the Latin-alphabet languages character and place names stay as they are; Russian, Japanese and Chinese write them in their own script) |
 | Music / Sound Effects | On, Off |
 | Game Speed | Normal, Fast (about 1.8x) |
+| Text Speed | Slow, Normal, Fast, Instant (how fast story and battle text types out; a tap still shows the whole line at once) |
 | Enemy Fight Scenes | On, Off (skip close-ups on the enemy's turn) |
 | Large Text | On, Off (about 18% bigger) |
 | Vibration | On, Off (Android: buzzes on hits, crits, level-ups) |
 | Auto End Turn | On (the turn ends once every unit has acted), Off (wait for End Turn) |
+| Confirm Move | Off (default: a tap on a blue tile moves the unit), On (the first tap marks the tile, shows the path in gold dots and "Tap the marked tile again to move."; a second tap on it moves) |
+| Team Shapes | Off (default), On (colour-blind help: each team also gets a shape, a circle for your army, a diamond for enemies, a square for allies, as a small badge beside each unit, at its feet and on the minimap) |
 | Battle Scenes | On, Off (at camp) |
 
 - **Save / Load:** three manual save slots, from the **Save / Load** icon (floppy disk, top right) at camp (which also has Quit to Title), from **Menu > Save / Load** in battle, and **Load Game** on the title screen. A mid-battle save keeps the exact turn. Each slot shows the chapter number and name (never how many chapters there are), camp or battle turn, and when it was saved (local time); tap a used slot twice to overwrite it or load it. Load also lists the automatic save (**Auto**, read-only), and each used slot has a **Delete** button (tap twice).
+- **Undo:** after one of your units finishes acting, an **Undo (N left)** button appears under Range / Menu. It puts the battle back to just before that unit's action (where it stood, HP, items, enemies hit). Up to **3 undos per battle**, only for the last action and only during your own turn (it is gone once the enemy phase starts, so with Auto End Turn on the last unit's action can't be undone). The dice are put back too: the same attack after an undo gives the same result, so it fixes mis-taps but can't re-roll a miss. Not in Arena bouts.
+- **Action menu:** the command list beside a unit (Attack, Items, Wait...) has taller rows for easier tapping; a very long list shrinks to fit the screen.
 - **Battle buttons:** End Turn, **Next Unit** (jumps to the next unit still to act; **Give Up** in an Arena bout), **Range** and **Menu** sit top right. Range shades every tile an enemy can reach (a green light on the button while it is on; your choice is remembered for later battles). Menu opens a panel in the middle of the screen with Objectives, Save / Load (not in Arena bouts), Settings, Map On/Off and **Save & Quit** (asks Yes / No; the battle is saved so Continue resumes that turn; not in Arena bouts); Close or a tap outside shuts it. Zoom **- / +** sits under the minimap (top left). During the enemy phase a **Pause** button sits top right: it freezes the enemy's turn and offers Resume or Settings (to save and quit, wait for your own turn); tapping the map instead fast-forwards the enemy phase. Drag the map a few tiles past any edge to uncover tiles under the buttons (a dimmed, blurred map shows beyond the edge).
 - **Autosave:** before every battle and at the start of every player turn. The last 3 chapters are kept as backups; a damaged save loads the newest one. If the phone closes the app, **Continue (in battle)** on the title screen resumes that turn.
 - **Tips:** the Chapter 1 tutorial and camp tips each show once, ever.
+- **Start-up:** a loading screen (the title painting and logo, a gold progress bar and "Loading..." in the chosen language) shows while the music and sounds load.
+- **Battery:** on the phone and desktop, after 2 seconds without a touch while nothing moves on screen, the game draws 30 frames a second instead of 60; a touch or any movement brings 60 back at once.
 - **Android:** 18 MB APK, Android 5.0 or newer, installed by sideloading (not on Google Play yet). The phone's volume buttons set the game's music and sound volume.
 - **Web:** runs in a browser; saves don't persist there.
 - **Desktop:** Mac, Windows and Linux builds from the same code.

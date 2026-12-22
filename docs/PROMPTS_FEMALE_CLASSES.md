@@ -338,9 +338,83 @@ no blur. No text, labels, grid or background. Real transparency, NOT a drawn
 checkerboard (else flat magenta #FF00FF).
 ```
 
+## 9. Female Bishop (promoted Cleric: Liese, Wren)
+
+NOT NEEDED (21 Dec): the owner's old 10 Dec Bishop sheet ("Bishop Mage Pixel Sprite
+Sheet.png", a young woman, retired 18 Dec) was reused as `class_bishop_f`. Prompt kept
+only in case it is ever redrawn.
+
+Written 21 Dec. Today a promoted Liese or Wren turns into the male Bishop (mitre, short
+hair). Attach `docs/refs/male_bishop_ref.png` AND `docs/refs/female_cleric_ref.png` (the
+game's Cleric sheet, already a woman: the one they promote from). New chat is fine.
+
+```
+The first attached image is a finished pixel-art sprite sheet of a male BISHOP (a
+promoted healer) for my tactics RPG: 13 poses in 3 rows (row 1: 2 idle + 4 walk; row 2:
+3 attack + 1 hit; row 3: 3 critical). The second attached image is my FEMALE CLERIC: the
+healer before she is promoted. Make the FEMALE VERSION of the Bishop sheet: a woman with
+the Cleric's face and long wavy brown hair (loose, falling past her shoulders, kept
+close to the body), now wearing the Bishop's outfit, in exactly the poses, order and
+3-row layout of the first image.
+
+Keep the rest the same as the first image: the tall blue-and-gold mitre with the gold
+cross (her hair flows out from under it), white robe with the BLUE front panel and gold
+trim, brown belt with the pouch, the small brown book, brown shoes, the same golden staff
+with the glowing star head, the same golden glow effects on the attack and critical
+frames. She MUST read clearly as a woman even at a very small size (long hair visible on
+both sides of the face, softer face). Same height as the male.
+
+Colours: the cloth is SOLID royal blue (#2F5FD0) with lighter and darker shades of that
+same blue, exactly as in the reference. NOTHING else may be blue: brown eyes, no blue
+gems.
+
+Every pose must fit completely inside its own space, with clear empty space around it;
+keep the hair and robe close to the body and the staff fully inside. Solid shapes, no
+soft haze. Crisp 1-pixel dark outline, no anti-aliasing, no blur. No text, labels, grid
+lines or background. Real transparency, NOT a drawn checkerboard (if transparency is
+impossible, plain flat magenta #FF00FF).
+```
+
+## 10. Female Paladin (Khadra, ally Ch 14-15)
+
+Attach: `docs/refs/male_paladin_ref.png`. New chat. Lance only (Khadra uses lances; the
+male sword/axe Paladin sets are for generic male Paladins and are not needed).
+
+```
+The attached image is a finished pixel-art sprite sheet of a male PALADIN (a mounted
+knight on a white horse) for my tactics RPG: 13 poses in 3 rows (row 1: 2 idle + 4 walk;
+row 2: 3 attack + 1 hit; row 3: 3 critical). Make the FEMALE VERSION of this exact
+sprite sheet.
+
+Keep EVERYTHING the same as the reference: the same art style, outline, size, chibi
+proportions, the same white-grey horse with its BLUE and gold barding, the same 13 poses
+in the same order and the same 3-row layout, the same silver armour with gold trim, the
+open-faced silver helmet with gold trim and white plume, the BLUE cape and scarf, the
+same gold-shafted lance, the same speed lines on the attack frame and golden glow on
+the critical frames.
+
+Change ONLY the rider: a young woman knight, a plain everyday face (not a specific hero).
+She MUST read clearly as a woman even at a very small size: softer, rounder face, bigger
+BROWN eyes with lashes, small mouth, and long brown hair in a low braid or ponytail that
+comes out from under the back of the helmet and hangs over her cape, with side locks
+framing her face. Slightly slimmer build, same height as the male. A common paladin
+shared by many units: no scars, jewellery, special hair colour or make-up.
+
+Colours: the cloth is SOLID royal blue (#2F5FD0) with lighter and darker shades of that
+same blue, exactly as in the reference. NOTHING else may be blue: brown eyes, no blue
+gems.
+
+Every pose must fit completely inside its own space, with clear empty space around it:
+the whole horse, the lance tip and the plume must never touch the edge or another pose;
+keep the braid and cape close to the body. Solid shapes, no soft haze. Crisp 1-pixel
+dark outline, no anti-aliasing, no blur. No text, labels, grid lines or background. Real
+transparency, NOT a drawn checkerboard (if transparency is impossible, plain flat
+magenta #FF00FF).
+```
+
 ## Next classes (same prompt, change the class words and attach its male sheet)
 
-Knight + General (Sera, Captain Marta, Ysolde: closed helmets, probably skip), Paladin (Khadra, optional), Bishop (promoted Liese, Wren; the Cleric sheet is already a woman). Check the Pegasus/Falcon Knight sheets before asking. Claude makes the
+Knight + General (Sera, Captain Marta, Ysolde: closed helmets, probably skip), Paladin (Khadra, optional): prompt 10 above. Bishop: prompt 9 above. Check the Pegasus/Falcon Knight sheets before asking. Claude makes the
 `docs/refs/male_<class>_ref.png` reference for each when asked.
 
 ## After they are made (Claude)

@@ -1,9 +1,12 @@
 //! Emberfall's own pixel font: 95 printable ASCII glyphs on a 5x9 grid (7 rows above the
 //! baseline, 2 for descenders), plus accented letters for other languages, drawn from one
 //! cached atlas texture. All text passes through `i18n::tr` here.
-//! Hand-made for this game; no external font files.
+//! Hand-made for this game. Japanese and Chinese, which need thousands of characters, come
+//! from small atlases baked by `scripts/cjk-font.py` (Fusion Pixel Font 12px, SIL OFL 1.1,
+//! see `assets/fonts/OFL.txt`): only the characters the language files use.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 use macroquad::prelude::*;
 
@@ -132,13 +135,86 @@ const ACCENTED: [(char, char, Mark); 48] = [
 
 /// Whole extra glyphs (9 rows like the ASCII ones): Spanish's opening marks, German ß,
 /// French œ.
-const EXTRA: [(char, [&str; ROWS]); 5] = [
+const EXTRA: [(char, [&str; ROWS]); 7] = [
     ('¡', [".", ".", "#", ".", "#", "#", "#", "#", "#"]),
     ('¿', ["..#..", ".....", "..#..", ".#...", "#....", "#...#", ".###.", ".....", "....."]),
     ('ß', [".##..", "#..#.", "#..#.", "#.#..", "#..#.", "#...#", "#.##.", "#....", "....."]),
     ('œ', [".....", ".....", ".#.#.", "#.#.#", "#.###", "#.#..", ".#.##", ".....", "....."]),
     ('Œ', [".####", "#.#..", "#.#..", "#.###", "#.#..", "#.#..", ".####", ".....", "....."]),
+    // Russian quotes.
+    ('«', ["....", "....", ".#.#", "#.#.", ".#.#", "....", "....", "....", "...."]),
+    ('»', ["....", "....", "#.#.", ".#.#", "#.#.", "....", "....", "....", "...."]),
 ];
+
+/// Russian: every Cyrillic letter except Ё/ё and Й/й (built from a base + a mark below).
+const CYRILLIC: [(char, [&str; ROWS]); 62] = [
+    ('А', [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#", ".....", "....."]),
+    ('Б', ["#####", "#....", "#....", "####.", "#...#", "#...#", "####.", ".....", "....."]),
+    ('В', ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####.", ".....", "....."]),
+    ('Г', ["#####", "#....", "#....", "#....", "#....", "#....", "#....", ".....", "....."]),
+    ('Д', [".###.", ".#.#.", ".#.#.", ".#.#.", ".#.#.", "#####", "#...#", ".....", "....."]),
+    ('Е', ["#####", "#....", "#....", "####.", "#....", "#....", "#####", ".....", "....."]),
+    ('Ж', ["#.#.#", "#.#.#", ".###.", "..#..", ".###.", "#.#.#", "#.#.#", ".....", "....."]),
+    ('З', [".###.", "#...#", "....#", "..##.", "....#", "#...#", ".###.", ".....", "....."]),
+    ('И', ["#...#", "#...#", "#..##", "#.#.#", "##..#", "#...#", "#...#", ".....", "....."]),
+    ('К', ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#", ".....", "....."]),
+    ('Л', ["..###", ".#..#", ".#..#", ".#..#", ".#..#", ".#..#", "#...#", ".....", "....."]),
+    ('М', ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#", ".....", "....."]),
+    ('Н', ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#", ".....", "....."]),
+    ('О', [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###.", ".....", "....."]),
+    ('П', ["#####", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".....", "....."]),
+    ('Р', ["####.", "#...#", "#...#", "####.", "#....", "#....", "#....", ".....", "....."]),
+    ('С', [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###.", ".....", "....."]),
+    ('Т', ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#..", ".....", "....."]),
+    ('У', ["#...#", "#...#", "#...#", ".####", "....#", "#...#", ".###.", ".....", "....."]),
+    ('Ф', ["..#..", ".###.", "#.#.#", "#.#.#", ".###.", "..#..", "..#..", ".....", "....."]),
+    ('Х', ["#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#", ".....", "....."]),
+    ('Ц', ["#..#.", "#..#.", "#..#.", "#..#.", "#..#.", "#..#.", "#####", "....#", "....."]),
+    ('Ч', ["#...#", "#...#", "#...#", ".####", "....#", "....#", "....#", ".....", "....."]),
+    ('Ш', ["#.#.#", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "#####", ".....", "....."]),
+    ('Щ', ["#.#.#", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "#####", "....#", "....."]),
+    ('Ъ', ["##...", ".#...", ".#...", ".###.", ".#..#", ".#..#", ".###.", ".....", "....."]),
+    ('Ы', ["#...#", "#...#", "#...#", "##..#", "#.#.#", "#.#.#", "##..#", ".....", "....."]),
+    ('Ь', ["#....", "#....", "#....", "####.", "#...#", "#...#", "####.", ".....", "....."]),
+    ('Э', [".###.", "#...#", "....#", "..###", "....#", "#...#", ".###.", ".....", "....."]),
+    ('Ю', ["#..#.", "#.#.#", "#.#.#", "###.#", "#.#.#", "#.#.#", "#..#.", ".....", "....."]),
+    ('Я', [".####", "#...#", "#...#", ".####", "..#.#", ".#..#", "#...#", ".....", "....."]),
+    ('а', [".....", ".....", ".###.", "....#", ".####", "#...#", ".####", ".....", "....."]),
+    ('б', ["...##", ".##..", "#....", "####.", "#...#", "#...#", ".###.", ".....", "....."]),
+    ('в', [".....", ".....", "####.", "#...#", "####.", "#...#", "####.", ".....", "....."]),
+    ('г', [".....", ".....", "#####", "#....", "#....", "#....", "#....", ".....", "....."]),
+    // Descender feet, so it never reads as an "a".
+    ('д', [".....", ".....", ".###.", ".#.#.", ".#.#.", ".#.#.", "#####", "#...#", "....."]),
+    ('е', [".....", ".....", ".###.", "#...#", "#####", "#....", ".###.", ".....", "....."]),
+    ('ж', [".....", ".....", "#.#.#", ".###.", "..#..", ".###.", "#.#.#", ".....", "....."]),
+    ('з', [".....", ".....", ".###.", "#...#", "..##.", "#...#", ".###.", ".....", "....."]),
+    ('и', [".....", ".....", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".....", "....."]),
+    ('к', [".....", ".....", "#..#.", "#.#..", "##...", "#.#..", "#..#.", ".....", "....."]),
+    ('л', [".....", ".....", "..###", ".#..#", ".#..#", ".#..#", "#...#", ".....", "....."]),
+    ('м', [".....", ".....", "#...#", "##.##", "#.#.#", "#...#", "#...#", ".....", "....."]),
+    ('н', [".....", ".....", "#...#", "#...#", "#####", "#...#", "#...#", ".....", "....."]),
+    ('о', [".....", ".....", ".###.", "#...#", "#...#", "#...#", ".###.", ".....", "....."]),
+    ('п', [".....", ".....", "#####", "#...#", "#...#", "#...#", "#...#", ".....", "....."]),
+    ('р', [".....", ".....", "####.", "#...#", "#...#", "#...#", "####.", "#....", "#...."]),
+    ('с', [".....", ".....", ".###.", "#....", "#....", "#....", ".###.", ".....", "....."]),
+    ('т', [".....", ".....", "#####", "..#..", "..#..", "..#..", "..#..", ".....", "....."]),
+    ('у', [".....", ".....", "#...#", "#...#", "#...#", "#...#", ".####", "....#", ".###."]),
+    ('ф', [".....", "..#..", ".###.", "#.#.#", "#.#.#", "#.#.#", ".###.", "..#..", "....."]),
+    ('х', [".....", ".....", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", ".....", "....."]),
+    ('ц', [".....", ".....", "#..#.", "#..#.", "#..#.", "#..#.", "#####", "....#", "....."]),
+    ('ч', [".....", ".....", "#...#", "#...#", ".####", "....#", "....#", ".....", "....."]),
+    ('ш', [".....", ".....", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "#####", ".....", "....."]),
+    ('щ', [".....", ".....", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "#####", "....#", "....."]),
+    ('ъ', [".....", ".....", "##...", ".#...", ".###.", ".#..#", ".###.", ".....", "....."]),
+    ('ы', [".....", ".....", "#...#", "#...#", "##..#", "#.#.#", "##..#", ".....", "....."]),
+    ('ь', [".....", ".....", "#....", "#....", "####.", "#...#", "####.", ".....", "....."]),
+    ('э', [".....", ".....", ".###.", "#...#", "..###", "#...#", ".###.", ".....", "....."]),
+    ('ю', [".....", ".....", "#..#.", "#.#.#", "###.#", "#.#.#", "#..#.", ".....", "....."]),
+    ('я', [".....", ".....", ".####", "#...#", ".####", ".#..#", "#...#", ".....", "....."]),
+];
+
+/// Cyrillic letters with a mark: (letter, base, mark). The base is a Latin or Cyrillic glyph.
+const CYR_MARKED: [(char, char, Mark); 4] = [('Ё', 'E', Mark::Diaeresis), ('ё', 'e', Mark::Diaeresis), ('Й', 'И', Mark::Breve), ('й', 'и', Mark::Breve)];
 
 #[derive(Clone, Copy)]
 enum Mark {
@@ -148,6 +224,7 @@ enum Mark {
     Diaeresis,
     Tilde,
     Cedilla,
+    Breve,
 }
 
 impl Mark {
@@ -160,12 +237,13 @@ impl Mark {
             Mark::Diaeresis => &["#.#"],
             Mark::Tilde => &[".#.#", "#.#."],
             Mark::Cedilla => &[".#.", "#.."],
+            Mark::Breve => &["#.#", ".#."],
         }
     }
 }
 
 #[cfg(test)]
-const GLYPH_COUNT: usize = 95 + ACCENTED.len() + EXTRA.len();
+const GLYPH_COUNT: usize = 95 + ACCENTED.len() + EXTRA.len() + CYRILLIC.len() + CYR_MARKED.len();
 
 /// Every glyph as CELL_H rows of '#'/'.', all PAD-shifted, built once.
 fn build_glyphs() -> Vec<Vec<Vec<bool>>> {
@@ -181,9 +259,27 @@ fn build_glyphs() -> Vec<Vec<Vec<bool>>> {
     };
     let mut out: Vec<Vec<Vec<bool>>> = GLYPHS.iter().map(ascii).collect();
     for (_, base, mark) in ACCENTED {
-        let mut g = ascii(&GLYPHS[glyph_index(base)]);
+        let g = add_mark(ascii(&GLYPHS[glyph_index(base)]), base, mark);
+        out.push(g);
+    }
+    for (_, g) in EXTRA.iter() {
+        out.push(ascii(g));
+    }
+    for (_, g) in CYRILLIC.iter() {
+        out.push(ascii(g));
+    }
+    for (_, base, mark) in CYR_MARKED {
+        let g = add_mark(out[glyph_index(base)].clone(), base, mark);
+        out.push(g);
+    }
+    out
+}
+
+/// Puts `mark` on a copy of the base letter's glyph.
+fn add_mark(mut g: Vec<Vec<bool>>, base: char, mark: Mark) -> Vec<Vec<bool>> {
+    {
         let w = g[PAD].len();
-        let lower = base.is_ascii_lowercase();
+        let lower = base.is_lowercase();
         if base == 'i' {
             // Dotless i under the mark.
             for row in g.iter_mut().take(PAD + 2) {
@@ -209,12 +305,8 @@ fn build_glyphs() -> Vec<Vec<Vec<bool>>> {
                 }
             }
         }
-        out.push(g);
     }
-    for (_, g) in EXTRA.iter() {
-        out.push(ascii(g));
-    }
-    out
+    g
 }
 
 struct Atlas {
@@ -227,24 +319,94 @@ thread_local! {
 }
 
 fn glyph_index(c: char) -> usize {
+    own_glyph(c).unwrap_or(('?' as u32 - 32) as usize)
+}
+
+/// The game's own glyph for `c`, if it has one.
+fn own_glyph(c: char) -> Option<usize> {
     let code = c as u32;
     if (32..127).contains(&code) {
-        return (code - 32) as usize;
+        return Some((code - 32) as usize);
     }
     if let Some(i) = ACCENTED.iter().position(|a| a.0 == c) {
-        return 95 + i;
+        return Some(95 + i);
     }
     if let Some(i) = EXTRA.iter().position(|e| e.0 == c) {
-        return 95 + ACCENTED.len() + i;
+        return Some(95 + ACCENTED.len() + i);
     }
-    ('?' as u32 - 32) as usize
+    if let Some(i) = CYRILLIC.iter().position(|e| e.0 == c) {
+        return Some(95 + ACCENTED.len() + EXTRA.len() + i);
+    }
+    if let Some(i) = CYR_MARKED.iter().position(|e| e.0 == c) {
+        return Some(95 + ACCENTED.len() + EXTRA.len() + CYRILLIC.len() + i);
+    }
+    None
+}
+
+/// Big (12x12) glyph sets for Japanese and Chinese: (atlas image, cell list).
+const BIG_SETS: [(&[u8], &str); 2] = [
+    (include_bytes!("../../assets/fonts/cjk_ja.png"), include_str!("../../assets/fonts/cjk_ja.txt")),
+    (include_bytes!("../../assets/fonts/cjk_zh.png"), include_str!("../../assets/fonts/cjk_zh.txt")),
+];
+const BIG_CELL: usize = 12;
+
+/// Japanese/Chinese glyphs are 12 px tall against the Latin font's 7 px capitals, so they
+/// are drawn at three quarters of the text scale to sit with Latin text. (Not rounded:
+/// the camera often draws text at scale 1 on a high-density screen.)
+fn big_scale(k: f32) -> f32 {
+    k * 0.75
+}
+const BIG_COLS: usize = 64;
+
+/// Where a big glyph lives: (set, cell, advance width in font pixels).
+type BigGlyph = (usize, usize, u8);
+
+thread_local! {
+    static BIG_MAPS: Vec<HashMap<char, (usize, u8)>> = BIG_SETS
+        .iter()
+        .map(|(_, list)| {
+            list.lines()
+                .enumerate()
+                .filter_map(|(i, l)| {
+                    let mut it = l.chars();
+                    let c = it.next()?;
+                    let adv = it.as_str().trim().parse().ok()?;
+                    Some((c, (i, adv)))
+                })
+                .collect()
+        })
+        .collect();
+    static BIG_TEX: RefCell<Vec<Option<Texture2D>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A Japanese or Chinese glyph for `c`. The player's language decides which set's
+/// shapes win (the same character is drawn a little differently in each).
+fn big_glyph(c: char) -> Option<BigGlyph> {
+    let order = if super::i18n::current() == super::i18n::Lang::Japanese { [0, 1] } else { [1, 0] };
+    BIG_MAPS.with(|maps| order.into_iter().find_map(|set| maps[set].get(&c).map(|&(i, adv)| (set, i, adv))))
+}
+
+fn big_texture(set: usize) -> Texture2D {
+    BIG_TEX.with(|t| {
+        let mut t = t.borrow_mut();
+        if t.is_empty() {
+            t.resize(BIG_SETS.len(), None);
+        }
+        t[set]
+            .get_or_insert_with(|| {
+                let tex = Texture2D::from_file_with_format(BIG_SETS[set].0, Some(ImageFormat::Png));
+                tex.set_filter(FilterMode::Nearest);
+                tex
+            })
+            .clone()
+    })
 }
 
 /// True when the font can draw `c` (anything else shows as '?'). Checked by the
 /// language-file test.
 #[cfg(test)]
 pub fn has_glyph(c: char) -> bool {
-    c == '?' || glyph_index(c) != glyph_index('?')
+    own_glyph(c).is_some() || big_glyph(c).is_some()
 }
 
 /// Inked width of each glyph (space is 3).
@@ -297,7 +459,10 @@ fn raw_width(s: &str, size: f32) -> f32 {
     let mut w = 0.0;
     WIDTHS.with(|ws| {
         for c in s.chars() {
-            w += (ws[glyph_index(c)] as f32 + 1.0) * k;
+            w += match (own_glyph(c), big_glyph(c)) {
+                (None, Some((_, _, adv))) => adv as f32 * big_scale(k),
+                (i, _) => (ws[i.unwrap_or_else(|| glyph_index('?'))] as f32 + 1.0) * k,
+            };
         }
     });
     (w - k).max(0.0)
@@ -321,6 +486,25 @@ pub fn draw_raw(s: &str, x: f32, y: f32, size: f32, c: Color) {
     with_atlas(|a| {
         let mut cx = x0;
         for ch in s.chars() {
+            if own_glyph(ch).is_none() {
+                if let Some((set, cell, adv)) = big_glyph(ch) {
+                    // 12x12 cell, its baseline 10 rows down: the same as the atlas cell
+                    // (accent headroom + 7 rows above the baseline).
+                    let (sx, sy) = (((cell % BIG_COLS) * BIG_CELL) as f32, ((cell / BIG_COLS) * BIG_CELL) as f32);
+                    let bw = (adv as f32).min(BIG_CELL as f32);
+                    let bk = big_scale(k);
+                    let btop = (top + 10.0 * (k - bk)).round();
+                    draw_texture_ex(
+                        &big_texture(set),
+                        cx,
+                        btop,
+                        c,
+                        DrawTextureParams { dest_size: Some(vec2(bw * bk, BIG_CELL as f32 * bk)), source: Some(Rect::new(sx, sy, bw, BIG_CELL as f32)), ..Default::default() },
+                    );
+                    cx += adv as f32 * bk;
+                    continue;
+                }
+            }
             let i = glyph_index(ch);
             let gw = a.widths[i] as f32;
             if ch != ' ' {

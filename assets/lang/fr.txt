@@ -58,6 +58,7 @@ Lv 1: HP {} Str {} Skl {} Spd {} Lck {} Def {} Res {} => Niv 1 : PV {} For {} Te
 
 # ---------------------------------------------------------------- Settings
 Settings => Options
+Language => Langue
 Language: {} => Langue : {}
 Music: {} => Musique : {}
 Sound Effects: {} => Effets sonores : {}
@@ -1450,3 +1451,12 @@ Medium => Moyen
 Large => Grand
 Sellsword => Lame à gages
 Bowman => Archer
+Loading... => Chargement...
+Text Speed: {} => Vitesse du texte : {}
+Slow => Lente
+Instant => Instantanée
+Confirm Move: {} => Confirmer le déplacement : {}
+Team Shapes: {} => Formes des équipes : {}
+Tap the marked tile again to move. => Touchez à nouveau la case marquée pour bouger.
+Undo ({} left) => Annuler (reste {})
+Action undone => Action annulée

@@ -61,7 +61,14 @@ enum Fx {
     Promote { unit: usize, p: Promotion },
     Say { speaker: String, text: String },
     Recruit { unit: usize },
+    /// A legendary hero changing form (Korrath's Transform): sparks gather, a flash and
+    /// a pillar of light, then a shockwave; the new form appears at the flash.
+    Transform { unit: usize },
 }
+
+/// Length of the Transform effect, and the point (0..1) where the new form appears.
+const TRANSFORM_TIME: f32 = 1.5;
+pub const TRANSFORM_SWAP: f32 = 0.45;
 
 impl Fx {
     /// None = waits for a tap.
@@ -81,6 +88,7 @@ impl Fx {
             Fx::CamBack(_) => 0.45,
             Fx::Xp { .. } => 1.1,
             Fx::Recruit { .. } => 0.6,
+            Fx::Transform { .. } => TRANSFORM_TIME,
             Fx::LevelUp { .. } | Fx::Promote { .. } | Fx::Say { .. } => return None,
         })
     }
@@ -220,6 +228,12 @@ pub struct BattleScreen {
     start_records: Vec<(String, crate::logic::unit::Record)>,
     /// Where the trading unit started its move (Cancel returns there).
     trade_origin: Option<Pos>,
+    /// Settings > Confirm Move: the tile tapped once (a second tap there moves).
+    move_pick: Option<Pos>,
+    /// The battle as it was before the unit now selected acted (kept if it does act).
+    pending_snap: Option<(usize, Battle)>,
+    /// The battle before the last finished action: what Undo goes back to.
+    undo_snap: Option<Battle>,
     /// First-battle tutorial step (0 = off, 1..=5 active, 6 = finished).
     pub tutorial: u8,
     /// Tutorial steps already seen (from the profile) and those shown this battle.
@@ -347,6 +361,9 @@ impl BattleScreen {
             arena_bet: 0,
             start_records: Vec::new(),
             trade_origin: None,
+            move_pick: None,
+            pending_snap: None,
+            undo_snap: None,
             show_minimap: true,
             checkpoint: true,
             tutorial: 0,
@@ -697,6 +714,12 @@ impl BattleScreen {
         }
     }
 
+    /// Nothing is playing out (no effects, numbers, enemy turn or result screen): the
+    /// main loop may then draw less often to save battery.
+    pub fn calm(&self) -> bool {
+        self.fx.is_empty() && self.floats.is_empty() && !matches!(self.mode, Mode::EnemyPhase { .. } | Mode::Over { .. })
+    }
+
     /// True once per new player phase: time to save the battle.
     pub fn take_checkpoint(&mut self) -> bool {
         let c = self.checkpoint && self.fx.is_empty() && matches!(self.mode, Mode::Idle) && self.b.outcome() == Outcome::Ongoing;
@@ -762,9 +785,18 @@ impl BattleScreen {
     }
 
     pub fn frame(&mut self) -> BattleExit {
-        let raw_dt = get_frame_time().min(0.05);
+        let raw_dt = super::clock::dt().min(0.05);
         self.time += raw_dt;
         self.sync_vis();
+        // A unit finished acting: its "before" copy becomes the Undo point. (Cancelled
+        // selections are dropped.)
+        if self.fx.is_empty() && matches!(self.mode, Mode::Idle) {
+            if let Some((id, snap)) = self.pending_snap.take() {
+                if self.b.phase == Phase::Player && self.b.units.get(id).is_some_and(|u| u.done || !u.alive) {
+                    self.undo_snap = Some(snap);
+                }
+            }
+        }
         self.update_music();
         let mut input = Input::poll();
         let touched = input.touched();
@@ -1158,8 +1190,44 @@ impl BattleScreen {
         }
     }
 
+    /// Takes back the last finished action: the battle (dice included, so the same
+    /// attack gives the same result) goes back to just before it.
+    fn undo(&mut self) {
+        let Some(snap) = self.undo_snap.take() else { return };
+        let used = self.b.undos_used + 1;
+        self.b = snap;
+        self.b.undos_used = used;
+        let n = self.b.units.len();
+        self.vis_pos.truncate(n);
+        self.vis_hp.truncate(n);
+        self.pre_level.truncate(n);
+        self.vis_alpha.truncate(n);
+        self.vis_team.truncate(n);
+        self.sync_vis();
+        for (i, un) in self.b.units.iter().enumerate() {
+            self.vis_pos[i] = pv(un.pos);
+            self.vis_hp[i] = un.hp;
+            self.pre_level[i] = None;
+            self.vis_alpha[i] = if un.alive && !un.carried { 1.0 } else { 0.0 };
+            self.vis_team[i] = un.team;
+        }
+        self.pending_snap = None;
+        self.move_pick = None;
+        self.floats.clear();
+        self.combat_pair = None;
+        self.inspect = None;
+        self.inspect_range = None;
+        self.danger = None;
+        self.end_requested = false;
+        self.mode = Mode::Idle;
+        self.fx.push_back(Fx::Notice { text: "Action undone".into(), color: ACCENT });
+    }
+
     fn start_enemy_phase(&mut self) -> Mode {
         self.end_requested = false;
+        // Undo only reaches back within your own phase.
+        self.undo_snap = None;
+        self.pending_snap = None;
         let start = self.b.begin_phase(Phase::Enemy);
         self.inspect = None;
         self.inspect_range = None;
@@ -1374,6 +1442,10 @@ impl BattleScreen {
         let threat = self.b.threat_tiles(id, &reach);
         self.inspect = Some(self.b.units[id].pos);
         self.inspect_range = None;
+        self.move_pick = None;
+        if self.b.phase == Phase::Player && !self.arena && self.b.undos_used < crate::logic::battle::UNDOS_PER_BATTLE {
+            self.pending_snap = Some((id, self.b.clone()));
+        }
         Mode::Selected { unit: id, reach, dests, threat }
     }
 
@@ -1413,7 +1485,12 @@ impl BattleScreen {
         self.mode = match mode {
             Mode::Idle => self.tap_idle(p),
             Mode::Selected { unit, reach, dests, threat } => {
-                if dests.contains(&p) {
+                if dests.contains(&p) && super::settings::get().confirm_move && self.move_pick != Some(p) {
+                    // Confirm Move: the first tap only marks the tile.
+                    self.move_pick = Some(p);
+                    Mode::Selected { unit, reach, dests, threat }
+                } else if dests.contains(&p) {
+                    self.move_pick = None;
                     let from = self.b.units[unit].pos;
                     let path = reach.path_to(p).unwrap_or_else(|| vec![from, p]);
                     self.b.move_unit(unit, p);
@@ -1604,6 +1681,8 @@ impl BattleScreen {
             Act::Transform => {
                 self.b.transform(unit);
                 audio::sfx(audio::Sfx::LevelUp);
+                super::haptics::buzz(60);
+                self.fx.push_back(Fx::Transform { unit });
                 let name = self.b.units[unit].name.clone();
                 self.fx.push_back(Fx::Notice { text: format!("{} takes dragon form! (3 turns)", name), color: ACCENT });
                 self.b.finish_action(unit);
@@ -1668,9 +1747,9 @@ impl BattleScreen {
         let (sw, sh) = (screen_width(), screen_height());
         if let Mode::Menu { unit, .. } = &self.mode {
             // Command list right beside the unit.
-            let n = self.menu_acts(*unit).len() as f32;
-            let w = (u * 9.5).floor();
-            let h = row_h(u) * n + u * 1.6;
+            let n = self.menu_acts(*unit).len();
+            let w = (u * 10.5).floor();
+            let h = act_row_h(u, n) * n as f32 + u * 1.6;
             let t = lay.tile_rect(self.vis_pos[*unit].x, self.vis_pos[*unit].y);
             let x = if t.x + t.w + u * 0.4 + w < sw - m { t.x + t.w + u * 0.4 } else { t.x - u * 0.4 - w };
             // Keep it above the unit / terrain windows along the bottom (see `hud_bottom`)
@@ -1750,7 +1829,11 @@ impl BattleScreen {
             let bh = (u * 1.9).floor();
             let x = w - bw - m;
             let mut y = m;
-            if button(input, Rect::new(x, y, bw, bh), "End Turn", ButtonStyle::Primary, u * 0.9) {
+            #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+            let scripted = crate::debug_script::END_TURN.swap(false, std::sync::atomic::Ordering::Relaxed);
+            #[cfg(any(target_os = "android", target_arch = "wasm32"))]
+            let scripted = false;
+            if button(input, Rect::new(x, y, bw, bh), "End Turn", ButtonStyle::Primary, u * 0.9) || scripted {
                 for i in self.b.living(Team::Player).collect::<Vec<_>>() {
                     self.b.finish_action(i);
                 }
@@ -1795,6 +1878,15 @@ impl BattleScreen {
             if button(input, Rect::new(x + bw - rw, y, rw, bh), "Menu", ButtonStyle::Normal, u * 0.9) {
                 self.tools_open = true;
             }
+            // Fourth row: Undo, once a unit has acted (a few per battle).
+            if self.undo_snap.is_some() && !self.arena {
+                y += bh + u * 0.35;
+                let left = crate::logic::battle::UNDOS_PER_BATTLE.saturating_sub(self.b.undos_used);
+                let st = if left > 0 { ButtonStyle::Normal } else { ButtonStyle::Disabled };
+                if button(input, Rect::new(x, y, bw, bh), &format!("Undo ({} left)", left), st, u * 0.85) && left > 0 {
+                    self.undo();
+                }
+            }
             // Zoom - / + under the minimap (or under the turn box on small maps).
             let below = if lay.scrollable() && self.show_minimap {
                 let (mw, mh) = (self.b.map.width as f32, self.b.map.height as f32);
@@ -1823,7 +1915,17 @@ impl BattleScreen {
             let bw = (u * 7.6).floor();
             if self.fx.is_empty() && button(input, Rect::new(w - bw - m, m, bw, (u * 1.9).floor()), "Cancel", ButtonStyle::Normal, u * 0.9) {
                 self.inspect = None;
+                self.move_pick = None;
                 self.mode = Mode::Idle;
+            }
+            if self.move_pick.is_some() {
+                // Confirm Move hint under Cancel.
+                let hint = "Tap the marked tile again to move.";
+                let fs = u * 0.7;
+                let hw = text_w(hint, fs) + u * 1.6;
+                let hr = Rect::new(w - hw - m, m + u * 2.3, hw, u * 1.6);
+                window(hr, 0.92);
+                text_centered(hint, hr.x + hr.w / 2.0, hr.y + hr.h / 2.0 + fs * 0.34, fs, ACCENT);
             }
             return;
         }
@@ -1902,7 +2004,11 @@ impl BattleScreen {
                 Team::Enemy => rgb(240, 70, 60),
             };
             let d = (cell * 0.8).max(2.0);
-            draw_rectangle(ox + un.pos.x as f32 * cell + (cell - d) / 2.0, oy + un.pos.y as f32 * cell + (cell - d) / 2.0, d, d, c);
+            if super::settings::get().team_shapes && d >= 4.0 {
+                team_badge(un.team, ox + un.pos.x as f32 * cell + (cell - d) / 2.0, oy + un.pos.y as f32 * cell + (cell - d) / 2.0, d, 1.0);
+            } else {
+                draw_rectangle(ox + un.pos.x as f32 * cell + (cell - d) / 2.0, oy + un.pos.y as f32 * cell + (cell - d) / 2.0, d, d, c);
+            }
         }
         let v = lay.view_tiles();
         draw_rectangle_lines(ox + self.cam.x * cell, oy + self.cam.y * cell, v.x.min(mw) * cell, v.y.min(mh) * cell, 2.0, Color::new(1.0, 1.0, 1.0, 0.9));
@@ -1976,7 +2082,7 @@ impl BattleScreen {
             mode
         } else if let Mode::Menu { unit, from } = mode {
             let acts = self.menu_acts(unit);
-            let rh = row_h(u);
+            let rh = act_row_h(u, acts.len());
             let mut chosen = None;
             for (k, act) in acts.iter().enumerate() {
                 let rr = Rect::new(r.x + u * 0.5, r.y + u * 0.8 + k as f32 * rh, r.w - u * 1.0, rh);
@@ -2170,7 +2276,7 @@ impl BattleScreen {
                 for (idx, it) in items.iter().enumerate().rev() {
                     let usable = self.b.units[unit].can_use(it.id);
                     let equipped = self.b.units[unit].weapon_index() == Some(idx);
-                    let label = format!("{}{}", if equipped { "* " } else { "" }, it.label());
+                    let label = format!("{}{}", if equipped { "* " } else { "" }, super::i18n::tr(&it.label()));
                     let style = if usable { ButtonStyle::Normal } else { ButtonStyle::Disabled };
                     let br = col.next();
                     let pressed = button(input, br, &label, style, u);
@@ -2330,7 +2436,7 @@ impl BattleScreen {
                 break;
             }
             let c = if Some(i) == eq { ACCENT } else if un.can_use(it.id) { INK } else { DIM };
-            text(&format!("{}{}", if Some(i) == eq { "* " } else { "  " }, it.label()), x, y, u * 0.72, c);
+            text(&format!("{}{}", if Some(i) == eq { "* " } else { "  " }, super::i18n::tr(&it.label())), x, y, u * 0.72, c);
             y += u * 0.85;
         }
         text(&format!("Mov {}", un.mov()), x, y, u * 0.72, DIM);
@@ -2358,10 +2464,13 @@ impl BattleScreen {
         let d = &self.b.units[def];
         let lx = x + w * 0.22;
         let rx = x + w * 0.78;
-        text_centered("Combat Forecast", x + w / 2.0, y, u * 0.9, ACCENT);
+        // Every piece shrinks to its column, so long translations never spill out.
+        let side = w * 0.42;
+        let fit = |s: &str, max: f32, size: f32| super::widgets::shrink_to(s, max, size);
+        text_centered("Combat Forecast", x + w / 2.0, y, fit("Combat Forecast", w * 0.95, u * 0.9), ACCENT);
         y += u * 1.4;
-        text_centered(&a.name, lx, y, u, team_ink(a.team));
-        text_centered(&d.name, rx, y, u, team_ink(d.team));
+        text_centered(&a.name, lx, y, fit(&a.name, side, u), team_ink(a.team));
+        text_centered(&d.name, rx, y, fit(&d.name, side, u), team_ink(d.team));
         y += u * 0.8;
         let tri = |s: &SideForecast| match s.triangle {
             1 => ("+", GOOD),
@@ -2370,20 +2479,23 @@ impl BattleScreen {
         };
         let (ta, ca) = tri(&f.attacker);
         let (td, cd) = tri(&f.defender);
-        let aw = a.weapon().map(|w| w.name).unwrap_or("-");
-        let dw = d.weapon().map(|w| w.name).unwrap_or("-");
-        text_centered(&format!("{} {}", aw, ta), lx, y, u * 0.65, ca);
-        text_centered(&format!("{} {}", dw, td), rx, y, u * 0.65, cd);
+        let aw = a.weapon().map(|w| super::i18n::tr(w.name).into_owned()).unwrap_or_else(|| "-".into());
+        let dw = d.weapon().map(|w| super::i18n::tr(w.name).into_owned()).unwrap_or_else(|| "-".into());
+        let (aw, dw) = (format!("{} {}", aw, ta), format!("{} {}", dw, td));
+        text_centered(&aw, lx, y, fit(&aw, side, u * 0.65), ca);
+        text_centered(&dw, rx, y, fit(&dw, side, u * 0.65), cd);
         // Slayer weapons (and bows on fliers): flag the multiplied might.
         let mult = |me: &crate::logic::unit::Unit, foe: &crate::logic::unit::Unit| me.weapon().map_or(1, |w| combat::effectiveness(&w, foe));
         let (ma, md) = (mult(a, d), mult(d, a));
         if ma > 1 || md > 1 {
             y += u * 0.8;
             if ma > 1 {
-                text_centered(&format!("Effective x{}!", ma), lx, y, u * 0.65, ACCENT);
+                let s = format!("Effective x{}!", ma);
+                text_centered(&s, lx, y, fit(&s, side, u * 0.65), ACCENT);
             }
             if md > 1 {
-                text_centered(&format!("Effective x{}!", md), rx, y, u * 0.65, ACCENT);
+                let s = format!("Effective x{}!", md);
+                text_centered(&s, rx, y, fit(&s, side, u * 0.65), ACCENT);
             }
         }
         y += u * 1.3;
@@ -2398,12 +2510,13 @@ impl BattleScreen {
         for (label, l, r) in rows.iter() {
             draw_rectangle(x, y - u * 0.85, w, u * 1.15, Color::new(1.0, 1.0, 1.0, 0.04));
             text_centered(l, lx, y, u, INK);
-            text_centered(label, x + w / 2.0, y, u * 0.8, ACCENT);
+            text_centered(label, x + w / 2.0, y, fit(label, w * 0.26, u * 0.8), ACCENT);
             text_centered(r, rx, y, u, INK);
             y += u * 1.3;
         }
         if f.defender.strikes == 0 {
-            text_centered(&format!("{} cannot counter", d.name), x + w / 2.0, y, u * 0.7, GOOD);
+            let s = format!("{} cannot counter", d.name);
+            text_centered(&s, x + w / 2.0, y, fit(&s, w * 0.95, u * 0.7), GOOD);
         }
     }
 
@@ -2417,7 +2530,8 @@ impl BattleScreen {
         y += u * 1.4;
         text_centered(&format!("HP {} > {} / {}", t.hp, t.hp + amount, t.stats.hp), x + w / 2.0, y, u, GOOD);
         y += u * 1.2;
-        text_centered(&format!("+{} HP, +{} EXP for {}", amount, combat::HEAL_XP, h.name), x + w / 2.0, y, u * 0.7, DIM);
+        let s = format!("+{} HP, +{} EXP for {}", amount, combat::HEAL_XP, h.name);
+        text_centered(&s, x + w / 2.0, y, super::widgets::shrink_to(&s, w * 0.95, u * 0.7), DIM);
     }
 
     // ------------------------------------------------------------------- map
@@ -2600,7 +2714,7 @@ impl BattleScreen {
         }
         let pulse = (self.time * 4.0).sin() * 0.08;
         match &self.mode {
-            Mode::Selected { unit, dests, threat, .. } => {
+            Mode::Selected { unit, dests, threat, reach } => {
                 let heal = self.b.units[*unit].attack_range().is_none();
                 let edge = if heal { Color::new(0.1, 0.9, 0.35, 0.45) } else { Color::new(1.0, 0.0, 0.05, 0.55) };
                 for p in threat.difference(dests) {
@@ -2608,6 +2722,16 @@ impl BattleScreen {
                 }
                 for p in dests {
                     self.shade(lay, *p, Color::new(0.15, 0.4, 1.0, 0.5 + pulse));
+                }
+                // Confirm Move: the marked tile and the path to it.
+                if let Some(mp) = self.move_pick.filter(|p| dests.contains(p)) {
+                    if let Some(path) = reach.path_to(mp) {
+                        for step in path.iter().skip(1) {
+                            let r = lay.tile_rect(step.x as f32, step.y as f32);
+                            draw_circle(r.x + r.w / 2.0, r.y + r.h / 2.0, r.w * 0.11, Color::new(1.0, 0.86, 0.35, 0.95));
+                        }
+                    }
+                    self.cursor(lay, mp, ACCENT);
                 }
             }
             Mode::Drop { tiles, .. } => {
@@ -2653,7 +2777,15 @@ impl BattleScreen {
             let moving = matches!(self.mode, Mode::Selected { unit, .. } if unit == i);
             let bob = !un.done && (((self.time * if moving { 6.0 } else { 2.0 }) + i as f32 * 0.37) as i32 % 2 == 0);
             let inset = r.w * 0.06;
-            let mut lk = UnitLook::of(un);
+            // Mid-Transform: the old form until the flash.
+            let early = self.fx_started && matches!(self.fx.front(), Some(Fx::Transform { unit }) if *unit == i) && self.fx_t < TRANSFORM_TIME * TRANSFORM_SWAP;
+            let mut lk = if early {
+                let mut before = un.clone();
+                before.dragon_turns = 0;
+                UnitLook::of(&before)
+            } else {
+                UnitLook::of(un)
+            };
             lk.team = self.vis_team[i];
             // Units keep their standing (idle) animation while they glide along a move path;
             // `walking` only turns them to face the way they go.
@@ -2673,7 +2805,18 @@ impl BattleScreen {
                 let fade = if un.done { 0.35 } else { 1.0 } * alpha;
                 let (fx, fy) = (r.x + r.w / 2.0, r.y + r.h * 0.86);
                 draw_ellipse(fx, fy, r.w * 0.36, r.h * 0.11, 0.0, Color::new(0.0, 0.0, 0.0, 0.35 * fade));
-                draw_ellipse_lines(fx, fy, r.w * 0.34, r.h * 0.1, 0.0, (r.w * 0.045).max(2.0), Color::new(tc.r, tc.g, tc.b, 0.9 * fade));
+                let ring = Color::new(tc.r, tc.g, tc.b, 0.9 * fade);
+                let thick = (r.w * 0.045).max(2.0);
+                if super::settings::get().team_shapes {
+                    // Settings > Team Shapes: a shape per team as well as a colour (circle
+                    // ours, diamond enemy, square ally), plus the same shape as a badge.
+                    team_shape(lk.team, fx, fy, r.w * 0.36, r.h * 0.12, thick, ring);
+                    let bs = (r.w * 0.13).max(5.0);
+                    let (bx, by) = (r.x + r.w - bs * 1.1, r.y + r.h * 0.62);
+                    team_badge(lk.team, bx, by, bs, fade);
+                } else {
+                    draw_ellipse_lines(fx, fy, r.w * 0.34, r.h * 0.1, 0.0, thick, ring);
+                }
             }
             gfx::draw_unit_posed(lk, r.x + inset, r.y + inset * 1.5, r.w - inset * 2.0, un.done, alpha, bob, face_left, pose);
             // Marker icons in the tile's top-left corner: a crown for the lord, a red "!"
@@ -2794,6 +2937,10 @@ impl BattleScreen {
                 Some(Fx::Die { unit }) => on_tile(*unit, "defeat", self.fx_t / 0.7, 1.5),
                 Some(Fx::Spawn { unit }) => on_tile(*unit, "arrival", self.fx_t / 0.5, 1.6),
                 Some(Fx::LevelUp { unit, .. }) => on_tile(*unit, "levelup", (self.fx_t / 1.2).fract(), 1.8),
+                Some(Fx::Transform { unit }) => {
+                    let r = lay.tile_rect(self.vis_pos[*unit].x, self.vis_pos[*unit].y);
+                    draw_transform(r, self.fx_t / TRANSFORM_TIME, self.time);
+                }
                 _ => {}
             }
         }
@@ -3591,7 +3738,7 @@ pub fn dialogue_box(area: Rect, u: f32, speaker: &str, body: &str, look: Option<
             Some(tex) => {
                 draw_texture_ex(&tex, x, y, WHITE, DrawTextureParams { dest_size: Some(vec2(ps, ps)), flip_x: enemy, ..Default::default() });
             }
-            None => match look.and_then(|l| super::portraits::class_face(l.class, l.team)) {
+            None => match look.and_then(|l| super::portraits::class_face(l.class, l.team, l.female())) {
                 // A generic speaker (no portrait of their own): their class's common face.
                 Some(tex) => {
                     draw_texture_ex(&tex, x, y, WHITE, DrawTextureParams { dest_size: Some(vec2(ps, ps)), flip_x: enemy, ..Default::default() });
@@ -3618,12 +3765,18 @@ pub fn dialogue_box(area: Rect, u: f32, speaker: &str, body: &str, look: Option<
         text_centered(speaker, tag.x + tag.w / 2.0, tag.y + u * 1.3, u * 0.95, Color::new(1.0, 1.0, 1.0, 1.0));
         y += u * 0.3;
     }
-    let size = u * 1.0;
-    let lines = wrap(body, r.w - u * 2.8, size);
+    // Long lines (German, French...) shrink a little until they fit the window.
+    let room = r.y + r.h - u * 0.5 - (y - u * 0.9);
+    let mut size = u * 1.0;
+    let mut lines = wrap(body, r.w - u * 2.8, size);
+    while lines.len() as f32 * size * 1.3 > room && size > u * 0.7 {
+        size *= 0.94;
+        lines = wrap(body, r.w - u * 2.8, size);
+    }
     // Typewriter reveal.
     // `wrap` has already translated the lines; the part shown is drawn as is.
     let total: usize = lines.iter().map(|l| l.chars().count()).sum();
-    let mut shown = ((t * 90.0) as usize).min(total);
+    let mut shown = ((t * super::settings::text_cps()) as usize).min(total);
     for line in lines {
         if shown == 0 {
             break;
@@ -4132,6 +4285,104 @@ pub fn paint_arena(m: &crate::logic::map::Map, visible: (i32, i32, i32, i32), ti
                     draw_rectangle(r.x + r.w - th, r.y, th, r.h + 1.0, rail);
                 }
             }
+        }
+    }
+}
+
+/// A team's marker outline at the feet: an oval for your army, a diamond for enemies, a
+/// flat box for allies (Settings > Team Shapes).
+fn team_shape(team: Team, cx: f32, cy: f32, rx: f32, ry: f32, thick: f32, c: Color) {
+    match team {
+        Team::Player => draw_ellipse_lines(cx, cy, rx * 0.95, ry * 0.85, 0.0, thick, c),
+        Team::Enemy => {
+            let p = [vec2(cx - rx, cy), vec2(cx, cy - ry * 1.15), vec2(cx + rx, cy), vec2(cx, cy + ry * 1.15)];
+            for k in 0..4 {
+                draw_line(p[k].x, p[k].y, p[(k + 1) % 4].x, p[(k + 1) % 4].y, thick, c);
+            }
+        }
+        Team::Ally => draw_rectangle_lines(cx - rx * 0.9, cy - ry, rx * 1.8, ry * 2.0, thick, c),
+    }
+}
+
+/// Small filled badge in the team's shape (circle, diamond, square) with a dark outline.
+fn team_badge(team: Team, x: f32, y: f32, s: f32, alpha: f32) {
+    let (c, dark) = match team {
+        Team::Player => (rgb(70, 140, 255), Color::new(0.02, 0.04, 0.12, alpha)),
+        Team::Enemy => (rgb(235, 60, 60), Color::new(0.12, 0.02, 0.02, alpha)),
+        Team::Ally => (rgb(80, 210, 110), Color::new(0.02, 0.1, 0.04, alpha)),
+    };
+    let c = Color::new(c.r, c.g, c.b, alpha);
+    let (cx, cy, h) = (x + s / 2.0, y + s / 2.0, s / 2.0);
+    match team {
+        Team::Player => {
+            draw_circle(cx, cy, h + 1.5, dark);
+            draw_circle(cx, cy, h, c);
+        }
+        Team::Enemy => {
+            let o = h + 2.0;
+            draw_triangle(vec2(cx - o, cy), vec2(cx, cy - o), vec2(cx + o, cy), dark);
+            draw_triangle(vec2(cx - o, cy), vec2(cx, cy + o), vec2(cx + o, cy), dark);
+            draw_triangle(vec2(cx - h, cy), vec2(cx, cy - h), vec2(cx + h, cy), c);
+            draw_triangle(vec2(cx - h, cy), vec2(cx, cy + h), vec2(cx + h, cy), c);
+        }
+        Team::Ally => {
+            draw_rectangle(x - 1.5, y - 1.5, s + 3.0, s + 3.0, dark);
+            draw_rectangle(x, y, s, s, c);
+        }
+    }
+}
+
+/// Row height of the action menu beside a unit: taller than other lists (easier to hit
+/// with a thumb), shrinking only when a long list would not fit the screen.
+fn act_row_h(u: f32, n: usize) -> f32 {
+    let room = (screen_height() - u * 3.0) / n.max(1) as f32;
+    (u * 2.4).min(room).max(row_h(u)).floor()
+}
+
+/// Code-drawn Transform effect over tile `r` at progress `p` (0..1): embers spiral in,
+/// a white-gold flash with a pillar of light at `TRANSFORM_SWAP`, then a fire shockwave
+/// and rising sparks.
+pub fn draw_transform(r: Rect, p: f32, time: f32) {
+    let p = p.clamp(0.0, 1.0);
+    let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h * 0.55);
+    let s = r.w;
+    let ember = |a: f32| Color::new(1.0, 0.55, 0.15, a);
+    let gold = |a: f32| Color::new(1.0, 0.88, 0.45, a);
+    // 1. Gathering: embers on a shrinking spiral, a growing glow under the unit.
+    if p < TRANSFORM_SWAP {
+        let q = p / TRANSFORM_SWAP;
+        draw_circle(cx, cy, s * (0.25 + 0.35 * q), Color::new(1.0, 0.45, 0.1, 0.25 * q));
+        for k in 0..14 {
+            let a = k as f32 / 14.0 * std::f32::consts::TAU + q * 5.0 + time * 0.5;
+            let rad = s * (1.3 - 1.1 * q) * (0.8 + 0.2 * ((k * 7) % 5) as f32 / 4.0);
+            let (x, y) = (cx + a.cos() * rad, cy + a.sin() * rad * 0.7);
+            draw_circle(x, y, (s * 0.05).max(2.0), ember(0.4 + 0.6 * q));
+            draw_circle(x, y, (s * 0.025).max(1.0), gold(1.0));
+        }
+    }
+    // 2. Flash and pillar of light around the swap point.
+    let f = 1.0 - ((p - TRANSFORM_SWAP).abs() / 0.18).min(1.0);
+    if f > 0.0 {
+        let pw = s * (0.3 + 0.4 * f);
+        let top = r.y - s * 3.0;
+        draw_rectangle(cx - pw / 2.0, top, pw, cy - top, Color::new(1.0, 0.7, 0.3, 0.4 * f));
+        draw_rectangle(cx - pw / 6.0, top, pw / 3.0, cy - top, Color::new(1.0, 0.95, 0.75, 0.85 * f));
+        draw_circle(cx, cy, s * (0.3 + 0.45 * f), Color::new(1.0, 0.72, 0.3, 0.55 * f));
+        draw_circle(cx, cy, s * (0.15 + 0.3 * f), Color::new(1.0, 0.97, 0.85, 0.95 * f));
+    }
+    // 3. Shockwave and rising sparks after it.
+    if p > TRANSFORM_SWAP {
+        let q = (p - TRANSFORM_SWAP) / (1.0 - TRANSFORM_SWAP);
+        let fade = 1.0 - q;
+        let rad = s * (0.4 + 1.8 * q);
+        draw_ellipse_lines(cx, cy + s * 0.25, rad, rad * 0.45, 0.0, (s * 0.09 * fade).max(1.5), ember(0.9 * fade));
+        draw_ellipse_lines(cx, cy + s * 0.25, rad * 0.8, rad * 0.36, 0.0, (s * 0.05 * fade).max(1.0), gold(0.8 * fade));
+        for k in 0..10 {
+            let off = ((k * 37) % 10) as f32 / 10.0;
+            let x = cx + (off - 0.5) * s * 1.2 + (time * 3.0 + k as f32).sin() * s * 0.05;
+            let y = cy + s * 0.3 - q * s * (1.2 + off);
+            draw_circle(x, y, (s * 0.06 * fade).max(1.5), ember(fade));
+            draw_circle(x, y, (s * 0.03 * fade).max(1.0), gold(fade));
         }
     }
 }

@@ -58,6 +58,7 @@ Lv 1: HP {} Str {} Skl {} Spd {} Lck {} Def {} Res {} => Nv 1: PV {} For {} Hab 
 
 # ---------------------------------------------------------------- Settings
 Settings => Configurações
+Language => Idioma
 Language: {} => Idioma: {}
 Music: {} => Música: {}
 Sound Effects: {} => Efeitos sonoros: {}
@@ -1450,3 +1451,12 @@ Medium => Médio
 Large => Grande
 Sellsword => Espada de aluguel
 Bowman => Arqueiro
+Loading... => Carregando...
+Text Speed: {} => Velocidade do texto: {}
+Slow => Lento
+Instant => Instantâneo
+Confirm Move: {} => Confirmar movimento: {}
+Team Shapes: {} => Formas das equipes: {}
+Tap the marked tile again to move. => Toque de novo no quadrado marcado para mover.
+Undo ({} left) => Desfazer (restam {})
+Action undone => Ação desfeita
