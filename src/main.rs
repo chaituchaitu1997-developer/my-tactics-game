@@ -62,6 +62,11 @@ async fn main() {
         return;
     }
     #[cfg(not(target_os = "android"))]
+    if let Ok(path) = std::env::var("EMBERFALL_HERO_CHECK") {
+        debug_script::render_hero_check(&path).await;
+        return;
+    }
+    #[cfg(not(target_os = "android"))]
     if let Ok(path) = std::env::var("EMBERFALL_TRANSFORM") {
         debug_script::render_transform(&path).await;
         return;

@@ -338,6 +338,65 @@ pub async fn render_class_map(path: &str) {
     get_screen_data().export_png(path);
 }
 
+/// `EMBERFALL_HERO_CHECK=<file.png>`: Rhea (from the real Chapter 13 battle) with her
+/// sword and with her Hand Axe, as an enemy and after joining, and Khadra with a Sand
+/// Rider (Chapter 14 allies), each in every pose at fight-scene size, then exits.
+pub async fn render_hero_check(path: &str) {
+    use crate::logic::campaign::{Campaign, Difficulty};
+    use crate::logic::unit::Team;
+    use crate::ui::gfx::{self, UnitLook};
+    use crate::ui::sprites::Pose;
+    let b13 = Campaign::test_start(12, false, Difficulty::Normal).battle(1);
+    let b14 = Campaign::test_start(13, false, Difficulty::Normal).battle(1);
+    let find = |b: &crate::logic::battle::Battle, n: &str| b.units.iter().find(|u| u.name == n).cloned().unwrap_or_else(|| panic!("{n} not in battle"));
+    let rhea = find(&b13, "Rhea");
+    let mut rhea_axe = rhea.clone();
+    if let Some(i) = rhea_axe.items.iter().position(|it| it.id == crate::logic::items::ItemId::HandAxe) {
+        let it = rhea_axe.items.remove(i);
+        rhea_axe.items.insert(0, it);
+    }
+    let rhea_axe_copy = rhea_axe.clone();
+    let mut rhea_joined = rhea_axe.clone();
+    rhea_joined.team = Team::Player;
+    let rows: Vec<(String, crate::logic::unit::Unit)> = vec![
+        ("Rhea (enemy) sword".into(), rhea.clone()),
+        ("Rhea (enemy) axe".into(), rhea_axe),
+        ("Rhea (joined) axe".into(), rhea_joined),
+        ("Hero (male) sword".into(), { let mut m = rhea.clone(); m.name = "Hero".into(); m.look = 3; m }),
+        ("Hero (male) axe".into(), { let mut m = rhea_axe_copy.clone(); m.name = "Hero".into(); m.look = 3; m }),
+        ("Khadra (ally)".into(), find(&b14, "Khadra")),
+        ("Sand Rider (ally)".into(), find(&b14, "Sand Rider")),
+    ];
+    let poses = [("idle", Pose::Idle), ("attack .3", Pose::Attack(0.3)), ("attack .6", Pose::Attack(0.6)), ("crit .5", Pose::Crit(0.5)), ("crit .8", Pose::Crit(0.8)), ("hit", Pose::Hit)];
+    let rh = screen_height() / rows.len() as f32;
+    let cw = (screen_width() - 260.0) / poses.len() as f32;
+    let size = (rh * 0.95).min(cw).floor();
+    let draw = || {
+        clear_background(Color::from_rgba(96, 120, 90, 255));
+        for (r, (label, un)) in rows.iter().enumerate() {
+            let y = r as f32 * rh;
+            draw_text(label, 8.0, y + rh / 2.0, 22.0, WHITE);
+            let w = un.weapon().map(|w| format!("{:?}", w.kind)).unwrap_or_default();
+            draw_text(&w, 8.0, y + rh / 2.0 + 22.0, 20.0, YELLOW);
+            let look = UnitLook::of(un);
+            for (k, (_, pose)) in poses.iter().enumerate() {
+                let x = 260.0 + k as f32 * cw;
+                draw_rectangle_lines(x, y, cw, rh, 1.0, Color::from_rgba(60, 80, 60, 255));
+                gfx::draw_unit_posed(look, x + (cw - size) / 2.0, y + rh - size, size, false, 1.0, false, false, *pose);
+            }
+        }
+        for (k, (name, _)) in poses.iter().enumerate() {
+            draw_text(name, 260.0 + k as f32 * cw + 6.0, 18.0, 20.0, WHITE);
+        }
+    };
+    for _ in 0..3 {
+        draw();
+        next_frame().await;
+    }
+    draw();
+    get_screen_data().export_png(path);
+}
+
 /// `EMBERFALL_TRANSFORM=<file.png>`: Korrath's Transform effect on a map tile at six
 /// moments (human form before the flash, dragon after), side by side, then exits.
 pub async fn render_transform(path: &str) {
